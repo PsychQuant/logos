@@ -200,7 +200,15 @@ public struct FallbackKeychainReader: KeychainReading {
 public struct KeychainCredentialsReader: Sendable {
     private let keychain: KeychainReading
 
-    public init(keychain: KeychainReading = SystemKeychainReader()) {
+    /// Defaults to the security(1) read path with the Security-framework read as
+    /// fallback (#120). The fallback keeps behaviour no worse than before if
+    /// `/usr/bin/security` is unavailable or an item lacks the `apple-tool:`
+    /// partition — in that case we land back on today's `SecItemCopyMatching`,
+    /// prompt and all, rather than failing to read at all.
+    public init(
+        keychain: KeychainReading = FallbackKeychainReader(
+            primary: SecurityCLIKeychainReader(), secondary: SystemKeychainReader())
+    ) {
         self.keychain = keychain
     }
 

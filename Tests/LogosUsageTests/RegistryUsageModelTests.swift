@@ -81,7 +81,14 @@ struct RegistryUsageModelTests {
         var captured: [(DiscoveredAccount, String)] = []
         let model = RegistryUsageModel(registry: registry) { account, label, _ in
             captured.append((account, label))
-            return AccountUsageModel(account: account, labelOverride: label)
+            // #120: pin the reader rather than inheriting the default. This test only
+            // calls `load()` (no keychain read), but the default is now a security(1)
+            // subprocess — leaving it implicit means any future edit that reaches
+            // `refresh()` would silently spawn real processes from the test suite.
+            return AccountUsageModel(
+                account: account, labelOverride: label,
+                credentialsReader: KeychainCredentialsReader(keychain: ServiceRecordingKeychain()),
+                usageClient: UsageClient(fetcher: NoopFetcher()))
         }
         model.load()
 
