@@ -7,6 +7,34 @@ All notable changes to Logos are documented here. Format loosely follows
 
 ### Fixed
 
+- **帳號用量 no longer asks for the keychain password on every open**
+  ([#120](https://github.com/PsychQuant/logos/issues/120)). macOS gates a keychain read on **two**
+  independent lists — the item's ACL trusted-application list *and* its `partition_id` list — and
+  the read must pass both. The claude CLI's credential write resets the partition list to
+  `apple-tool:`, stripping `teamid:6W377FS7BS`, so the ACL grant recorded by 永遠允許 survived
+  while the partition gate kept failing; that mismatch is why macOS demanded the login *password*
+  rather than offering 允許/拒絕. Evidence was a natural experiment across the six items Logos has
+  ever read: both that claude rewrote that day had lost the team ID and prompted, all four last
+  written earlier retained it and were silent. Credentials are now read through
+  `/usr/bin/security find-generic-password`, which is itself inside `apple-tool:` — silent, and
+  *durable*, because it rides the partition claude's own writes keep re-establishing instead of
+  re-winning one that keeps being stripped. `SecItemCopyMatching` is retained as a validating
+  fallback. **Not a regression of [#101](https://github.com/PsychQuant/logos/issues/101)**, whose
+  stable-signing fix is verifiably still in force; it addressed ACL-entry churn and never examined
+  the partition list.
+
+- **Red line amended, and tightened** ([#120](https://github.com/PsychQuant/logos/issues/120)).
+  `Sources/LogosUsage` may now use the security(1) *read* form in addition to
+  `SecItemCopyMatching`. The fix would have passed `RedLineScopeTests` untouched — the shell-out
+  tokens are scanned only against the credential-free targets — so the contract was widened
+  deliberately rather than slipped past. In exchange, the security(1) **write** forms
+  (`add-generic-password`, `delete-generic-password`, `set-generic-password-partition-list`, …)
+  are now banned package-wide; they never were, despite the suite claiming the package is
+  "structurally read-only against the Keychain". A fixture test proves the new guard actually
+  fires, since this guard family has twice been bypassed by scanning the wrong surface
+  ([#66](https://github.com/PsychQuant/logos/issues/66),
+  [#76](https://github.com/PsychQuant/logos/issues/76)).
+
 - **Opening a code file can no longer crash the installed app when the dev build tree is absent**
   ([#107](https://github.com/PsychQuant/logos/issues/107)). SwiftPM's generated `Bundle.module`
   accessor (non-Xcode builds) only checks the app-bundle *root* — where a valid macOS bundle cannot
