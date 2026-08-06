@@ -292,12 +292,76 @@ struct KeychainCredentialsReaderDefaultTests {
     /// that makes them the production path was not — reverting the default to
     /// `SystemKeychainReader()`, i.e. fully undoing #120, left all 730 tests green.
     /// The user-visible fix IS the default, so the default is what must be pinned.
-    @Test("the default keychain is the security(1) reader backed by the SecItem reader")
-    func defaultIsSecurityCLIBackedBySecItem() throws {
+    /// Round 2 correction: the first version of this pin asserted on
+    /// `defaultKeychain` alone — an **inert constant**. The chain that actually
+    /// carries #120 into production has three links, and reverting *either of the
+    /// other two* undid the fix completely with all 734 tests green (reproduced
+    /// empirically, in the round-2 review and again by the author). Each link now
+    /// gets its own assertion.
+    @Test("link (a): the named default is the security(1) reader backed by the SecItem reader")
+    func linkA_defaultConstantIsComposedCorrectly() throws {
         let fallback = try #require(
             KeychainCredentialsReader.defaultKeychain as? FallbackKeychainReader,
-            "default must be a FallbackKeychainReader — reverting it would silently undo #120")
+            "defaultKeychain must be a FallbackKeychainReader")
         #expect(fallback.primary is SecurityCLIKeychainReader)
         #expect(fallback.secondary is SystemKeychainReader)
+    }
+
+    @Test("link (b): KeychainCredentialsReader() actually uses that default")
+    func linkB_credentialsReaderUsesTheDefault() throws {
+        // Reverting `init`'s default argument to SystemKeychainReader() leaves link (a)
+        // defined but unreferenced — the exact revert that previously slipped through.
+        let fallback = try #require(
+            KeychainCredentialsReader().backing as? FallbackKeychainReader,
+            "KeychainCredentialsReader() must default to the security(1) read path")
+        #expect(fallback.primary is SecurityCLIKeychainReader)
+        #expect(fallback.secondary is SystemKeychainReader)
+    }
+
+    @MainActor
+    @Test("link (c): an AccountUsageModel built without an injected reader uses it too")
+    func linkC_accountUsageModelUsesTheDefault() throws {
+        // The last link, and the one no round-1 or round-2 reviewer except the DA named:
+        // AccountUsageModel's own default argument is what RegistryUsageModel's factory
+        // relies on, so reverting it undoes #120 for every row in 帳號用量.
+        let account = DiscoveredAccount(
+            configDir: URL(fileURLWithPath: "/home/test/.claude"), isDefault: false, identity: nil)
+        let model = AccountUsageModel(account: account)
+        let fallback = try #require(
+            model.credentialsReaderForTesting.backing as? FallbackKeychainReader,
+            "AccountUsageModel(account:) must default to the security(1) read path")
+        #expect(fallback.primary is SecurityCLIKeychainReader)
+        #expect(fallback.secondary is SystemKeychainReader)
+    }
+}
+
+@Suite("ClaudeKeychain service-name domain (#120)")
+struct ServiceNameDomainTests {
+    /// Generator↔validator coupling: `serviceName` produces the names, and
+    /// `isKnownServiceName` gates the silent read path against them. If they ever
+    /// drift, every read is refused and #120 regresses **silently and totally** —
+    /// so the relationship is pinned rather than left to two independent edits.
+    @Test("every name serviceName can produce is accepted by the validator")
+    func generatorOutputAlwaysValidates() {
+        #expect(ClaudeKeychain.isKnownServiceName(
+            ClaudeKeychain.serviceName(forConfigDir: URL(fileURLWithPath: "/any/.claude"), isDefault: true)))
+        for path in ["/home/test/.claude", "/a/.claude", "/b/.claude",
+                     "/Users/x/.logos/accounts/ABC-123/.claude", "/tmp/空白/.claude"] {
+            let name = ClaudeKeychain.serviceName(
+                forConfigDir: URL(fileURLWithPath: path), isDefault: false)
+            #expect(ClaudeKeychain.isKnownServiceName(name), "validator rejected its own generator's output: \(name)")
+        }
+    }
+
+    @Test("fullwidth Unicode hex look-alikes are rejected")
+    func rejectsFullwidthHexLookalikes() {
+        // Swift's Character.isHexDigit is Unicode-aware: the fullwidth forms below
+        // satisfy `isHexDigit && !isUppercase` and passed the first validator.
+        #expect(!ClaudeKeychain.isKnownServiceName("Claude Code-credentials-ａｂｃ１２３４５"))
+        #expect(!ClaudeKeychain.isKnownServiceName("Claude Code-credentials-１２３４５６７８"))
+        #expect(!ClaudeKeychain.isKnownServiceName("Claude Code-credentials-ABCDEF12"))
+        #expect(!ClaudeKeychain.isKnownServiceName("Claude Code-credentials-abcdef1"))
+        #expect(!ClaudeKeychain.isKnownServiceName("Claude Code-credentials-abcdef123"))
+        #expect(ClaudeKeychain.isKnownServiceName("Claude Code-credentials-abcdef12"))
     }
 }

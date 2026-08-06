@@ -65,8 +65,13 @@ public enum ClaudeKeychain {
         if service == baseService { return true }
         let prefix = baseService + "-"
         guard service.hasPrefix(prefix) else { return false }
-        let suffix = service.dropFirst(prefix.count)
-        return suffix.count == 8 && suffix.allSatisfy { $0.isHexDigit && !$0.isUppercase }
+        // ASCII bytes, deliberately NOT Character.isHexDigit: Swift's is Unicode-aware
+        // and its Hex_Digit property admits fullwidth forms, so `ａｂｃ１２３４５`
+        // satisfied `isHexDigit && !isUppercase` and passed a check that claims to
+        // accept only the 8-char lowercase-hex suffix `serviceName` can produce.
+        let asciiHexDigits = Set("0123456789abcdef".utf8)
+        let suffix = service.dropFirst(prefix.count).utf8
+        return suffix.count == 8 && suffix.allSatisfy { asciiHexDigits.contains($0) }
     }
 
     /// Parses the `claudeAiOauth` object out of raw credentials JSON. Returns
@@ -127,9 +132,12 @@ public struct SystemKeychainReader: KeychainReading {
 /// and macOS demands the login-keychain password — on every open, no matter how
 /// many times the user grants 永遠允許 (the grant lands in the ACL, which was
 /// never the failing gate). `/usr/bin/security` is itself inside `apple-tool:`,
-/// so reading through it is silent and *stays* silent across claude's rewrites:
-/// durable by construction, rather than by re-winning a partition entry that
-/// keeps being stripped.
+/// so reading through it does not depend on a team ID that claude's next write
+/// strips. That is the mechanism; it is **not** a proof of silence. The silent
+/// read was observed from a terminal against both then-prompting items, and every
+/// test here mocks the subprocess — whether a GUI-launched Logos gets the same
+/// result is unverified in-app (#120). Treat "does not prompt" as expected, not
+/// demonstrated, until that check is run.
 ///
 /// READ-ONLY. The only subcommand ever issued is `find-generic-password`; the
 /// `security` write forms are banned package-wide by `RedLineScopeTests`, which
@@ -234,22 +242,32 @@ public struct SecurityCLIKeychainReader: KeychainReading {
         final class Box: @unchecked Sendable { var data = Data() }
         let box = Box()
         let drained = DispatchSemaphore(value: 0)
+        let exited = DispatchSemaphore(value: 0)
         let handle = stdout.fileHandleForReading
+        // Exit and EOF are separate events: a child can close stdout and still hang.
+        // Waiting only on EOF (and then calling the unbounded `waitUntilExit()`) let
+        // exactly that case slip past the deadline, so both are bounded here and no
+        // unbounded wait remains on any path.
+        process.terminationHandler = { _ in exited.signal() }
+
         DispatchQueue.global(qos: .userInitiated).async {
             box.data = handle.readDataToEndOfFile()
             drained.signal()
         }
 
-        if drained.wait(timeout: .now() + SecurityCLIKeychainReader.timeout) == .timedOut {
+        let deadline = DispatchTime.now() + SecurityCLIKeychainReader.timeout
+        func abandon() -> (status: Int32, stdout: Data)? {
             process.terminate()
-            if drained.wait(timeout: .now() + 2) == .timedOut {
+            if exited.wait(timeout: .now() + 2) == .timedOut {
                 kill(process.processIdentifier, SIGKILL)
-                _ = drained.wait(timeout: .now() + 2)
+                _ = exited.wait(timeout: .now() + 2)
             }
-            process.waitUntilExit()
+            _ = drained.wait(timeout: .now() + 2)   // release the drain thread if it can be released
             return nil
         }
-        process.waitUntilExit()
+
+        guard drained.wait(timeout: deadline) == .success else { return abandon() }
+        guard exited.wait(timeout: deadline) == .success else { return abandon() }
         return (status: process.terminationStatus, stdout: box.data)
     }
 }
@@ -294,7 +312,10 @@ public struct KeychainCredentialsReader: Sendable {
     /// the user-visible fix IS this wiring, and while it was anonymous, reverting it
     /// (fully undoing #120) left the entire suite green.
     ///
-    /// The fallback keeps behaviour no worse than before if `/usr/bin/security` is
+    /// The fallback keeps behaviour no worse than before **when the primary read is
+    /// in fact silent**; if that premise fails, a caller could see the primary's
+    /// dialog and then the secondary's. That is the same unverified premise the type
+    /// doc records, not an independent risk. It applies when `/usr/bin/security` is
     /// unavailable or an item lacks the `apple-tool:` partition: we land back on
     /// `SecItemCopyMatching`, prompt and all, rather than failing to read at all.
     public static let defaultKeychain: any KeychainReading = FallbackKeychainReader(
@@ -303,6 +324,11 @@ public struct KeychainCredentialsReader: Sendable {
     public init(keychain: KeychainReading = KeychainCredentialsReader.defaultKeychain) {
         self.keychain = keychain
     }
+
+    /// The reader this instance will actually use. Internal, for the wiring pin only:
+    /// asserting on `defaultKeychain` alone pinned an inert constant — reverting this
+    /// initializer's default argument undid #120 completely with the whole suite green.
+    var backing: any KeychainReading { keychain }
 
     public func credentials(for account: DiscoveredAccount) -> StoredCredentials? {
         let service = ClaudeKeychain.serviceName(

@@ -60,6 +60,12 @@ public final class AccountUsageModel: Identifiable {
 
     private let account: DiscoveredAccount
     private let credentialsReader: KeychainCredentialsReader
+
+    /// The credentials reader this row will actually use. Internal, for the #120
+    /// wiring pin: this initializer's default argument is the third and last link of
+    /// the chain that carries the fix into production, and reverting it undoes #120
+    /// just as completely as reverting the two links below it.
+    var credentialsReaderForTesting: KeychainCredentialsReader { credentialsReader }
     private let usageClient: UsageClient
 
     /// #93: diagnosability for the status-bar plan bar — `LogosUsage` was previously silent, so a
