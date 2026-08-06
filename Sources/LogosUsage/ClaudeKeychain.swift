@@ -104,6 +104,97 @@ public struct SystemKeychainReader: KeychainReading {
     }
 }
 
+/// Reads Claude Code's credential items through `/usr/bin/security` (#120).
+///
+/// Why not `SecItemCopyMatching`: macOS gates a keychain read on **two**
+/// independent lists and the read must pass both — the item's ACL
+/// trusted-application list, and its `partition_id` list. claude's credential
+/// write resets the partition list to `apple-tool:`, stripping
+/// `teamid:6W377FS7BS`, so a `SecItemCopyMatching` read fails the partition gate
+/// and macOS demands the login-keychain password — on every open, no matter how
+/// many times the user grants 永遠允許 (the grant lands in the ACL, which was
+/// never the failing gate). `/usr/bin/security` is itself inside `apple-tool:`,
+/// so reading through it is silent and *stays* silent across claude's rewrites:
+/// durable by construction, rather than by re-winning a partition entry that
+/// keeps being stripped.
+///
+/// READ-ONLY. The only subcommand ever issued is `find-generic-password`; the
+/// `security` write forms are banned package-wide by `RedLineScopeTests`, which
+/// was amended alongside this type rather than left asserting a rule the code no
+/// longer follows.
+public struct SecurityCLIKeychainReader: KeychainReading {
+    /// Runs `/usr/bin/security` with `arguments`, yielding its exit status and
+    /// stdout, or nil when the process could not be launched. Injected so tests
+    /// never spawn a real process.
+    public typealias Runner = @Sendable ([String]) -> (status: Int32, stdout: Data)?
+
+    private let run: Runner
+
+    public init(run: @escaping Runner = SecurityCLIKeychainReader.launch) {
+        self.run = run
+    }
+
+    public func readGenericPassword(service: String) -> Data? {
+        // The secret arrives on stdout; argv carries only the service name, so it
+        // is never exposed through ps(1).
+        guard let result = run(["find-generic-password", "-s", service, "-w"]),
+              result.status == 0
+        else { return nil }
+        return Self.strippingTrailingNewline(result.stdout)
+    }
+
+    /// security(1) terminates the printed password with a newline that is not
+    /// part of the stored payload.
+    static func strippingTrailingNewline(_ data: Data) -> Data {
+        guard data.last == 0x0A else { return data }
+        return data.dropLast()
+    }
+
+    /// Live runner. stderr is discarded so a failure message can never be mistaken
+    /// for payload; stdout is drained before `waitUntilExit()` so the call is
+    /// deadlock-free regardless of payload size.
+    public static let launch: Runner = { arguments in
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
+        process.arguments = arguments
+        let stdout = Pipe()
+        process.standardOutput = stdout
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+        } catch {
+            return nil
+        }
+        let data = stdout.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (status: process.terminationStatus, stdout: data)
+    }
+}
+
+/// Tries `primary`, accepting its result **only if it parses as credentials**,
+/// and otherwise falls through to `secondary` (#120).
+///
+/// The parse check is what makes the fallback real. security(1) prints hex for a
+/// non-UTF8 payload — exit 0 with non-nil data that is not credentials JSON — so
+/// a plain `primary ?? secondary` would accept that garbage and never fall back.
+public struct FallbackKeychainReader: KeychainReading {
+    private let primary: any KeychainReading
+    private let secondary: any KeychainReading
+
+    public init(primary: any KeychainReading, secondary: any KeychainReading) {
+        self.primary = primary
+        self.secondary = secondary
+    }
+
+    public func readGenericPassword(service: String) -> Data? {
+        if let data = primary.readGenericPassword(service: service),
+           ClaudeKeychain.parseCredentials(fromData: data) != nil {
+            return data
+        }
+        return secondary.readGenericPassword(service: service)
+    }
+}
+
 /// Reads and parses an account's stored credentials, wiring the service-name
 /// computation to the injected Keychain backend.
 public struct KeychainCredentialsReader: Sendable {

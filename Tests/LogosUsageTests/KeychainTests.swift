@@ -127,3 +127,122 @@ struct KeychainCredentialsReaderTests {
         #expect(reader.credentials(for: account) == nil)
     }
 }
+
+// MARK: - #120: security(1) read path
+
+/// Records the argv the reader would hand to `/usr/bin/security` and replays a
+/// canned result, so no test ever spawns a real process.
+private final class RunnerSpy: @unchecked Sendable {
+    private(set) var invocations: [[String]] = []
+    private let result: (status: Int32, stdout: Data)?
+
+    init(result: (status: Int32, stdout: Data)?) { self.result = result }
+
+    func run(_ arguments: [String]) -> (status: Int32, stdout: Data)? {
+        invocations.append(arguments)
+        return result
+    }
+}
+
+/// Counts reads so a test can prove the secondary was *not* consulted.
+private final class CountingKeychain: KeychainReading, @unchecked Sendable {
+    private(set) var readCount = 0
+    private let data: Data?
+
+    init(data: Data?) { self.data = data }
+
+    func readGenericPassword(service: String) -> Data? {
+        readCount += 1
+        return data
+    }
+}
+
+private let credentialsJSON = Data(#"{"claudeAiOauth": {"accessToken": "tok-cli"}}"#.utf8)
+
+@Suite("SecurityCLIKeychainReader (#120)")
+struct SecurityCLIKeychainReaderTests {
+    @Test("exit 0 yields stdout with the trailing newline stripped")
+    func trimsTrailingNewline() throws {
+        // security(1) terminates the printed password with a newline that is not
+        // part of the stored payload; leaving it in makes JSON parsing brittle.
+        let spy = RunnerSpy(result: (status: 0, stdout: credentialsJSON + Data("\n".utf8)))
+        let reader = SecurityCLIKeychainReader(run: spy.run)
+
+        let data = try #require(reader.readGenericPassword(service: "Claude Code-credentials"))
+        #expect(data == credentialsJSON)
+        #expect(ClaudeKeychain.parseCredentials(fromData: data)?.accessToken == "tok-cli")
+    }
+
+    @Test("non-zero exit yields nil")
+    func nonZeroExitYieldsNil() {
+        // 44 == errSecItemNotFound as surfaced by security(1).
+        let reader = SecurityCLIKeychainReader(run: RunnerSpy(result: (status: 44, stdout: Data())).run)
+        #expect(reader.readGenericPassword(service: "Claude Code-credentials") == nil)
+    }
+
+    @Test("a runner that cannot launch yields nil, not a crash")
+    func launchFailureYieldsNil() {
+        let reader = SecurityCLIKeychainReader(run: RunnerSpy(result: nil).run)
+        #expect(reader.readGenericPassword(service: "Claude Code-credentials") == nil)
+    }
+
+    @Test("argv is exactly the read form and carries no credential material")
+    func argvIsReadOnlyForm() throws {
+        // Guards the primary leak channel: argv is world-readable via ps(1), so the
+        // secret must arrive on stdout only. Pinning the exact form also keeps a
+        // write subcommand from ever being introduced here by accident.
+        let spy = RunnerSpy(result: (status: 0, stdout: credentialsJSON))
+        let reader = SecurityCLIKeychainReader(run: spy.run)
+        _ = reader.readGenericPassword(service: "Claude Code-credentials-abc12345")
+
+        let argv = try #require(spy.invocations.first)
+        #expect(argv == ["find-generic-password", "-s", "Claude Code-credentials-abc12345", "-w"])
+        #expect(!argv.contains { $0.contains("tok-cli") })
+    }
+}
+
+@Suite("FallbackKeychainReader (#120)")
+struct FallbackKeychainReaderTests {
+    @Test("a parseable primary result wins and the secondary is never consulted")
+    func parseablePrimaryWins() throws {
+        let secondary = CountingKeychain(data: Data(#"{"claudeAiOauth": {"accessToken": "from-secondary"}}"#.utf8))
+        let reader = FallbackKeychainReader(
+            primary: CountingKeychain(data: credentialsJSON), secondary: secondary)
+
+        let data = try #require(reader.readGenericPassword(service: "svc"))
+        #expect(ClaudeKeychain.parseCredentials(fromData: data)?.accessToken == "tok-cli")
+        #expect(secondary.readCount == 0)
+    }
+
+    @Test("an unparseable primary result falls back rather than being accepted")
+    func unparseablePrimaryFallsBack() throws {
+        // security(1) prints hex for a non-UTF8 payload: exit 0 with non-nil data
+        // that is not credentials JSON. A plain `?? secondary` would accept it and
+        // never fall back — the fallback must validate, not just null-check.
+        let secondaryJSON = Data(#"{"claudeAiOauth": {"accessToken": "from-secondary"}}"#.utf8)
+        let reader = FallbackKeychainReader(
+            primary: CountingKeychain(data: Data("0a0b0c0d".utf8)),
+            secondary: CountingKeychain(data: secondaryJSON))
+
+        let data = try #require(reader.readGenericPassword(service: "svc"))
+        #expect(ClaudeKeychain.parseCredentials(fromData: data)?.accessToken == "from-secondary")
+    }
+
+    @Test("a nil primary result falls back to the secondary")
+    func nilPrimaryFallsBack() throws {
+        let secondaryJSON = Data(#"{"claudeAiOauth": {"accessToken": "from-secondary"}}"#.utf8)
+        let reader = FallbackKeychainReader(
+            primary: CountingKeychain(data: nil),
+            secondary: CountingKeychain(data: secondaryJSON))
+
+        let data = try #require(reader.readGenericPassword(service: "svc"))
+        #expect(ClaudeKeychain.parseCredentials(fromData: data)?.accessToken == "from-secondary")
+    }
+
+    @Test("both readers failing yields nil")
+    func bothFailingYieldsNil() {
+        let reader = FallbackKeychainReader(
+            primary: CountingKeychain(data: nil), secondary: CountingKeychain(data: nil))
+        #expect(reader.readGenericPassword(service: "svc") == nil)
+    }
+}
