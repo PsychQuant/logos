@@ -137,7 +137,9 @@ import Testing
 
     @Test func securityWriteFormsAreForbiddenPackageWide() throws {
         let sourcesRoot = Self.repoRoot().appendingPathComponent("Sources", isDirectory: true)
+        var scanned = 0
         for file in try Self.swiftFiles(in: sourcesRoot) {
+            scanned += 1
             let hits = Self.forbiddenTokens(
                 Self.securityWriteForms, appearingIn: try String(contentsOf: file, encoding: .utf8))
             #expect(
@@ -145,6 +147,10 @@ import Testing
                 "RED-LINE VIOLATION: \(file.lastPathComponent) contains \(hits) — security(1) may be used for reads only; writes against claude's keychain items are barred (#120)."
             )
         }
+        // Canary: an all-clear from a guard that scanned nothing is indistinguishable
+        // from an all-clear from a guard that works. That IS the #66/#76 failure mode
+        // this family keeps repeating — a passing guard pointed at the wrong surface.
+        #expect(scanned > 0, "package-wide scan reached zero files — the guard is vacuous, not clean")
     }
 
     /// This guard family has been bypassed twice by scanning a surface the risk had

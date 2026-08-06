@@ -69,14 +69,32 @@ struct LoggingHygieneTests {
     /// — widening it to cover the credential-handling target as a whole is #123.
     @Test("the credential read path carries no logging construct (#120)")
     func credentialReadPathDoesNotLog() throws {
-        let file = Self.repoRoot()
+        // Locate the credential reader by CONTENT, not by filename. Pinning a
+        // hard-coded path means extracting or renaming the type silently un-guards
+        // it — the guard would keep passing while covering nothing.
+        let usageDir = Self.repoRoot()
             .appendingPathComponent("Sources")
             .appendingPathComponent("LogosUsage")
-            .appendingPathComponent("ClaudeKeychain.swift")
-        let offenders = Self.loggingOffenders(in: try String(contentsOf: file, encoding: .utf8))
+        guard let enumerator = FileManager.default.enumerator(at: usageDir, includingPropertiesForKeys: nil) else {
+            Issue.record("could not enumerate \(usageDir.path)")
+            return
+        }
+
+        var scanned: [String] = []
+        var offenders: [String] = []
+        for case let url as URL in enumerator where url.pathExtension == "swift" {
+            let text = try String(contentsOf: url, encoding: .utf8)
+            guard text.contains("struct SecurityCLIKeychainReader")
+                    || text.contains("struct FallbackKeychainReader")
+                    || text.contains("struct KeychainCredentialsReader") else { continue }
+            scanned.append(url.lastPathComponent)
+            offenders += Self.loggingOffenders(in: text).map { "\(url.lastPathComponent):\($0)" }
+        }
+
+        #expect(!scanned.isEmpty, "found no file declaring the credential readers — guard is scanning nothing")
         #expect(
             offenders.isEmpty,
-            "ClaudeKeychain.swift handles decrypted credentials and must not log:\n\(offenders.joined(separator: "\n"))"
+            "the credential read path handles decrypted tokens and must not log:\n\(offenders.joined(separator: "\n"))"
         )
     }
 

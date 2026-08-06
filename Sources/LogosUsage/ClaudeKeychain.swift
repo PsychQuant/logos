@@ -56,6 +56,19 @@ public enum ClaudeKeychain {
         return "\(baseService)-\(hex.prefix(8))"
     }
 
+    /// Whether `service` is one of claude's own credential service names — the bare
+    /// entry, or the bare entry plus `-` and 8 lowercase hex chars (#120).
+    ///
+    /// Bounds what the silent security(1) read path may target, so the reader is not
+    /// a general "read any generic password" primitive.
+    public static func isKnownServiceName(_ service: String) -> Bool {
+        if service == baseService { return true }
+        let prefix = baseService + "-"
+        guard service.hasPrefix(prefix) else { return false }
+        let suffix = service.dropFirst(prefix.count)
+        return suffix.count == 8 && suffix.allSatisfy { $0.isHexDigit && !$0.isUppercase }
+    }
+
     /// Parses the `claudeAiOauth` object out of raw credentials JSON. Returns
     /// nil for malformed data or a missing/empty access token. `expiresAt` in
     /// the stored JSON is Unix epoch **milliseconds**.
@@ -128,19 +141,42 @@ public struct SecurityCLIKeychainReader: KeychainReading {
     /// never spawn a real process.
     public typealias Runner = @Sendable ([String]) -> (status: Int32, stdout: Data)?
 
+    /// A wedged `security` child must not hang the read forever: `securityd` can
+    /// stall, and the caller sits on a detached task that does not inherit
+    /// cancellation, so without a bound the fallback would never run either.
+    static let timeout: TimeInterval = 10
+
     private let run: Runner
 
-    public init(run: @escaping Runner = SecurityCLIKeychainReader.launch) {
+    /// Production initializer. Deliberately does **not** expose the runner as a
+    /// default argument: a `public` default argument is evaluated in the client
+    /// module, which would force `launch` to be `public` too — and `launch` is an
+    /// arbitrary-argv `/usr/bin/security` executor. Exporting it would hand every
+    /// target (`Sources/Logos` depends on this module) a literal-free way to issue
+    /// `security` **write** subcommands, defeating the package-wide ban added in
+    /// the same change as this type. Keeping it internal closes that hole.
+    public init() {
+        self.init(run: Self.launch)
+    }
+
+    /// Test seam.
+    public init(run: @escaping Runner) {
         self.run = run
     }
 
     public func readGenericPassword(service: String) -> Data? {
+        // Bound the item domain in code, not by convention. Reading through
+        // security(1) is *silent*, so an unvalidated service name would make this a
+        // prompt-free "read any generic password" primitive — a strictly larger set
+        // than Logos was ever granted, with no user-visible authorization step.
+        guard ClaudeKeychain.isKnownServiceName(service) else { return nil }
+
         // The secret arrives on stdout; argv carries only the service name, so it
         // is never exposed through ps(1).
         guard let result = run(["find-generic-password", "-s", service, "-w"]),
               result.status == 0
         else { return nil }
-        return Self.strippingTrailingNewline(result.stdout)
+        return Self.decodingHexDumpIfNeeded(Self.strippingTrailingNewline(result.stdout))
     }
 
     /// security(1) terminates the printed password with a newline that is not
@@ -150,36 +186,92 @@ public struct SecurityCLIKeychainReader: KeychainReading {
         return data.dropLast()
     }
 
-    /// Live runner. stderr is discarded so a failure message can never be mistaken
-    /// for payload; stdout is drained before `waitUntilExit()` so the call is
-    /// deadlock-free regardless of payload size.
-    public static let launch: Runner = { arguments in
+    /// security(1) prints the payload as lowercase hex when it is not valid UTF-8.
+    /// Decode that here — it is a quirk of this transport and belongs to this type.
+    ///
+    /// Only accepted when the decoded bytes actually parse as credentials, so a
+    /// payload that is *legitimately* all hex characters is never corrupted.
+    static func decodingHexDumpIfNeeded(_ data: Data) -> Data {
+        guard !data.isEmpty, data.count % 2 == 0,
+              let text = String(data: data, encoding: .utf8),
+              text.utf8.count == data.count,
+              text.allSatisfy({ $0.isHexDigit && !$0.isUppercase })
+        else { return data }
+
+        var decoded = Data(capacity: text.count / 2)
+        var index = text.startIndex
+        while index < text.endIndex {
+            let next = text.index(index, offsetBy: 2)
+            guard let byte = UInt8(text[index..<next], radix: 16) else { return data }
+            decoded.append(byte)
+            index = next
+        }
+        return ClaudeKeychain.parseCredentials(fromData: decoded) != nil ? decoded : data
+    }
+
+    /// Live runner. stderr and stdin are both `/dev/null` — a failure message can
+    /// never be mistaken for payload, and a non-interactive child handling a secret
+    /// gets no inherited input source. stdout is drained on a background queue under
+    /// a timeout: draining before `waitUntilExit()` is deadlock-free for any payload
+    /// size, but `readDataToEndOfFile()` alone is unbounded, so a stalled child is
+    /// terminated (then killed) rather than waited on forever.
+    ///
+    /// Internal by design — see `init()`.
+    static let launch: Runner = { arguments in
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
         process.arguments = arguments
         let stdout = Pipe()
         process.standardOutput = stdout
         process.standardError = FileHandle.nullDevice
+        process.standardInput = FileHandle.nullDevice
         do {
             try process.run()
         } catch {
             return nil
         }
-        let data = stdout.fileHandleForReading.readDataToEndOfFile()
+
+        final class Box: @unchecked Sendable { var data = Data() }
+        let box = Box()
+        let drained = DispatchSemaphore(value: 0)
+        let handle = stdout.fileHandleForReading
+        DispatchQueue.global(qos: .userInitiated).async {
+            box.data = handle.readDataToEndOfFile()
+            drained.signal()
+        }
+
+        if drained.wait(timeout: .now() + SecurityCLIKeychainReader.timeout) == .timedOut {
+            process.terminate()
+            if drained.wait(timeout: .now() + 2) == .timedOut {
+                kill(process.processIdentifier, SIGKILL)
+                _ = drained.wait(timeout: .now() + 2)
+            }
+            process.waitUntilExit()
+            return nil
+        }
         process.waitUntilExit()
-        return (status: process.terminationStatus, stdout: data)
+        return (status: process.terminationStatus, stdout: box.data)
     }
 }
 
-/// Tries `primary`, accepting its result **only if it parses as credentials**,
-/// and otherwise falls through to `secondary` (#120).
+/// Falls through to `secondary` only when `primary` could not **read** the item
+/// (#120).
 ///
-/// The parse check is what makes the fallback real. security(1) prints hex for a
-/// non-UTF8 payload — exit 0 with non-nil data that is not credentials JSON — so
-/// a plain `primary ?? secondary` would accept that garbage and never fall back.
+/// An earlier revision gated the fallback on `parseCredentials` succeeding. That
+/// was wrong in a way the tests then locked in: `parseCredentials` returns nil for
+/// a present-but-empty `accessToken`, so every logged-out account failed the
+/// primary on every refresh and fell through to `SecItemCopyMatching` — the
+/// password dialog this whole change exists to remove, forever, for exactly the
+/// accounts that are merely signed out. The one case that justified the parse gate
+/// (security(1)'s hex output for a non-UTF8 payload) is handled where it belongs,
+/// inside `SecurityCLIKeychainReader`.
+///
+/// The invariant: content the primary read successfully is never a reason to fall
+/// back. The secondary reads the same item and would yield the same unparseable
+/// content — it buys nothing and costs a prompt.
 public struct FallbackKeychainReader: KeychainReading {
-    private let primary: any KeychainReading
-    private let secondary: any KeychainReading
+    let primary: any KeychainReading      // internal: pinned by the default-wiring test
+    let secondary: any KeychainReading
 
     public init(primary: any KeychainReading, secondary: any KeychainReading) {
         self.primary = primary
@@ -187,11 +279,8 @@ public struct FallbackKeychainReader: KeychainReading {
     }
 
     public func readGenericPassword(service: String) -> Data? {
-        if let data = primary.readGenericPassword(service: service),
-           ClaudeKeychain.parseCredentials(fromData: data) != nil {
-            return data
-        }
-        return secondary.readGenericPassword(service: service)
+        primary.readGenericPassword(service: service)
+            ?? secondary.readGenericPassword(service: service)
     }
 }
 
@@ -200,15 +289,18 @@ public struct FallbackKeychainReader: KeychainReading {
 public struct KeychainCredentialsReader: Sendable {
     private let keychain: KeychainReading
 
-    /// Defaults to the security(1) read path with the Security-framework read as
-    /// fallback (#120). The fallback keeps behaviour no worse than before if
-    /// `/usr/bin/security` is unavailable or an item lacks the `apple-tool:`
-    /// partition — in that case we land back on today's `SecItemCopyMatching`,
-    /// prompt and all, rather than failing to read at all.
-    public init(
-        keychain: KeychainReading = FallbackKeychainReader(
-            primary: SecurityCLIKeychainReader(), secondary: SystemKeychainReader())
-    ) {
+    /// The production read path: security(1) first, Security-framework as fallback
+    /// (#120). Named rather than inlined as a default argument so a test can pin it —
+    /// the user-visible fix IS this wiring, and while it was anonymous, reverting it
+    /// (fully undoing #120) left the entire suite green.
+    ///
+    /// The fallback keeps behaviour no worse than before if `/usr/bin/security` is
+    /// unavailable or an item lacks the `apple-tool:` partition: we land back on
+    /// `SecItemCopyMatching`, prompt and all, rather than failing to read at all.
+    public static let defaultKeychain: any KeychainReading = FallbackKeychainReader(
+        primary: SecurityCLIKeychainReader(), secondary: SystemKeychainReader())
+
+    public init(keychain: KeychainReading = KeychainCredentialsReader.defaultKeychain) {
         self.keychain = keychain
     }
 

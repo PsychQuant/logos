@@ -7,21 +7,26 @@ All notable changes to Logos are documented here. Format loosely follows
 
 ### Fixed
 
-- **帳號用量 no longer asks for the keychain password on every open**
-  ([#120](https://github.com/PsychQuant/logos/issues/120)). macOS gates a keychain read on **two**
-  independent lists — the item's ACL trusted-application list *and* its `partition_id` list — and
-  the read must pass both. The claude CLI's credential write resets the partition list to
-  `apple-tool:`, stripping `teamid:6W377FS7BS`, so the ACL grant recorded by 永遠允許 survived
-  while the partition gate kept failing; that mismatch is why macOS demanded the login *password*
-  rather than offering 允許/拒絕. Evidence was a natural experiment across the six items Logos has
-  ever read: both that claude rewrote that day had lost the team ID and prompted, all four last
-  written earlier retained it and were silent. Credentials are now read through
-  `/usr/bin/security find-generic-password`, which is itself inside `apple-tool:` — silent, and
-  *durable*, because it rides the partition claude's own writes keep re-establishing instead of
-  re-winning one that keeps being stripped. `SecItemCopyMatching` is retained as a validating
-  fallback. **Not a regression of [#101](https://github.com/PsychQuant/logos/issues/101)**, whose
+- **帳號用量 credential reads now go through `/usr/bin/security`, to avoid the observed
+  partition-list mismatch** ([#120](https://github.com/PsychQuant/logos/issues/120)). macOS gates a
+  keychain read on **two** independent lists — the item's ACL trusted-application list *and* its
+  `partition_id` list — and the read must pass both. The claude CLI's credential write resets the
+  partition list to `apple-tool:`, stripping `teamid:6W377FS7BS`, so the ACL grant recorded by
+  永遠允許 survived while the partition gate kept failing; that mismatch is why macOS demanded the
+  login *password* rather than offering 允許/拒絕. Evidence was a natural experiment across the six
+  items Logos has ever read: both that claude rewrote that day had lost the team ID and prompted,
+  all four last written earlier retained it and were silent. `/usr/bin/security` is itself inside
+  `apple-tool:`, so it reads those items without a prompt and does not depend on a team ID that
+  keeps being stripped. `SecItemCopyMatching` is retained as the fallback for when the subprocess
+  read fails. **Not a regression of [#101](https://github.com/PsychQuant/logos/issues/101)**, whose
   stable-signing fix is verifiably still in force; it addressed ACL-entry churn and never examined
   the partition list.
+
+  **Verification boundary**: the silent read was confirmed from a terminal against both
+  currently-prompting items, and every unit test mocks the subprocess. Whether a GUI-launched Logos
+  gets the same silence is **not yet verified in-app** — that check needs a relaunch, and Logos
+  hosts the session that made this change. Until it is run, treat "no longer prompts" as expected
+  rather than demonstrated.
 
 - **Red line amended, and tightened** ([#120](https://github.com/PsychQuant/logos/issues/120)).
   `Sources/LogosUsage` may now use the security(1) *read* form in addition to

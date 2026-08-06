@@ -199,12 +199,45 @@ struct SecurityCLIKeychainReaderTests {
         #expect(argv == ["find-generic-password", "-s", "Claude Code-credentials-abc12345", "-w"])
         #expect(!argv.contains { $0.contains("tok-cli") })
     }
+
+    @Test("an unknown service name is refused without running security(1)")
+    func refusesUnknownServiceName() {
+        // Verify R1 HIGH-6: the reader is a prompt-free "read any generic password"
+        // primitive. Bound it to claude's own service-name domain in code, rather
+        // than relying on the one call site that happens to be careful.
+        let spy = RunnerSpy(result: (status: 0, stdout: credentialsJSON))
+        let reader = SecurityCLIKeychainReader(run: spy.run)
+
+        #expect(reader.readGenericPassword(service: "Some Other App-credentials") == nil)
+        #expect(reader.readGenericPassword(service: "Claude Code-credentials-NOTHEX!") == nil)
+        #expect(reader.readGenericPassword(service: "Claude Code-credentials-abc") == nil)
+        #expect(spy.invocations.isEmpty, "security(1) must not run at all for a refused service name")
+    }
+
+    @Test("hex-dumped output is decoded here rather than delegated to a prompting reader")
+    func decodesHexDump() throws {
+        // security(1) prints hex when the stored payload is not valid UTF-8. That is
+        // the ONE case the old parse-gated fallback existed for — decoding it here
+        // keeps the fallback about read failure only (verify R1 HIGH-2).
+        let hex = credentialsJSON.map { String(format: "%02x", $0) }.joined()
+        let reader = SecurityCLIKeychainReader(run: RunnerSpy(result: (status: 0, stdout: Data(hex.utf8))).run)
+
+        let data = try #require(reader.readGenericPassword(service: "Claude Code-credentials"))
+        #expect(ClaudeKeychain.parseCredentials(fromData: data)?.accessToken == "tok-cli")
+    }
+
+    @Test("plain JSON output is not mistaken for a hex dump")
+    func doesNotHexDecodePlainJSON() throws {
+        let reader = SecurityCLIKeychainReader(run: RunnerSpy(result: (status: 0, stdout: credentialsJSON)).run)
+        let data = try #require(reader.readGenericPassword(service: "Claude Code-credentials"))
+        #expect(data == credentialsJSON)
+    }
 }
 
 @Suite("FallbackKeychainReader (#120)")
 struct FallbackKeychainReaderTests {
-    @Test("a parseable primary result wins and the secondary is never consulted")
-    func parseablePrimaryWins() throws {
+    @Test("a successful primary read wins and the secondary is never consulted")
+    func successfulPrimaryWins() throws {
         let secondary = CountingKeychain(data: Data(#"{"claudeAiOauth": {"accessToken": "from-secondary"}}"#.utf8))
         let reader = FallbackKeychainReader(
             primary: CountingKeychain(data: credentialsJSON), secondary: secondary)
@@ -214,18 +247,24 @@ struct FallbackKeychainReaderTests {
         #expect(secondary.readCount == 0)
     }
 
-    @Test("an unparseable primary result falls back rather than being accepted")
-    func unparseablePrimaryFallsBack() throws {
-        // security(1) prints hex for a non-UTF8 payload: exit 0 with non-nil data
-        // that is not credentials JSON. A plain `?? secondary` would accept it and
-        // never fall back — the fallback must validate, not just null-check.
-        let secondaryJSON = Data(#"{"claudeAiOauth": {"accessToken": "from-secondary"}}"#.utf8)
+    @Test("content the primary read successfully is NOT a reason to fall back")
+    func unparseableContentDoesNotFallBack() throws {
+        // Verify R1 HIGH-2 (logic + codex + DA, independently): gating the fallback on
+        // `parseCredentials` turned every present-but-unparseable item into a fall
+        // through to SecItemCopyMatching — i.e. into the password dialog #120 exists
+        // to remove. A logged-out account is the common case: `parseCredentials`
+        // returns nil for an empty accessToken, so EVERY refresh would prompt, forever.
+        //
+        // The item was read successfully; its content simply isn't credentials. The
+        // secondary would read the same item and yield the same nil — the fallback
+        // buys nothing and costs a prompt. So: fall back on read FAILURE only.
+        let loggedOut = Data(#"{"claudeAiOauth": {"accessToken": ""}}"#.utf8)
+        let secondary = CountingKeychain(data: Data(#"{"claudeAiOauth": {"accessToken": "from-secondary"}}"#.utf8))
         let reader = FallbackKeychainReader(
-            primary: CountingKeychain(data: Data("0a0b0c0d".utf8)),
-            secondary: CountingKeychain(data: secondaryJSON))
+            primary: CountingKeychain(data: loggedOut), secondary: secondary)
 
-        let data = try #require(reader.readGenericPassword(service: "svc"))
-        #expect(ClaudeKeychain.parseCredentials(fromData: data)?.accessToken == "from-secondary")
+        #expect(reader.readGenericPassword(service: "svc") == loggedOut)
+        #expect(secondary.readCount == 0, "a logged-out account must not trigger the prompting path")
     }
 
     @Test("a nil primary result falls back to the secondary")
@@ -244,5 +283,21 @@ struct FallbackKeychainReaderTests {
         let reader = FallbackKeychainReader(
             primary: CountingKeychain(data: nil), secondary: CountingKeychain(data: nil))
         #expect(reader.readGenericPassword(service: "svc") == nil)
+    }
+}
+
+@Suite("KeychainCredentialsReader default wiring (#120)")
+struct KeychainCredentialsReaderDefaultTests {
+    /// Verify R1 HIGH-4: the two readers were tested in isolation while the wiring
+    /// that makes them the production path was not — reverting the default to
+    /// `SystemKeychainReader()`, i.e. fully undoing #120, left all 730 tests green.
+    /// The user-visible fix IS the default, so the default is what must be pinned.
+    @Test("the default keychain is the security(1) reader backed by the SecItem reader")
+    func defaultIsSecurityCLIBackedBySecItem() throws {
+        let fallback = try #require(
+            KeychainCredentialsReader.defaultKeychain as? FallbackKeychainReader,
+            "default must be a FallbackKeychainReader — reverting it would silently undo #120")
+        #expect(fallback.primary is SecurityCLIKeychainReader)
+        #expect(fallback.secondary is SystemKeychainReader)
     }
 }
