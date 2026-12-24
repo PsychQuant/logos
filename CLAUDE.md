@@ -59,7 +59,7 @@ Spectra (`openspec/`) will be initialized once open design questions are resolve
 ## When working on this project
 
 - **Defer implementation** until open questions in design § 10 are answered
-- **Sister project context**: `/Users/che/Developer/claude-code-logos/` is the plugin marketplace under the same brand — different repo, shared philosophy
+- **Sister project context**: `/Users/che/Developer/PsychQuantAgent/claude-code-logos/` is the plugin marketplace under the same brand — different repo, shared philosophy
 - **Predecessor context**: `/Users/che/Developer/claude-code-watchdog/` is the bash watchdog whose pattern-detection logic ports forward into Logos' auto-recovery system
 
 ## Coding conventions (when code lands)
