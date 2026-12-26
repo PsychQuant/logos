@@ -8,7 +8,7 @@ Defines the saved look and keyboard behavior of the terminal: font, spacing, cur
 
 ### Requirement: Terminal appearance is saved across launches
 
-Logos SHALL save every terminal appearance setting when it changes and SHALL restore it at the next launch. A setting that the saved file lacks, or whose saved value is outside its allowed range, SHALL take its default without affecting the other settings. Every color the terminal shows SHALL be read back: six hexadecimal digits, with or without `#` and with spaces around them, also those of a palette. A palette with a color that cannot be read, or without 16 ANSI colors, is not set.
+Logos SHALL save every terminal appearance setting when it changes and SHALL restore it at the next launch. A setting that the saved file lacks, or whose saved value is outside its allowed range, SHALL take its default without affecting the other settings. Every color the terminal shows SHALL be read back: six hexadecimal digits, with or without `#` and with spaces around them, also those of a palette. A palette with a color that cannot be read, or without 16 ANSI colors, is not set. The scrollback is a whole number of lines: a number with a fraction that is typed in Settings SHALL leave it as it was.
 
 #### Scenario: Appearance survives a relaunch
 
@@ -44,39 +44,24 @@ Logos SHALL save every terminal appearance setting when it changes and SHALL res
 - **WHEN** the settings are loaded
 - **THEN** the palette is set, with `#010203` and `#abcdef` in their places
 
+#### Scenario: Typing a number of lines
+
+- **WHEN** a number is typed for the scrollback
+- **THEN** only a whole number is taken
+
+##### Example: whole numbers only
+
+- **GIVEN** a scrollback of 500 lines
+- **WHEN** 1.9 is typed, and then 900
+- **THEN** the scrollback is 500 lines after the first and 900 after the second
+
 
 <!-- @trace
-source: idd-130-fix2
+source: idd-130-fix3
 updated: 2026-12-27
 code:
-  - Sources/LogoSwitch/RealPath.swift
-  - Sources/Logos/App/WindowRoot.swift
-  - Sources/Logos/Models/AdvancedSettings.swift
-  - Sources/Logos/Models/ArgumentLines.swift
-  - Sources/Logos/Models/OrcaImportModel.swift
-  - Sources/Logos/Models/ProjectList.swift
-  - Sources/Logos/Models/TerminalAppearance.swift
-  - Sources/Logos/Services/SettingsBatch.swift
-  - Sources/Logos/Views/MainArea/TerminalPaneView.swift
-  - Sources/Logos/Views/Settings/AdvancedSettingsTab.swift
-  - Sources/Logos/Views/Settings/OrcaImportView.swift
-  - Sources/LogosOrcaImport/OrcaCommandLine.swift
-  - Sources/LogosOrcaImport/OrcaProfileDatabase.swift
-  - Sources/LogosOrcaImport/OrcaSettingName.swift
-  - Sources/LogosOrcaImport/OrcaSettings.swift
-  - Sources/LogosOrcaImport/OrcaSettingsFile.swift
-  - Sources/LogosOrcaImport/OrcaSettingsReader.swift
-  - Sources/LogosOrcaImport/OrcaStoredSettings.swift
-  - Sources/LogosOrcaImport/OrcaValue.swift
-  - Tests/LogosOrcaImportTests/OrcaCommandLineTests.swift
-  - Tests/LogosOrcaImportTests/OrcaLocationsTests.swift
-  - Tests/LogosOrcaImportTests/OrcaProfileDatabaseTests.swift
-  - Tests/LogosOrcaImportTests/OrcaSettingsTests.swift
-  - Tests/LogosOrcaImportTests/OrcaTerminalThemesTests.swift
-  - Tests/LogosTests/AdvancedSettingsTests.swift
-  - Tests/LogosTests/OrcaImportModelTests.swift
-  - Tests/LogosTests/ProjectListTests.swift
-  - Tests/LogosTests/TerminalConfigTests.swift
+  - README.md
+  - Package.swift
 -->
 
 ---
@@ -205,7 +190,7 @@ code:
 ---
 ### Requirement: Option key behavior is selectable
 
-Logos SHALL offer three behaviors for the Option key: act as Meta, type special characters, and automatic. Automatic SHALL act as Meta for the layouts U.S. and ABC, as in Orca, and type special characters for all others, which use Option to compose characters.
+Logos SHALL offer three behaviors for the Option key: act as Meta, type special characters, and automatic. Automatic SHALL act as Meta for the layouts U.S. and ABC, as in Orca, and type special characters for all others, which use Option to compose characters. The selected input source decides: an input method is not one of these layouts, also when U.S. or ABC is the layout behind it.
 
 #### Scenario: Automatic Option key
 
@@ -222,46 +207,15 @@ Logos SHALL offer three behaviors for the Option key: act as Meta, type special 
 | automatic | `com.apple.keylayout.ABC` | yes |
 | automatic | `com.apple.keylayout.USInternational-PC` | no |
 | automatic | `com.apple.keylayout.German` | no |
+| automatic | `com.apple.inputmethod.TCIM.Zhuyin` | no |
 
 
 <!-- @trace
-source: idd-130-fix1
+source: idd-130-fix3
 updated: 2026-12-27
 code:
-  - Sources/LogoSwitch/PermissionBypass.swift
-  - Sources/Logos/App/WindowRoot.swift
-  - Sources/Logos/Models/AdvancedSettings.swift
-  - Sources/Logos/Models/ArgumentLines.swift
-  - Sources/Logos/Models/GeneralSettings.swift
-  - Sources/Logos/Models/OrcaImportModel.swift
-  - Sources/Logos/Models/ProjectList.swift
-  - Sources/Logos/Models/TerminalAppearance.swift
-  - Sources/Logos/Models/TerminalConfig.swift
-  - Sources/Logos/Services/SettingsBatch.swift
-  - Sources/Logos/Services/SettingsPersistence.swift
-  - Sources/Logos/Terminal/TerminalThemeApplier.swift
-  - Sources/Logos/Views/Settings/AdvancedSettingsTab.swift
-  - Sources/Logos/Views/Settings/OrcaImportView.swift
-  - Sources/LogosOrcaImport/OrcaCommandLine.swift
-  - Sources/LogosOrcaImport/OrcaLocations.swift
-  - Sources/LogosOrcaImport/OrcaSettingName.swift
-  - Sources/LogosOrcaImport/OrcaSettings.swift
-  - Sources/LogosOrcaImport/OrcaSettingsFile.swift
-  - Sources/LogosOrcaImport/OrcaSettingsReader.swift
-  - Sources/LogosOrcaImport/OrcaStoredSettings.swift
-  - Sources/LogosOrcaImport/OrcaTerminalThemes.swift
-  - Tests/LogosOrcaImportTests/OrcaCommandLineTests.swift
-  - Tests/LogosOrcaImportTests/OrcaFixture.swift
-  - Tests/LogosOrcaImportTests/OrcaLocationsTests.swift
-  - Tests/LogosOrcaImportTests/OrcaProfileDatabaseTests.swift
-  - Tests/LogosOrcaImportTests/OrcaSettingsTests.swift
-  - Tests/LogosOrcaImportTests/OrcaTerminalThemesTests.swift
-  - Tests/LogosTests/AdvancedSettingsTests.swift
-  - Tests/LogosTests/GeneralSettingsTests.swift
-  - Tests/LogosTests/OrcaImportModelTests.swift
-  - Tests/LogosTests/ProjectListTests.swift
-  - Tests/LogosTests/TerminalAppearanceTests.swift
-  - Tests/LogosTests/TerminalConfigTests.swift
+  - README.md
+  - Package.swift
 -->
 
 ---

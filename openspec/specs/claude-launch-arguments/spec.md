@@ -8,7 +8,7 @@ Defines the saved arguments Logos adds when it starts `claude`. It exists so tha
 
 ### Requirement: Saved arguments are passed to claude in order
 
-Logos SHALL save a list of extra arguments and SHALL pass them to `claude` in the saved order, each as one argument with no shell interpretation. The permission-bypass switch SHALL stay a separate setting and SHALL be the only way Logos turns permission prompts off: arguments that do so SHALL be removed until none is left, also when removing one brings the parts of another together. Showing the arguments in Settings SHALL NOT change them. Each argument is one line, exactly as it is; one that is empty, has a line break or starts with a double quote is written as a JSON string. Editing one line SHALL NOT change the arguments of the others.
+Logos SHALL save a list of extra arguments and SHALL pass them to `claude` in the saved order, each as one argument with no shell interpretation. The permission-bypass switch SHALL stay a separate setting and SHALL be the only way Logos turns permission prompts off: arguments that do so SHALL be removed until none is left, also when removing one brings the parts of another together, and also after a `--`, because that can be the value of the option before it. A saved list that cannot be read SHALL count as empty and SHALL NOT change the other settings in the same file. Showing the arguments in Settings SHALL NOT change them. Each argument is one line, exactly as it is; one that is empty, has a line break or starts with a double quote is written as a JSON string. Editing one line SHALL NOT change the arguments of the others.
 
 #### Scenario: Extra arguments at launch
 
@@ -55,36 +55,21 @@ Logos SHALL save a list of extra arguments and SHALL pass them to `claude` in th
 | `two`, a line break and `lines`, as one argument | `"two\nlines"` |
 | (none) | (nothing) |
 
+#### Scenario: Saved list that cannot be read
+
+- **WHEN** the settings file has something else than a list of texts under the name of the arguments
+- **THEN** only the arguments are left out
+
+##### Example: other settings are kept
+
+- **GIVEN** a settings file with the gateway turned off, log level `debug`, and the text `--verbose` as the arguments
+- **WHEN** the settings are loaded
+- **THEN** the gateway is off, the log level is `debug`, and there are no extra arguments
+
 <!-- @trace
-source: idd-130-fix2
+source: idd-130-fix3
 updated: 2026-12-27
 code:
-  - Sources/LogoSwitch/RealPath.swift
-  - Sources/Logos/App/WindowRoot.swift
-  - Sources/Logos/Models/AdvancedSettings.swift
-  - Sources/Logos/Models/ArgumentLines.swift
-  - Sources/Logos/Models/OrcaImportModel.swift
-  - Sources/Logos/Models/ProjectList.swift
-  - Sources/Logos/Models/TerminalAppearance.swift
-  - Sources/Logos/Services/SettingsBatch.swift
-  - Sources/Logos/Views/MainArea/TerminalPaneView.swift
-  - Sources/Logos/Views/Settings/AdvancedSettingsTab.swift
-  - Sources/Logos/Views/Settings/OrcaImportView.swift
-  - Sources/LogosOrcaImport/OrcaCommandLine.swift
-  - Sources/LogosOrcaImport/OrcaProfileDatabase.swift
-  - Sources/LogosOrcaImport/OrcaSettingName.swift
-  - Sources/LogosOrcaImport/OrcaSettings.swift
-  - Sources/LogosOrcaImport/OrcaSettingsFile.swift
-  - Sources/LogosOrcaImport/OrcaSettingsReader.swift
-  - Sources/LogosOrcaImport/OrcaStoredSettings.swift
-  - Sources/LogosOrcaImport/OrcaValue.swift
-  - Tests/LogosOrcaImportTests/OrcaCommandLineTests.swift
-  - Tests/LogosOrcaImportTests/OrcaLocationsTests.swift
-  - Tests/LogosOrcaImportTests/OrcaProfileDatabaseTests.swift
-  - Tests/LogosOrcaImportTests/OrcaSettingsTests.swift
-  - Tests/LogosOrcaImportTests/OrcaTerminalThemesTests.swift
-  - Tests/LogosTests/AdvancedSettingsTests.swift
-  - Tests/LogosTests/OrcaImportModelTests.swift
-  - Tests/LogosTests/ProjectListTests.swift
-  - Tests/LogosTests/TerminalConfigTests.swift
+  - README.md
+  - Package.swift
 -->
