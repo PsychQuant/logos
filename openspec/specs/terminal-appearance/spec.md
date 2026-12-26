@@ -8,7 +8,7 @@ Defines the saved look and keyboard behavior of the terminal: font, spacing, cur
 
 ### Requirement: Terminal appearance is saved across launches
 
-Logos SHALL save every terminal appearance setting when it changes and SHALL restore it at the next launch. A setting that the saved file lacks, or whose saved value is outside its allowed range, SHALL take its default without affecting the other settings. Every color the terminal shows SHALL be read back: six hexadecimal digits, with or without `#` and with spaces around them.
+Logos SHALL save every terminal appearance setting when it changes and SHALL restore it at the next launch. A setting that the saved file lacks, or whose saved value is outside its allowed range, SHALL take its default without affecting the other settings. Every color the terminal shows SHALL be read back: six hexadecimal digits, with or without `#` and with spaces around them, also those of a palette. A palette with a color that cannot be read, or without 16 ANSI colors, is not set.
 
 #### Scenario: Appearance survives a relaunch
 
@@ -38,44 +38,44 @@ Logos SHALL save every terminal appearance setting when it changes and SHALL res
 - **WHEN** the settings are loaded
 - **THEN** the background is `#abcdef` and the foreground is `#d4d4d4`
 
+##### Example: palette without number signs
+
+- **GIVEN** a saved dark palette with background `010203` and the ANSI color ` abcdef `
+- **WHEN** the settings are loaded
+- **THEN** the palette is set, with `#010203` and `#abcdef` in their places
+
 
 <!-- @trace
-source: idd-130-fix1
+source: idd-130-fix2
 updated: 2026-12-27
 code:
-  - Sources/LogoSwitch/PermissionBypass.swift
+  - Sources/LogoSwitch/RealPath.swift
   - Sources/Logos/App/WindowRoot.swift
   - Sources/Logos/Models/AdvancedSettings.swift
   - Sources/Logos/Models/ArgumentLines.swift
-  - Sources/Logos/Models/GeneralSettings.swift
   - Sources/Logos/Models/OrcaImportModel.swift
   - Sources/Logos/Models/ProjectList.swift
   - Sources/Logos/Models/TerminalAppearance.swift
-  - Sources/Logos/Models/TerminalConfig.swift
   - Sources/Logos/Services/SettingsBatch.swift
-  - Sources/Logos/Services/SettingsPersistence.swift
-  - Sources/Logos/Terminal/TerminalThemeApplier.swift
+  - Sources/Logos/Views/MainArea/TerminalPaneView.swift
   - Sources/Logos/Views/Settings/AdvancedSettingsTab.swift
   - Sources/Logos/Views/Settings/OrcaImportView.swift
   - Sources/LogosOrcaImport/OrcaCommandLine.swift
-  - Sources/LogosOrcaImport/OrcaLocations.swift
+  - Sources/LogosOrcaImport/OrcaProfileDatabase.swift
   - Sources/LogosOrcaImport/OrcaSettingName.swift
   - Sources/LogosOrcaImport/OrcaSettings.swift
   - Sources/LogosOrcaImport/OrcaSettingsFile.swift
   - Sources/LogosOrcaImport/OrcaSettingsReader.swift
   - Sources/LogosOrcaImport/OrcaStoredSettings.swift
-  - Sources/LogosOrcaImport/OrcaTerminalThemes.swift
+  - Sources/LogosOrcaImport/OrcaValue.swift
   - Tests/LogosOrcaImportTests/OrcaCommandLineTests.swift
-  - Tests/LogosOrcaImportTests/OrcaFixture.swift
   - Tests/LogosOrcaImportTests/OrcaLocationsTests.swift
   - Tests/LogosOrcaImportTests/OrcaProfileDatabaseTests.swift
   - Tests/LogosOrcaImportTests/OrcaSettingsTests.swift
   - Tests/LogosOrcaImportTests/OrcaTerminalThemesTests.swift
   - Tests/LogosTests/AdvancedSettingsTests.swift
-  - Tests/LogosTests/GeneralSettingsTests.swift
   - Tests/LogosTests/OrcaImportModelTests.swift
   - Tests/LogosTests/ProjectListTests.swift
-  - Tests/LogosTests/TerminalAppearanceTests.swift
   - Tests/LogosTests/TerminalConfigTests.swift
 -->
 

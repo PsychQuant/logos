@@ -12,7 +12,7 @@ Orca keeps a profile index, one SQLite database per profile, and an optional set
 
 ### Requirement: The Orca profile in use is located
 
-Logos SHALL read the profile index to find the active profile and SHALL use the profile `local-default` when the index is absent. The name of the profile SHALL be the name of one folder: not empty, not `.` or `..`, and without `/`; any other name SHALL stop the import. Symbolic links that the user has put in place of a profile folder or a settings file SHALL be followed. When that profile has no database, Logos SHALL report that no Orca settings were found.
+Logos SHALL read the profile index to find the active profile and SHALL use the profile `local-default` when the index is absent. The name of the profile SHALL be the name of one folder: not empty, not `.` or `..`, and without `/`; any other name SHALL stop the import. Symbolic links that the user has put in place of a profile folder or a settings file SHALL be followed. A UI test can name the home folder in which Orca is looked for with `--orca-home`; without `--ui-testing` that argument SHALL be ignored. When that profile has no database, Logos SHALL report that no Orca settings were found.
 
 #### Scenario: Locating the sources of a profile
 
@@ -39,44 +39,51 @@ Logos SHALL read the profile index to find the active profile and SHALL use the 
 - **WHEN** the import starts
 - **THEN** it stops with the unreadable-index error
 
+#### Scenario: Home folder of a UI test
+
+- **WHEN** Logos is started with launch arguments for a UI test
+- **THEN** only those two arguments together change where Orca is looked for
+
+##### Example: home folder by launch arguments
+
+| Launch arguments | Home folder |
+| ---------------- | ----------- |
+| (none) | that of the user |
+| `--orca-home /tmp/made-up` | that of the user |
+| `--ui-testing --orca-home /tmp/made-up` | `/tmp/made-up` |
+
 
 <!-- @trace
-source: idd-130-fix1
+source: idd-130-fix2
 updated: 2026-12-27
 code:
-  - Sources/LogoSwitch/PermissionBypass.swift
+  - Sources/LogoSwitch/RealPath.swift
   - Sources/Logos/App/WindowRoot.swift
   - Sources/Logos/Models/AdvancedSettings.swift
   - Sources/Logos/Models/ArgumentLines.swift
-  - Sources/Logos/Models/GeneralSettings.swift
   - Sources/Logos/Models/OrcaImportModel.swift
   - Sources/Logos/Models/ProjectList.swift
   - Sources/Logos/Models/TerminalAppearance.swift
-  - Sources/Logos/Models/TerminalConfig.swift
   - Sources/Logos/Services/SettingsBatch.swift
-  - Sources/Logos/Services/SettingsPersistence.swift
-  - Sources/Logos/Terminal/TerminalThemeApplier.swift
+  - Sources/Logos/Views/MainArea/TerminalPaneView.swift
   - Sources/Logos/Views/Settings/AdvancedSettingsTab.swift
   - Sources/Logos/Views/Settings/OrcaImportView.swift
   - Sources/LogosOrcaImport/OrcaCommandLine.swift
-  - Sources/LogosOrcaImport/OrcaLocations.swift
+  - Sources/LogosOrcaImport/OrcaProfileDatabase.swift
   - Sources/LogosOrcaImport/OrcaSettingName.swift
   - Sources/LogosOrcaImport/OrcaSettings.swift
   - Sources/LogosOrcaImport/OrcaSettingsFile.swift
   - Sources/LogosOrcaImport/OrcaSettingsReader.swift
   - Sources/LogosOrcaImport/OrcaStoredSettings.swift
-  - Sources/LogosOrcaImport/OrcaTerminalThemes.swift
+  - Sources/LogosOrcaImport/OrcaValue.swift
   - Tests/LogosOrcaImportTests/OrcaCommandLineTests.swift
-  - Tests/LogosOrcaImportTests/OrcaFixture.swift
   - Tests/LogosOrcaImportTests/OrcaLocationsTests.swift
   - Tests/LogosOrcaImportTests/OrcaProfileDatabaseTests.swift
   - Tests/LogosOrcaImportTests/OrcaSettingsTests.swift
   - Tests/LogosOrcaImportTests/OrcaTerminalThemesTests.swift
   - Tests/LogosTests/AdvancedSettingsTests.swift
-  - Tests/LogosTests/GeneralSettingsTests.swift
   - Tests/LogosTests/OrcaImportModelTests.swift
   - Tests/LogosTests/ProjectListTests.swift
-  - Tests/LogosTests/TerminalAppearanceTests.swift
   - Tests/LogosTests/TerminalConfigTests.swift
 -->
 
@@ -173,7 +180,7 @@ code:
 ---
 ### Requirement: Secrets are not read
 
-Logos SHALL ask the database only for the values it can import, by name, and for the entries of `claude` only when they are text, so that no other value leaves the query. The settings file is one text and is parsed as a whole; of its values Logos SHALL keep only those it can import. Logos SHALL NOT show, log or save the value of any other Orca setting. Settings that are not imported SHALL be reported by name and reason only. A setting whose name contains `cookie`, `token`, `secret`, `password`, `credential`, `apikey` or `defaultenv`, in any case, SHALL be reported as one that can hold secrets, and not as a missing feature. The arguments for `claude` are imported as the user wrote them and are shown in the preview.
+Logos SHALL ask the database only for the values it can import, by name, and only when they have the type of that setting, so that no other value leaves the query. Of an object or a list it SHALL take only the entries it uses, and of a project only its path, its name, and whether it is remote or hidden. The settings file is one text and is parsed as a whole; of its values Logos SHALL keep only those it can import and that are allowed. Logos SHALL NOT show, log or save the value of any other Orca setting. Settings that are not imported SHALL be reported by name and reason only. A setting whose name contains `cookie`, `token`, `secret`, `password`, `credential`, `apikey` or `defaultenv`, in any case, SHALL be reported as one that can hold secrets, and not as a missing feature. The arguments for `claude` are imported as the user wrote them and are shown in full in the preview, where they can be turned off. Logos SHALL NOT claim to recognize a secret that the user typed into them as plain text.
 
 #### Scenario: Secrets beside ordinary settings
 
@@ -186,44 +193,44 @@ Logos SHALL ask the database only for the values it can import, by name, and for
 - **WHEN** the settings are read and the result, the report of settings not imported and every error text are written out
 - **THEN** the marker strings appear in none of them, and the session cookie and the agent environment variables are reported as able to hold secrets
 
+##### Example: values of another type
+
+- **GIVEN** a marker string inside an object stored as the font size, as text stored as the line height, inside an override that is not a color, in a custom theme, in a list stored as the commands, in the connection of a project, and in the settings file as an object stored as the font size
+- **WHEN** the settings are read
+- **THEN** neither what was read from the database nor what was kept of the file contains the marker, and each of these except the custom theme is reported as not imported
+
 
 <!-- @trace
-source: idd-130-fix1
+source: idd-130-fix2
 updated: 2026-12-27
 code:
-  - Sources/LogoSwitch/PermissionBypass.swift
+  - Sources/LogoSwitch/RealPath.swift
   - Sources/Logos/App/WindowRoot.swift
   - Sources/Logos/Models/AdvancedSettings.swift
   - Sources/Logos/Models/ArgumentLines.swift
-  - Sources/Logos/Models/GeneralSettings.swift
   - Sources/Logos/Models/OrcaImportModel.swift
   - Sources/Logos/Models/ProjectList.swift
   - Sources/Logos/Models/TerminalAppearance.swift
-  - Sources/Logos/Models/TerminalConfig.swift
   - Sources/Logos/Services/SettingsBatch.swift
-  - Sources/Logos/Services/SettingsPersistence.swift
-  - Sources/Logos/Terminal/TerminalThemeApplier.swift
+  - Sources/Logos/Views/MainArea/TerminalPaneView.swift
   - Sources/Logos/Views/Settings/AdvancedSettingsTab.swift
   - Sources/Logos/Views/Settings/OrcaImportView.swift
   - Sources/LogosOrcaImport/OrcaCommandLine.swift
-  - Sources/LogosOrcaImport/OrcaLocations.swift
+  - Sources/LogosOrcaImport/OrcaProfileDatabase.swift
   - Sources/LogosOrcaImport/OrcaSettingName.swift
   - Sources/LogosOrcaImport/OrcaSettings.swift
   - Sources/LogosOrcaImport/OrcaSettingsFile.swift
   - Sources/LogosOrcaImport/OrcaSettingsReader.swift
   - Sources/LogosOrcaImport/OrcaStoredSettings.swift
-  - Sources/LogosOrcaImport/OrcaTerminalThemes.swift
+  - Sources/LogosOrcaImport/OrcaValue.swift
   - Tests/LogosOrcaImportTests/OrcaCommandLineTests.swift
-  - Tests/LogosOrcaImportTests/OrcaFixture.swift
   - Tests/LogosOrcaImportTests/OrcaLocationsTests.swift
   - Tests/LogosOrcaImportTests/OrcaProfileDatabaseTests.swift
   - Tests/LogosOrcaImportTests/OrcaSettingsTests.swift
   - Tests/LogosOrcaImportTests/OrcaTerminalThemesTests.swift
   - Tests/LogosTests/AdvancedSettingsTests.swift
-  - Tests/LogosTests/GeneralSettingsTests.swift
   - Tests/LogosTests/OrcaImportModelTests.swift
   - Tests/LogosTests/ProjectListTests.swift
-  - Tests/LogosTests/TerminalAppearanceTests.swift
   - Tests/LogosTests/TerminalConfigTests.swift
 -->
 
@@ -245,53 +252,48 @@ Logos SHALL import nothing when the database version is not one it knows or when
 | version 3 without the documents table | unexpected structure |
 | version 3 whose settings document is a list | unexpected structure |
 | version 3 with two settings documents | unexpected structure |
+| version 3 with a projects document that has no value | unexpected structure |
 | a text file | not a database |
 
 
 <!-- @trace
-source: idd-130-fix1
+source: idd-130-fix2
 updated: 2026-12-27
 code:
-  - Sources/LogoSwitch/PermissionBypass.swift
+  - Sources/LogoSwitch/RealPath.swift
   - Sources/Logos/App/WindowRoot.swift
   - Sources/Logos/Models/AdvancedSettings.swift
   - Sources/Logos/Models/ArgumentLines.swift
-  - Sources/Logos/Models/GeneralSettings.swift
   - Sources/Logos/Models/OrcaImportModel.swift
   - Sources/Logos/Models/ProjectList.swift
   - Sources/Logos/Models/TerminalAppearance.swift
-  - Sources/Logos/Models/TerminalConfig.swift
   - Sources/Logos/Services/SettingsBatch.swift
-  - Sources/Logos/Services/SettingsPersistence.swift
-  - Sources/Logos/Terminal/TerminalThemeApplier.swift
+  - Sources/Logos/Views/MainArea/TerminalPaneView.swift
   - Sources/Logos/Views/Settings/AdvancedSettingsTab.swift
   - Sources/Logos/Views/Settings/OrcaImportView.swift
   - Sources/LogosOrcaImport/OrcaCommandLine.swift
-  - Sources/LogosOrcaImport/OrcaLocations.swift
+  - Sources/LogosOrcaImport/OrcaProfileDatabase.swift
   - Sources/LogosOrcaImport/OrcaSettingName.swift
   - Sources/LogosOrcaImport/OrcaSettings.swift
   - Sources/LogosOrcaImport/OrcaSettingsFile.swift
   - Sources/LogosOrcaImport/OrcaSettingsReader.swift
   - Sources/LogosOrcaImport/OrcaStoredSettings.swift
-  - Sources/LogosOrcaImport/OrcaTerminalThemes.swift
+  - Sources/LogosOrcaImport/OrcaValue.swift
   - Tests/LogosOrcaImportTests/OrcaCommandLineTests.swift
-  - Tests/LogosOrcaImportTests/OrcaFixture.swift
   - Tests/LogosOrcaImportTests/OrcaLocationsTests.swift
   - Tests/LogosOrcaImportTests/OrcaProfileDatabaseTests.swift
   - Tests/LogosOrcaImportTests/OrcaSettingsTests.swift
   - Tests/LogosOrcaImportTests/OrcaTerminalThemesTests.swift
   - Tests/LogosTests/AdvancedSettingsTests.swift
-  - Tests/LogosTests/GeneralSettingsTests.swift
   - Tests/LogosTests/OrcaImportModelTests.swift
   - Tests/LogosTests/ProjectListTests.swift
-  - Tests/LogosTests/TerminalAppearanceTests.swift
   - Tests/LogosTests/TerminalConfigTests.swift
 -->
 
 ---
 ### Requirement: The settings file wins over the database
 
-For a setting present in both sources, Logos SHALL use the settings file. It SHALL accept both the published names and the older internal names. The published name wins, and the older one counts only when the published one is absent or its value is not allowed, as in Orca. A settings file with nothing but white space holds no settings, as in Orca; any other settings file that cannot be parsed SHALL stop the import. Settings without a published name (the Option key, the color overrides and the custom themes) SHALL come from the database only. The settings file SHALL NOT supply the `claude` command, its arguments or projects.
+For a setting present in both sources, Logos SHALL use the settings file. It SHALL accept both the published names and the older internal names. The published name wins, and the older one counts only when the published one is absent or its value is not allowed, as in Orca. A settings file with nothing but white space holds no settings, as in Orca; any other settings file that cannot be parsed SHALL stop the import. Beside comments and trailing commas, the other notations of JSON5 are read too. Settings without a published name (the Option key, the color overrides and the custom themes) SHALL come from the database only. The settings file SHALL NOT supply the `claude` command, its arguments or projects. Names in the file that are not imported SHALL be reported like those in the database.
 
 #### Scenario: Setting present in both sources
 
@@ -331,44 +333,49 @@ The database holds font size 12 in every row.
 | `{"terminal.fontSize": 900, "terminalFontSize": 20}` | 20 |
 | `{"terminal.fontSize": null}` | 12 |
 
+#### Scenario: Setting only in the settings file
+
+- **WHEN** the settings file holds names Logos does not import
+- **THEN** the report lists the names without their values
+
+##### Example: names in the report
+
+- **GIVEN** a database with `minimap`, and a settings file with `editor.minimap`, `some.token` and `agentCmdOverrides`
+- **WHEN** the settings are read
+- **THEN** `editor.minimap` and `minimap` are listed as settings Logos has nothing for, `some.token` as able to hold secrets, and `agentCmdOverrides` as not taken from the file
+
 
 <!-- @trace
-source: idd-130-fix1
+source: idd-130-fix2
 updated: 2026-12-27
 code:
-  - Sources/LogoSwitch/PermissionBypass.swift
+  - Sources/LogoSwitch/RealPath.swift
   - Sources/Logos/App/WindowRoot.swift
   - Sources/Logos/Models/AdvancedSettings.swift
   - Sources/Logos/Models/ArgumentLines.swift
-  - Sources/Logos/Models/GeneralSettings.swift
   - Sources/Logos/Models/OrcaImportModel.swift
   - Sources/Logos/Models/ProjectList.swift
   - Sources/Logos/Models/TerminalAppearance.swift
-  - Sources/Logos/Models/TerminalConfig.swift
   - Sources/Logos/Services/SettingsBatch.swift
-  - Sources/Logos/Services/SettingsPersistence.swift
-  - Sources/Logos/Terminal/TerminalThemeApplier.swift
+  - Sources/Logos/Views/MainArea/TerminalPaneView.swift
   - Sources/Logos/Views/Settings/AdvancedSettingsTab.swift
   - Sources/Logos/Views/Settings/OrcaImportView.swift
   - Sources/LogosOrcaImport/OrcaCommandLine.swift
-  - Sources/LogosOrcaImport/OrcaLocations.swift
+  - Sources/LogosOrcaImport/OrcaProfileDatabase.swift
   - Sources/LogosOrcaImport/OrcaSettingName.swift
   - Sources/LogosOrcaImport/OrcaSettings.swift
   - Sources/LogosOrcaImport/OrcaSettingsFile.swift
   - Sources/LogosOrcaImport/OrcaSettingsReader.swift
   - Sources/LogosOrcaImport/OrcaStoredSettings.swift
-  - Sources/LogosOrcaImport/OrcaTerminalThemes.swift
+  - Sources/LogosOrcaImport/OrcaValue.swift
   - Tests/LogosOrcaImportTests/OrcaCommandLineTests.swift
-  - Tests/LogosOrcaImportTests/OrcaFixture.swift
   - Tests/LogosOrcaImportTests/OrcaLocationsTests.swift
   - Tests/LogosOrcaImportTests/OrcaProfileDatabaseTests.swift
   - Tests/LogosOrcaImportTests/OrcaSettingsTests.swift
   - Tests/LogosOrcaImportTests/OrcaTerminalThemesTests.swift
   - Tests/LogosTests/AdvancedSettingsTests.swift
-  - Tests/LogosTests/GeneralSettingsTests.swift
   - Tests/LogosTests/OrcaImportModelTests.swift
   - Tests/LogosTests/ProjectListTests.swift
-  - Tests/LogosTests/TerminalAppearanceTests.swift
   - Tests/LogosTests/TerminalConfigTests.swift
 -->
 
@@ -394,6 +401,9 @@ Logos SHALL check each value against the range Orca documents for it. A value of
 | `terminalCursorOpacity` | 1.1 | no |
 | `terminalCursorStyle` | `beam` | no |
 | `terminalScrollbackRows` | 1000000 | yes |
+| `terminalScrollbackRows` | 1.9 | no |
+| `terminalColorOverridesSplit` | 3 | no |
+| `agentCmdOverrides` | 3 | no |
 | `terminalPaddingX` | -1 | no |
 | `theme` | `system` | yes |
 
@@ -410,49 +420,43 @@ Logos SHALL check each value against the range Orca documents for it. A value of
 
 
 <!-- @trace
-source: idd-130-fix1
+source: idd-130-fix2
 updated: 2026-12-27
 code:
-  - Sources/LogoSwitch/PermissionBypass.swift
+  - Sources/LogoSwitch/RealPath.swift
   - Sources/Logos/App/WindowRoot.swift
   - Sources/Logos/Models/AdvancedSettings.swift
   - Sources/Logos/Models/ArgumentLines.swift
-  - Sources/Logos/Models/GeneralSettings.swift
   - Sources/Logos/Models/OrcaImportModel.swift
   - Sources/Logos/Models/ProjectList.swift
   - Sources/Logos/Models/TerminalAppearance.swift
-  - Sources/Logos/Models/TerminalConfig.swift
   - Sources/Logos/Services/SettingsBatch.swift
-  - Sources/Logos/Services/SettingsPersistence.swift
-  - Sources/Logos/Terminal/TerminalThemeApplier.swift
+  - Sources/Logos/Views/MainArea/TerminalPaneView.swift
   - Sources/Logos/Views/Settings/AdvancedSettingsTab.swift
   - Sources/Logos/Views/Settings/OrcaImportView.swift
   - Sources/LogosOrcaImport/OrcaCommandLine.swift
-  - Sources/LogosOrcaImport/OrcaLocations.swift
+  - Sources/LogosOrcaImport/OrcaProfileDatabase.swift
   - Sources/LogosOrcaImport/OrcaSettingName.swift
   - Sources/LogosOrcaImport/OrcaSettings.swift
   - Sources/LogosOrcaImport/OrcaSettingsFile.swift
   - Sources/LogosOrcaImport/OrcaSettingsReader.swift
   - Sources/LogosOrcaImport/OrcaStoredSettings.swift
-  - Sources/LogosOrcaImport/OrcaTerminalThemes.swift
+  - Sources/LogosOrcaImport/OrcaValue.swift
   - Tests/LogosOrcaImportTests/OrcaCommandLineTests.swift
-  - Tests/LogosOrcaImportTests/OrcaFixture.swift
   - Tests/LogosOrcaImportTests/OrcaLocationsTests.swift
   - Tests/LogosOrcaImportTests/OrcaProfileDatabaseTests.swift
   - Tests/LogosOrcaImportTests/OrcaSettingsTests.swift
   - Tests/LogosOrcaImportTests/OrcaTerminalThemesTests.swift
   - Tests/LogosTests/AdvancedSettingsTests.swift
-  - Tests/LogosTests/GeneralSettingsTests.swift
   - Tests/LogosTests/OrcaImportModelTests.swift
   - Tests/LogosTests/ProjectListTests.swift
-  - Tests/LogosTests/TerminalAppearanceTests.swift
   - Tests/LogosTests/TerminalConfigTests.swift
 -->
 
 ---
 ### Requirement: Palettes are resolved to colors
 
-Logos SHALL turn the selected Orca theme of each slot into colors, from the built-in themes or the user's custom themes, with the color overrides of that slot on top. A theme that cannot be resolved SHALL be reported as not imported, and so SHALL the number of overrides that are not colors, which are left out. A slot whose theme name is empty has no palette.
+Logos SHALL turn the selected Orca theme of each slot into colors, from the built-in themes or the user's custom themes, with the color overrides of that slot on top. A theme that cannot be resolved SHALL be reported as not imported, and so SHALL the number of overrides that are not colors, which are left out. A slot whose theme name is empty has no palette, which is different from a slot that is not set. Older Orca versions had one set of overrides for both slots: as in Orca, the dark overrides SHALL also apply to the light slot when it has none of its own, the overrides are not marked as split, the app theme is not `dark` and a separate light theme is not turned off.
 
 #### Scenario: Resolving a theme
 
@@ -471,51 +475,56 @@ Logos SHALL turn the selected Orca theme of each slot into colors, from the buil
 | `Ghostty Default Style Dark` | background `sky` | `#282c34` | yes |
 | (empty) | (none) | (no palette) | no |
 
+#### Scenario: Overrides from before the slots had their own
+
+- **WHEN** a profile has only the older set of overrides
+- **THEN** both slots use it
+
+##### Example: one set for both slots
+
+- **GIVEN** the app theme `system`, a theme for each slot, the dark override cursor `#111111`, no light overrides and no mark that they are split
+- **WHEN** the settings are read
+- **THEN** the cursor is `#111111` in both palettes
+
 
 <!-- @trace
-source: idd-130-fix1
+source: idd-130-fix2
 updated: 2026-12-27
 code:
-  - Sources/LogoSwitch/PermissionBypass.swift
+  - Sources/LogoSwitch/RealPath.swift
   - Sources/Logos/App/WindowRoot.swift
   - Sources/Logos/Models/AdvancedSettings.swift
   - Sources/Logos/Models/ArgumentLines.swift
-  - Sources/Logos/Models/GeneralSettings.swift
   - Sources/Logos/Models/OrcaImportModel.swift
   - Sources/Logos/Models/ProjectList.swift
   - Sources/Logos/Models/TerminalAppearance.swift
-  - Sources/Logos/Models/TerminalConfig.swift
   - Sources/Logos/Services/SettingsBatch.swift
-  - Sources/Logos/Services/SettingsPersistence.swift
-  - Sources/Logos/Terminal/TerminalThemeApplier.swift
+  - Sources/Logos/Views/MainArea/TerminalPaneView.swift
   - Sources/Logos/Views/Settings/AdvancedSettingsTab.swift
   - Sources/Logos/Views/Settings/OrcaImportView.swift
   - Sources/LogosOrcaImport/OrcaCommandLine.swift
-  - Sources/LogosOrcaImport/OrcaLocations.swift
+  - Sources/LogosOrcaImport/OrcaProfileDatabase.swift
   - Sources/LogosOrcaImport/OrcaSettingName.swift
   - Sources/LogosOrcaImport/OrcaSettings.swift
   - Sources/LogosOrcaImport/OrcaSettingsFile.swift
   - Sources/LogosOrcaImport/OrcaSettingsReader.swift
   - Sources/LogosOrcaImport/OrcaStoredSettings.swift
-  - Sources/LogosOrcaImport/OrcaTerminalThemes.swift
+  - Sources/LogosOrcaImport/OrcaValue.swift
   - Tests/LogosOrcaImportTests/OrcaCommandLineTests.swift
-  - Tests/LogosOrcaImportTests/OrcaFixture.swift
   - Tests/LogosOrcaImportTests/OrcaLocationsTests.swift
   - Tests/LogosOrcaImportTests/OrcaProfileDatabaseTests.swift
   - Tests/LogosOrcaImportTests/OrcaSettingsTests.swift
   - Tests/LogosOrcaImportTests/OrcaTerminalThemesTests.swift
   - Tests/LogosTests/AdvancedSettingsTests.swift
-  - Tests/LogosTests/GeneralSettingsTests.swift
   - Tests/LogosTests/OrcaImportModelTests.swift
   - Tests/LogosTests/ProjectListTests.swift
-  - Tests/LogosTests/TerminalAppearanceTests.swift
   - Tests/LogosTests/TerminalConfigTests.swift
 -->
 
 ---
 ### Requirement: The claude command is imported without a shell
 
-Logos SHALL split the `claude` command and default arguments of Orca into a program and arguments without running a shell, with the words a shell would make of them. It SHALL expand only `~` alone or before `/` at the start of a word. It SHALL refuse a text whose meaning depends on a shell, a command that starts a shell, a command that sets environment variables for `claude`, options that name one session or run `claude` without a terminal (`--session-id`, `--resume`, `-r`, `--continue`, `-c`, `--print`, `-p`), and settings written inline as JSON, which can hold secrets. A refused text SHALL be reported as not imported.
+Logos SHALL split the `claude` command and default arguments of Orca into a program and arguments without running a shell, with the words a shell would make of them. It SHALL expand only `~` alone or before `/` at the start of a word. It SHALL refuse a text whose meaning depends on a shell, a command that begins with an environment variable, a command whose program starts another one, options that name one session or run `claude` without a terminal (`--session-id`, `--resume`, `-r`, `--continue`, `-c`, `--print`, `-p`), and settings written inline as JSON, that is, an argument or its value after `=` that starts with `{` or `[`, because they can hold secrets. The programs that start another one are the shells `sh`, `bash`, `zsh`, `dash`, `ksh`, `csh`, `tcsh` and `fish`, and `env`, `nice`, `nohup`, `time`, `timeout`, `caffeinate`, `arch`, `sudo`, `doas`, `xargs`, `exec`, `command`, `eval`, `noglob` and `nocorrect`; the arguments of any other program are its own. A refused text SHALL be reported as not imported.
 
 #### Scenario: Splitting a command
 
@@ -538,10 +547,14 @@ Logos SHALL split the `claude` command and default arguments of Orca into a prog
 | `/opt/claude --add-dir '/a (b)'` | `/opt/claude` | `--add-dir`, `/a (b)` |
 | `claude --name 'costs $5' 'a=b'` | `claude` | `--name`, `costs $5`, `a=b` |
 | `claude --name ""` | `claude` | `--name`, (an empty argument) |
+| `claude --name "a\qb"` | `claude` | `--name`, `a\qb` |
+| `/opt/my-agent A=1 claude` | `/opt/my-agent` | `A=1`, `claude` |
+| `/usr/bin/env -S 'FOO=1 claude'` | (refused) | |
 | `/bin/zsh -l claude` | (refused) | |
 | `claude --print` | (refused) | |
 | `claude --settings '{"env":{}}'` | (refused) | |
 | `claude --settings=' {"env":{}}'` | (refused) | |
+| `claude --mcp-config '[{"a":1}]'` | (refused) | |
 
 ##### Example: the words are those of a shell
 
@@ -560,43 +573,38 @@ Logos SHALL split the `claude` command and default arguments of Orca into a prog
 - **WHEN** the settings are read
 - **THEN** the arguments are `--model`, `opus` and the import requests permission bypass
 
+
 <!-- @trace
-source: idd-130-fix1
+source: idd-130-fix2
 updated: 2026-12-27
 code:
-  - Sources/LogoSwitch/PermissionBypass.swift
+  - Sources/LogoSwitch/RealPath.swift
   - Sources/Logos/App/WindowRoot.swift
   - Sources/Logos/Models/AdvancedSettings.swift
   - Sources/Logos/Models/ArgumentLines.swift
-  - Sources/Logos/Models/GeneralSettings.swift
   - Sources/Logos/Models/OrcaImportModel.swift
   - Sources/Logos/Models/ProjectList.swift
   - Sources/Logos/Models/TerminalAppearance.swift
-  - Sources/Logos/Models/TerminalConfig.swift
   - Sources/Logos/Services/SettingsBatch.swift
-  - Sources/Logos/Services/SettingsPersistence.swift
-  - Sources/Logos/Terminal/TerminalThemeApplier.swift
+  - Sources/Logos/Views/MainArea/TerminalPaneView.swift
   - Sources/Logos/Views/Settings/AdvancedSettingsTab.swift
   - Sources/Logos/Views/Settings/OrcaImportView.swift
   - Sources/LogosOrcaImport/OrcaCommandLine.swift
-  - Sources/LogosOrcaImport/OrcaLocations.swift
+  - Sources/LogosOrcaImport/OrcaProfileDatabase.swift
   - Sources/LogosOrcaImport/OrcaSettingName.swift
   - Sources/LogosOrcaImport/OrcaSettings.swift
   - Sources/LogosOrcaImport/OrcaSettingsFile.swift
   - Sources/LogosOrcaImport/OrcaSettingsReader.swift
   - Sources/LogosOrcaImport/OrcaStoredSettings.swift
-  - Sources/LogosOrcaImport/OrcaTerminalThemes.swift
+  - Sources/LogosOrcaImport/OrcaValue.swift
   - Tests/LogosOrcaImportTests/OrcaCommandLineTests.swift
-  - Tests/LogosOrcaImportTests/OrcaFixture.swift
   - Tests/LogosOrcaImportTests/OrcaLocationsTests.swift
   - Tests/LogosOrcaImportTests/OrcaProfileDatabaseTests.swift
   - Tests/LogosOrcaImportTests/OrcaSettingsTests.swift
   - Tests/LogosOrcaImportTests/OrcaTerminalThemesTests.swift
   - Tests/LogosTests/AdvancedSettingsTests.swift
-  - Tests/LogosTests/GeneralSettingsTests.swift
   - Tests/LogosTests/OrcaImportModelTests.swift
   - Tests/LogosTests/ProjectListTests.swift
-  - Tests/LogosTests/TerminalAppearanceTests.swift
   - Tests/LogosTests/TerminalConfigTests.swift
 -->
 
@@ -660,7 +668,7 @@ code:
 ---
 ### Requirement: Changes are previewed before anything is applied
 
-Logos SHALL show the current and the new value of every setting the import would change, and SHALL change nothing until the user applies the preview. Values equal to the current ones SHALL NOT be listed, and the two values of a listed change SHALL NOT read the same: arguments are quoted where their boundaries would be unclear, palettes of one name say how many colors differ, and projects show their folder. A different program for `claude` restarts the open sessions once applied, and the preview SHALL say so. Every change SHALL be selected at first except permission bypass.
+Logos SHALL show the current and the new value of every setting the import would change, and SHALL change nothing until the user applies the preview. Values equal to the current ones SHALL NOT be listed, and the two values of a listed change SHALL NOT read the same: arguments are quoted where their boundaries would be unclear, palettes of one name say how many colors differ, projects show their folder, and values that would still read the same are marked as different. A different program for `claude` restarts the open sessions once applied, and the preview SHALL say so. Every change SHALL be selected at first except permission bypass.
 
 #### Scenario: Building the preview
 
@@ -695,13 +703,16 @@ Logos SHALL show the current and the new value of every setting the import would
 | ------- | ------- | --- | -------- |
 | arguments | `--name`, `a`, `b` | `--name`, `a b` | `--name a b` and `--name 'a b'` |
 | arguments | `--name` | `--name`, (an empty argument) | `--name` and `--name ''` |
+| arguments | (none) | `None` | `(none)` and `None` |
+| arguments | (none) | `(none)` | `(none)` and `'(none)'` |
+| dark palette | (none) | a palette named `Logos colors` | `Logos colors` and `Logos colors (another value)` |
 | dark palette | `Mine` | `Mine` with two other ANSI colors | `Mine` and `Mine, 2 colors differ` |
 | projects | (none) | `/work/a` named `A` | `0` and `1: adds A (/work/a)` |
 
 #### Scenario: Report after applying
 
 - **WHEN** the preview has been applied
-- **THEN** the settings that were not imported and their reasons are still shown
+- **THEN** the settings that were not imported and their reasons are still shown, with the changes the user turned off
 
 ##### Example: report is kept
 
@@ -709,51 +720,62 @@ Logos SHALL show the current and the new value of every setting the import would
 - **WHEN** the preview is applied
 - **THEN** the import has finished and the report still lists the bold weight with its reason
 
+##### Example: a change that was not selected
+
+- **GIVEN** a preview with a line height change and a theme change that is turned off
+- **WHEN** the preview is applied
+- **THEN** the report lists the app theme as not selected
+
+#### Scenario: Slot without a palette
+
+- **WHEN** Orca is set to use no theme for a slot that has a palette in Logos
+- **THEN** the preview offers to remove the palette
+
+##### Example: palette is removed
+
+- **GIVEN** Logos with a dark palette and no light one, and Orca settings with an empty theme for both slots
+- **WHEN** the preview is applied
+- **THEN** only the dark palette was listed, and Logos has no dark palette
+
 
 <!-- @trace
-source: idd-130-fix1
+source: idd-130-fix2
 updated: 2026-12-27
 code:
-  - Sources/LogoSwitch/PermissionBypass.swift
+  - Sources/LogoSwitch/RealPath.swift
   - Sources/Logos/App/WindowRoot.swift
   - Sources/Logos/Models/AdvancedSettings.swift
   - Sources/Logos/Models/ArgumentLines.swift
-  - Sources/Logos/Models/GeneralSettings.swift
   - Sources/Logos/Models/OrcaImportModel.swift
   - Sources/Logos/Models/ProjectList.swift
   - Sources/Logos/Models/TerminalAppearance.swift
-  - Sources/Logos/Models/TerminalConfig.swift
   - Sources/Logos/Services/SettingsBatch.swift
-  - Sources/Logos/Services/SettingsPersistence.swift
-  - Sources/Logos/Terminal/TerminalThemeApplier.swift
+  - Sources/Logos/Views/MainArea/TerminalPaneView.swift
   - Sources/Logos/Views/Settings/AdvancedSettingsTab.swift
   - Sources/Logos/Views/Settings/OrcaImportView.swift
   - Sources/LogosOrcaImport/OrcaCommandLine.swift
-  - Sources/LogosOrcaImport/OrcaLocations.swift
+  - Sources/LogosOrcaImport/OrcaProfileDatabase.swift
   - Sources/LogosOrcaImport/OrcaSettingName.swift
   - Sources/LogosOrcaImport/OrcaSettings.swift
   - Sources/LogosOrcaImport/OrcaSettingsFile.swift
   - Sources/LogosOrcaImport/OrcaSettingsReader.swift
   - Sources/LogosOrcaImport/OrcaStoredSettings.swift
-  - Sources/LogosOrcaImport/OrcaTerminalThemes.swift
+  - Sources/LogosOrcaImport/OrcaValue.swift
   - Tests/LogosOrcaImportTests/OrcaCommandLineTests.swift
-  - Tests/LogosOrcaImportTests/OrcaFixture.swift
   - Tests/LogosOrcaImportTests/OrcaLocationsTests.swift
   - Tests/LogosOrcaImportTests/OrcaProfileDatabaseTests.swift
   - Tests/LogosOrcaImportTests/OrcaSettingsTests.swift
   - Tests/LogosOrcaImportTests/OrcaTerminalThemesTests.swift
   - Tests/LogosTests/AdvancedSettingsTests.swift
-  - Tests/LogosTests/GeneralSettingsTests.swift
   - Tests/LogosTests/OrcaImportModelTests.swift
   - Tests/LogosTests/ProjectListTests.swift
-  - Tests/LogosTests/TerminalAppearanceTests.swift
   - Tests/LogosTests/TerminalConfigTests.swift
 -->
 
 ---
 ### Requirement: The import is applied completely or not at all
 
-Logos SHALL prepare the new files completely before it replaces the first one, and SHALL change the settings in effect only after all files are replaced. When a file cannot be prepared or replaced, it SHALL put the files it replaced back and report the failure. When a file cannot be put back either, it SHALL name the files that hold imported values instead of saying that nothing was changed. Being killed between two replacements is not covered.
+Logos SHALL prepare the new files completely before it replaces the first one, and SHALL change the settings in effect only after all files are replaced. When a file cannot be prepared or replaced, it SHALL put the files it replaced back and report the failure. When a file cannot be put back either, it SHALL name the files that hold imported values instead of saying that nothing was changed. A settings file that is a symbolic link SHALL be replaced where it leads, except that nothing is saved when it leads to a file of Orca or when two of the files lead to the same place. A replaced file SHALL keep its permissions and access list. Being killed between two replacements is not covered.
 
 #### Scenario: Saving fails partway
 
@@ -777,42 +799,47 @@ Logos SHALL prepare the new files completely before it replaces the first one, a
 - **WHEN** the preview is applied
 - **THEN** the import reports that `terminal.json` holds imported values, and the settings in effect are the previous ones
 
+#### Scenario: Settings files that lead elsewhere
+
+- **WHEN** a settings file of Logos is a link to a place that must not be written
+- **THEN** the import fails and nothing is changed
+
+##### Example: links to Orca and to one file
+
+- **GIVEN** `terminal.json` and `general.json` that are links to one file
+- **WHEN** a line height change is applied while that file belongs to Orca, or a line height and a theme change are applied while it does not
+- **THEN** the import reports a failure, and the file and the settings in effect are unchanged
+
 <!-- @trace
-source: idd-130-fix1
+source: idd-130-fix2
 updated: 2026-12-27
 code:
-  - Sources/LogoSwitch/PermissionBypass.swift
+  - Sources/LogoSwitch/RealPath.swift
   - Sources/Logos/App/WindowRoot.swift
   - Sources/Logos/Models/AdvancedSettings.swift
   - Sources/Logos/Models/ArgumentLines.swift
-  - Sources/Logos/Models/GeneralSettings.swift
   - Sources/Logos/Models/OrcaImportModel.swift
   - Sources/Logos/Models/ProjectList.swift
   - Sources/Logos/Models/TerminalAppearance.swift
-  - Sources/Logos/Models/TerminalConfig.swift
   - Sources/Logos/Services/SettingsBatch.swift
-  - Sources/Logos/Services/SettingsPersistence.swift
-  - Sources/Logos/Terminal/TerminalThemeApplier.swift
+  - Sources/Logos/Views/MainArea/TerminalPaneView.swift
   - Sources/Logos/Views/Settings/AdvancedSettingsTab.swift
   - Sources/Logos/Views/Settings/OrcaImportView.swift
   - Sources/LogosOrcaImport/OrcaCommandLine.swift
-  - Sources/LogosOrcaImport/OrcaLocations.swift
+  - Sources/LogosOrcaImport/OrcaProfileDatabase.swift
   - Sources/LogosOrcaImport/OrcaSettingName.swift
   - Sources/LogosOrcaImport/OrcaSettings.swift
   - Sources/LogosOrcaImport/OrcaSettingsFile.swift
   - Sources/LogosOrcaImport/OrcaSettingsReader.swift
   - Sources/LogosOrcaImport/OrcaStoredSettings.swift
-  - Sources/LogosOrcaImport/OrcaTerminalThemes.swift
+  - Sources/LogosOrcaImport/OrcaValue.swift
   - Tests/LogosOrcaImportTests/OrcaCommandLineTests.swift
-  - Tests/LogosOrcaImportTests/OrcaFixture.swift
   - Tests/LogosOrcaImportTests/OrcaLocationsTests.swift
   - Tests/LogosOrcaImportTests/OrcaProfileDatabaseTests.swift
   - Tests/LogosOrcaImportTests/OrcaSettingsTests.swift
   - Tests/LogosOrcaImportTests/OrcaTerminalThemesTests.swift
   - Tests/LogosTests/AdvancedSettingsTests.swift
-  - Tests/LogosTests/GeneralSettingsTests.swift
   - Tests/LogosTests/OrcaImportModelTests.swift
   - Tests/LogosTests/ProjectListTests.swift
-  - Tests/LogosTests/TerminalAppearanceTests.swift
   - Tests/LogosTests/TerminalConfigTests.swift
 -->
