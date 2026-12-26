@@ -238,6 +238,12 @@ Logos SHALL split the `claude` command and default arguments of Orca into a prog
 | `claude --print` | (refused) | |
 | `claude --settings '{"env":{}}'` | (refused) | |
 
+##### Example: the words are those of a shell
+
+- **GIVEN** 400 random texts made of letters, `=`, `~`, `/`, `-`, spaces, tabs, no-break spaces, quotes and backslashes, from a fixed seed
+- **WHEN** each is read as the default arguments of Orca
+- **THEN** every text that is not refused gives the same arguments as `/bin/sh` makes of it, and at least 100 are not refused
+
 #### Scenario: Permission bypass in the arguments
 
 - **WHEN** the default arguments of Orca turn permission prompts off
@@ -248,12 +254,6 @@ Logos SHALL split the `claude` command and default arguments of Orca into a prog
 - **GIVEN** the default arguments `--dangerously-skip-permissions --model opus --permission-mode bypassPermissions`
 - **WHEN** the settings are read
 - **THEN** the arguments are `--model`, `opus` and the import requests permission bypass
-
-##### Example: the words are those of a shell
-
-- **GIVEN** 400 random texts made of letters, `=`, `~`, `/`, `-`, spaces, tabs, no-break spaces, quotes and backslashes, from a fixed seed
-- **WHEN** each is read as the default arguments of Orca
-- **THEN** every text that is not refused gives the same arguments as `/bin/sh` makes of it, and at least 100 are not refused
 
 ### Requirement: Local projects are imported
 
