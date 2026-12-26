@@ -7,6 +7,8 @@ All notable changes to Logos are documented here. Format loosely follows
 
 ### Fixed
 
+- **The theme setting takes effect at once** ([#130](https://github.com/PsychQuant/logos/issues/130)).
+  Changing it did not notify the window, which kept its old appearance until something else redrew it.
 - **帳號用量 credential reads now go through `/usr/bin/security`, to avoid the observed
   partition-list mismatch** ([#120](https://github.com/PsychQuant/logos/issues/120)). macOS gates a
   keychain read on **two** independent lists — the item's ACL trusted-application list *and* its
@@ -95,6 +97,16 @@ All notable changes to Logos are documented here. Format loosely follows
 
 ### Added
 
+- **Import from Orca** ([#130](https://github.com/PsychQuant/logos/issues/130)). Settings → General
+  reads the Orca profile in use, shows every change with its current and new value, and applies the
+  selected ones together or not at all. It covers the app theme, the terminal appearance, the program
+  and arguments for `claude`, and the project list. Orca is only read; secrets are not imported, and
+  skipping permission prompts is never selected by default.
+- **Terminal settings** ([#130](https://github.com/PsychQuant/logos/issues/130)): weight, line height,
+  cursor, dark and light palettes, padding, scrollback and the Option key. All terminal settings,
+  including the font and colors that were lost at quit until now, are saved in `terminal.json`.
+- **File → Open Project** lists saved project folders, and **Settings → Advanced** has arguments that
+  are added to every `claude` launch ([#130](https://github.com/PsychQuant/logos/issues/130)).
 - **Multi-root `files.exclude` precedence** ([#97](https://github.com/PsychQuant/logos/issues/97)).
   A `.code-workspace` top-level `settings.files.exclude` now applies to every folder, merged with
   each folder's `.vscode/settings.json` `files.exclude` the VS Code way: union of patterns, the
