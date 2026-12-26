@@ -20,7 +20,9 @@ struct OrcaCommandLineTests {
         (#""/opt/my tools/claude" --name 'a b'"#, "/opt/my tools/claude", ["--name", "a b"]),
         ("/opt/claude --add-dir '/a (b)'", "/opt/claude", ["--add-dir", "/a (b)"]),
         (#"/opt/my\ tools/claude --x="1 2""#, "/opt/my tools/claude", ["--x=1 2"]),
-        ("claude", "claude", [])
+        ("claude", "claude", []),
+        ("claude --name 'costs $5' 'a=b'", "claude", ["--name", "costs $5", "a=b"]),
+        (#"claude --name """#, "claude", ["--name", ""])
     ])
     func accepted(command: String, program: String, arguments: [String]) throws {
         let (settings, _) = try read(command: command)
@@ -29,10 +31,61 @@ struct OrcaCommandLineTests {
         #expect(settings.notImported.isEmpty)
     }
 
+    // spectra-scenario: orca-settings-import / Splitting a command / accepted and refused commands
     @Test("a home folder shorthand is expanded")
     func tilde() throws {
         let (settings, home) = try read(command: "~/bin/claude")
         #expect(settings.program == "\(home)/bin/claude")
+        #expect(settings.arguments.isEmpty)
+        #expect(settings.notImported.isEmpty)
+    }
+
+    // spectra-scenario: orca-settings-import / Splitting a command / the words are those of a shell
+    @Test("the words are those of a shell")
+    func sameAsAShell() throws {
+        var random = SeededGenerator(seed: 130)
+        let pieces = ["a", "b", "ab", "=", "~", "~/", "/", "-", " ", " ", "  ", "\t", "\u{a0}", "'", "'", "\"", "\"", "\\", "\\ "]
+        var texts: [String] = []
+        for _ in 0..<400 {
+            texts.append((0..<Int.random(in: 1...9, using: &random)).map { _ in
+                pieces.randomElement(using: &random) ?? "" }.joined())
+        }
+        let fixture = try OrcaFixture().write()
+        let writer = try OrcaFixture.Writer(fixture.database)
+        var accepted: [(text: String, arguments: [String])] = []
+        for text in texts {
+            let json = try JSONSerialization.data(withJSONObject: ["agentDefaultArgs": ["claude": text]])
+            try writer.set("settings", String(decoding: json, as: UTF8.self))
+            let settings = try fixture.read()
+            if settings.notImported.isEmpty { accepted.append((text, settings.arguments)) }
+        }
+        writer.close()
+        #expect(accepted.count >= 100)
+
+        // Only texts without anything to expand or run get here, so a shell can be given them.
+        let script = accepted.map { "set -- \($0.text)\nprintf '%s\\0' \"$#\" \"$@\"" }.joined(separator: "\n")
+        var words = try runShell(script, home: fixture.home.path)[...]
+        for (text, arguments) in accepted {
+            let count = Int(words.popFirst() ?? "") ?? 0
+            let expected = Array(words.prefix(count))
+            words = words.dropFirst(count)
+            #expect(arguments == expected, "seed 130, text \(String(reflecting: text))")
+        }
+    }
+
+    private func runShell(_ script: String, home: String) throws -> [String] {
+        let shell = Process()
+        shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+        shell.arguments = ["-c", script]
+        shell.environment = ["HOME": home, "LC_ALL": "en_US.UTF-8"]
+        let output = Pipe()
+        shell.standardOutput = output
+        try shell.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        shell.waitUntilExit()
+        #expect(shell.terminationStatus == 0)
+        return String(decoding: data, as: UTF8.self).split(separator: "\0", omittingEmptySubsequences: false)
+            .dropLast().map(String.init)
     }
 
     // spectra-scenario: orca-settings-import / Splitting a command / accepted and refused commands
@@ -51,7 +104,14 @@ struct OrcaCommandLineTests {
         ("claude # note", .needsShell),
         (#"claude "a\qb""#, .needsShell),
         ("claude ~other/x", .needsShell),
-        ("claude\nrm x", .needsShell)
+        ("claude\nrm x", .needsShell),
+        ("/bin/zsh -l claude", .needsShell),
+        ("nice bash -l claude", .needsShell),
+        ("claude --print", .fixedSession),
+        (#"claude --settings '{"env":{}}'"#, .inlineSettings),
+        (#"claude --mcp-config='{"a":1}'"#, .inlineSettings),
+        ("claude \"costs $5\"", .needsShell),
+        ("claude =ls", .needsShell)
     ])
     func refused(command: String, reason: NotImported.Reason) throws {
         let (settings, _) = try read(command: command)
@@ -74,6 +134,14 @@ struct OrcaCommandLineTests {
         let (settings, _) = try read(command: "claude --verbose", arguments: "--model opus")
         #expect(settings.arguments == ["--verbose", "--model", "opus"])
         #expect(!settings.requestsPermissionBypass)
+    }
+
+    @Test("removing a bypass flag does not make another one")
+    func hiddenBypass() throws {
+        let (settings, _) = try read(
+            arguments: "--permission-mode --dangerously-skip-permissions bypassPermissions --verbose")
+        #expect(settings.arguments == ["--verbose"])
+        #expect(settings.requestsPermissionBypass)
     }
 
     @Test("an empty command and empty arguments import nothing")

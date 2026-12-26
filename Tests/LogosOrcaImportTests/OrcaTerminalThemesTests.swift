@@ -15,7 +15,8 @@ struct OrcaTerminalThemesTests {
         ("Ghostty Default Style Dark", #"{"background": " ABC "}"#, "#aabbcc", nil),
         ("custom:manual:mine", "{}", "#010203", nil),
         ("plugin:some-plugin/night", "{}", nil, .pluginTheme),
-        ("No Such Theme", "{}", nil, .unknownTheme)
+        ("No Such Theme", "{}", nil, .unknownTheme),
+        ("", "{}", nil, nil)
     ] as [(String, String, String?, NotImported.Reason?)])
     func themes(theme: String, overrides: String, background: String?, reason: NotImported.Reason?) throws {
         let settings = try OrcaFixture().write(settings: """
@@ -23,6 +24,20 @@ struct OrcaTerminalThemesTests {
             """).read()
         #expect(settings.darkPalette?.background == background)
         #expect(settings.notImported == (reason.map { [.init(name: "terminalThemeDark", reason: $0)] } ?? []))
+    }
+
+    // spectra-scenario: orca-settings-import / Resolving a theme / built-in, custom and unknown themes
+    @Test("an override that is not a color is left out and reported")
+    func invalidOverride() throws {
+        let settings = try OrcaFixture().write(settings: """
+            {"terminalThemeDark": "Ghostty Default Style Dark", "theme": "dark",
+             "terminalColorOverrides": {"background": "sky", "red": 3, "cursor": null, "blue": "#00f"}}
+            """).read()
+        #expect(settings.darkPalette?.background == "#282c34")
+        #expect(settings.darkPalette?.ansi[4] == "#0000ff")
+        #expect(settings.notImported == [
+            .init(name: "terminalColorOverrides", reason: .invalidColors(2))
+        ])
     }
 
     @Test("a custom theme keeps its colors and gets the rest from the standard ones")

@@ -28,8 +28,8 @@ struct OrcaLocations: Equatable {
         struct Index: Decodable { var activeProfileId: String }
         guard let data = try? Data(contentsOf: index),
               let id = try? JSONDecoder().decode(Index.self, from: data).activeProfileId,
-              // A folder name and nothing else: the index must not lead out of `profiles`.
-              id.wholeMatch(of: /[A-Za-z0-9_-][A-Za-z0-9._-]*/) != nil
+              // The name of one folder: the index must not lead out of `profiles`.
+              !["", ".", ".."].contains(id), !id.contains("/"), !id.contains("\0")
         else { throw OrcaImportError.unreadableIndex }
         return id
     }

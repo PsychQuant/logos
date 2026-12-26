@@ -4,15 +4,18 @@ import Testing
 
 @Suite("Project list")
 @MainActor
-struct ProjectListTests {
+final class ProjectListTests {
+
+    private let tracker = IsolatedDefaultsTracker()
+    deinit { tracker.teardown() }
 
     // spectra-scenario: project-list / Adding projects to an existing list / one known and one new folder
     @Test("one known and one new folder")
-    func addingKeepsKnownFolders() {
+    func addingKeepsKnownFolders() throws {
         let persistence = makePersistence()
         let list = ProjectList(persistence: persistence)
-        list.add([Project(path: "/work/alpha", name: "Alpha")])
-        list.add([
+        try list.add([Project(path: "/work/alpha", name: "Alpha")])
+        try list.add([
             Project(path: "/work/alpha/", name: "Renamed"),
             Project(path: "/work/beta", name: "Beta")
         ])
@@ -25,10 +28,62 @@ struct ProjectListTests {
         #expect(ProjectList(persistence: persistence).projects == expected)
     }
 
-    @Test("the same folder twice in one addition is added once")
-    func duplicatesInOneAddition() {
+    // spectra-scenario: project-list / A folder listed twice in the file / duplicate in the file
+    @Test("duplicate in the file")
+    func duplicateInTheFile() throws {
+        let persistence = makePersistence()
+        try persistence.save([
+            ["path": "/work/alpha", "name": "First"], ["path": "/work/beta", "name": "Beta"],
+            ["path": "/work/alpha/", "name": "Second"]
+        ], to: "projects.json")
+        #expect(ProjectList(persistence: persistence).projects == [
+            Project(path: "/work/alpha", name: "First"), Project(path: "/work/beta", name: "Beta")
+        ])
+    }
+
+    // spectra-scenario: project-list / The list cannot be saved / file that cannot be written
+    @Test("file that cannot be written")
+    func failedSave() throws {
+        let persistence = makePersistence()
+        let list = ProjectList(persistence: persistence)
+        try list.add([Project(path: "/work/alpha", name: "")])
+        let file = "\(persistence.directory)/projects.json"
+        try FileManager.default.removeItem(atPath: file)
+        try FileManager.default.createDirectory(atPath: file, withIntermediateDirectories: true)
+
+        #expect(throws: (any Error).self) { try list.add([Project(path: "/work/beta", name: "")]) }
+        #expect(throws: (any Error).self) { try list.remove(path: "/work/alpha") }
+        #expect(list.projects.map(\.path) == ["/work/alpha"])
+    }
+
+    // spectra-scenario: project-list / Opening a project from the menu / the second of two projects
+    @Test("the second of two projects")
+    func opening() async throws {
+        let base = NSTemporaryDirectory() + "logos-open-\(UUID().uuidString)"
+        defer { try? FileManager.default.removeItem(atPath: base) }
         let list = ProjectList(persistence: makePersistence())
-        list.add([
+        for name in ["Alpha", "Beta"] {
+            try FileManager.default.createDirectory(
+                atPath: "\(base)/\(name)", withIntermediateDirectories: true)
+            try list.add([Project(path: "\(base)/\(name)", name: name)])
+        }
+        func makeWorkspace() -> WorkspaceModel {
+            WorkspaceModel(persistence: WorkspacePersistence(defaults: tracker.make(prefix: "logos.projects")))
+        }
+        let workspace = makeWorkspace()
+        await workspace.open(list.projects[0])
+        await workspace.open(list.projects[1])
+
+        let viaOpenWorkspace = makeWorkspace()
+        await viaOpenWorkspace.openWorkspaceAsync(at: "\(base)/Beta")
+        #expect(workspace.rootNode?.path == list.projects[1].path)
+        #expect(workspace.rootNode?.path == viaOpenWorkspace.rootNode?.path)
+    }
+
+    @Test("the same folder twice in one addition is added once")
+    func duplicatesInOneAddition() throws {
+        let list = ProjectList(persistence: makePersistence())
+        try list.add([
             Project(path: "/work/x/../alpha", name: "First"),
             Project(path: "/work/alpha", name: "Second")
         ])
@@ -41,11 +96,11 @@ struct ProjectListTests {
     }
 
     @Test("a removed project is gone after a reload")
-    func removing() {
+    func removing() throws {
         let persistence = makePersistence()
         let list = ProjectList(persistence: persistence)
-        list.add([Project(path: "/work/a", name: ""), Project(path: "/work/b", name: "")])
-        list.remove(path: "/work/a")
+        try list.add([Project(path: "/work/a", name: ""), Project(path: "/work/b", name: "")])
+        try list.remove(path: "/work/a")
         #expect(ProjectList(persistence: persistence).projects.map(\.path) == ["/work/b"])
     }
 

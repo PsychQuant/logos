@@ -61,11 +61,19 @@ struct OrcaSettingsTests {
         #expect(throws: OrcaImportError.unreadableSettingsFile) { try fixture.read() }
     }
 
-    @Test("an empty settings file sets nothing")
-    func emptyFile() throws {
+    // spectra-scenario: orca-settings-import / Unusual settings files / font size by settings file
+    @Test("font size by settings file", arguments: [
+        ("\n", 12.0),
+        ("{}", 12),
+        (#"{"terminal.fontSize": 900, "terminalFontSize": 20}"#, 20),
+        (#"{"terminal.fontSize": null}"#, 12)
+    ])
+    func unusualFiles(text: String, size: Double) throws {
         let fixture = try OrcaFixture().write(settings: #"{"terminalFontSize": 12}"#)
-        try fixture.writeSettingsFile("\n")
-        #expect(try fixture.read().fontSize == 12)
+        try fixture.writeSettingsFile(text)
+        let settings = try fixture.read()
+        #expect(settings.fontSize == size)
+        #expect(settings.notImported.isEmpty)
     }
 
     // MARK: - Values
@@ -151,13 +159,38 @@ struct OrcaSettingsTests {
         let settings = try OrcaFixture().write(settings: json).read()
         #expect(!String(reflecting: settings).contains(marker))
         #expect(!settings.notImported.map { $0.reason.description }.joined().contains(marker))
-        #expect(settings.otherSettings == ["agentDefaultEnv", "opencodeSessionCookie"])
+        #expect(settings.otherSettings.isEmpty)
+        for name in ["agentDefaultEnv", "opencodeSessionCookie"] {
+            #expect(settings.notImported.contains(.init(name: name, reason: .holdsSecrets)))
+        }
 
         let broken = try OrcaFixture().write(settings: json + "x")
         let error = #expect(throws: OrcaImportError.self) { try broken.read() }
         #expect(!String(reflecting: error).contains(marker))
         let message = try #require(error).localizedDescription
         #expect(!message.contains(marker))
+    }
+
+    @Test("entries for claude that are not text are reported and stay in the database")
+    func claudeEntryOfAnotherType() throws {
+        let fixture = try OrcaFixture().write(settings: """
+            {"agentCmdOverrides": {"claude": {"token": "MARKER"}}, "agentDefaultArgs": {"claude": 3}}
+            """)
+        let stored = try OrcaProfileDatabase(url: fixture.database).read(OrcaStoredSettings.init)
+        #expect(!String(reflecting: stored).contains("MARKER"))
+        #expect(try fixture.read().notImported == [
+            .init(name: "agentCmdOverrides", reason: .invalidValue),
+            .init(name: "agentDefaultArgs", reason: .invalidValue)
+        ])
+    }
+
+    @Test("other values of the settings file are dropped")
+    func otherFileValues() throws {
+        let fixture = try OrcaFixture()
+        try fixture.writeSettingsFile(#"{"terminal.fontSize": 16, "some.token": "MARKER"}"#)
+        let file = try OrcaSettingsFile(contentsOf: fixture.home.appending(path: ".orca/settings.json"))
+        #expect(file.value(of: .terminalFontSize) == .number(16))
+        #expect(!String(reflecting: file).contains("MARKER"))
     }
 
     // MARK: - Projects
@@ -170,14 +203,15 @@ struct OrcaSettingsTests {
              {"path": "/work/b", "executionHostId": "local", "kind": "folder"},
              {"path": "/srv/x", "connectionId": "c1"},
              {"path": "/srv/y", "executionHostId": "ssh:box"},
-             {"path": "/work/c", "hiddenAt": 5}]
+             {"path": "/work/c", "hiddenAt": 5}, 42, {"path": {"x": "/work/d"}}]
             """).read()
         #expect(settings.projects == [
             .init(path: "/work/a", name: "A"), .init(path: "/work/b", name: "b")
         ])
         #expect(settings.notImported == [
             .init(name: "repos", reason: .remoteProjects(2)),
-            .init(name: "repos", reason: .hiddenProjects(1))
+            .init(name: "repos", reason: .hiddenProjects(1)),
+            .init(name: "repos", reason: .invalidProjects(2))
         ])
     }
 

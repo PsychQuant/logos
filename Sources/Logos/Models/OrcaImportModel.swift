@@ -41,7 +41,10 @@ final class OrcaImportModel: Identifiable {
         case preview
         /// With the number of changes that were made.
         case applied(Int)
+        /// Nothing was changed.
         case failed(String)
+        /// The import failed, and these files hold imported values that could not be undone.
+        case leftBehind([String])
     }
 
     /// What an import has to ask this Mac, replaceable in tests.
@@ -54,6 +57,8 @@ final class OrcaImportModel: Identifiable {
             return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory)
                 && isDirectory.boolValue
         }
+
+        var replaceFile: SettingsBatch.Replace = SettingsBatch.rename
 
         @MainActor
         private static func locate(_ program: String) -> String? {
@@ -136,8 +141,9 @@ final class OrcaImportModel: Identifiable {
         do {
             try save(after, replacing: before)
             phase = .applied(selected.count)
+        } catch SettingsBatch.Failure.leftBehind(let files) {
+            phase = .leftBehind(files)
         } catch {
-            restore(before)
             phase = .failed(Self.saveFailure)
         }
     }
@@ -150,19 +156,19 @@ final class OrcaImportModel: Identifiable {
             launch: advanced.launch, projects: projects.projects)
     }
 
+    /// The settings in effect change only after every file is in place.
     private func save(_ after: Proposal, replacing before: Proposal) throws {
-        if after.appearance != before.appearance { try terminal.commit(after.appearance) }
-        if after.theme != before.theme { try general.commit(theme: after.theme) }
-        if after.launch != before.launch { try advanced.commit(after.launch) }
-        if after.projects != before.projects { try projects.commit(after.projects) }
-    }
+        var batch = SettingsBatch(directory: terminal.directory)
+        if after.appearance != before.appearance { try terminal.add(after.appearance, to: &batch) }
+        if after.theme != before.theme { try general.add(theme: after.theme, to: &batch) }
+        if after.launch != before.launch { try advanced.add(after.launch, to: &batch) }
+        if after.projects != before.projects { try projects.add(after.projects, to: &batch) }
+        try batch.write(replace: machine.replaceFile)
 
-    /// Undoes what `save` got done before it failed.
-    private func restore(_ before: Proposal) {
-        let now = current
-        if now.appearance != before.appearance { terminal.appearance = before.appearance }
-        if now.theme != before.theme { general.theme = before.theme }
-        if now.launch != before.launch { advanced.restore(before.launch) }
+        if after.appearance != before.appearance { terminal.adopt(after.appearance) }
+        if after.theme != before.theme { general.adopt(theme: after.theme) }
+        if after.launch != before.launch { advanced.adopt(after.launch) }
+        if after.projects != before.projects { projects.adopt(after.projects) }
     }
 
     // MARK: - Finding the changes
@@ -214,16 +220,25 @@ final class OrcaImportModel: Identifiable {
     }
 
     private func colorChanges(_ orca: OrcaSettings) -> [Change] {
-        let name = { (palette: TerminalPalette?) in palette?.name ?? "Logos colors" }
-        return terminalChange(
-            .darkPalette, "Dark palette", \.darkPalette,
-            to: orca.darkPalette.map { TerminalPalette($0) }, name)
-            + terminalChange(
-                .lightPalette, "Light palette", \.lightPalette,
-                to: orca.lightPalette.map { TerminalPalette($0) }, name)
+        paletteChange(.darkPalette, "Dark palette", \.darkPalette, to: orca.darkPalette)
+            + paletteChange(.lightPalette, "Light palette", \.lightPalette, to: orca.lightPalette)
             + terminalChange(
                 .separateLightPalette, "Separate light palette", \.usesSeparateLightPalette,
                 to: orca.usesSeparateLightPalette, Self.onOff)
+    }
+
+    private func paletteChange(
+        _ id: ChangeID, _ title: String,
+        _ setting: WritableKeyPath<TerminalAppearance, TerminalPalette?>, to orca: OrcaPalette?
+    ) -> [Change] {
+        guard let new = orca.map({ TerminalPalette($0) }) else { return [] }
+        let old = terminal.appearance[keyPath: setting]
+        return terminalChange(id, title, setting, to: new) { palette in
+            guard let palette else { return "Logos colors" }
+            guard let old, palette == new, old.name == new.name else { return palette.name }
+            let count = zip(old.colors, new.colors).count(where: { $0 != $1 })
+            return "\(new.name), \(count == 1 ? "1 color differs" : "\(count) colors differ")"
+        }
     }
 
     private func otherTerminalChanges(_ orca: OrcaSettings) -> [Change] {
@@ -260,8 +275,8 @@ final class OrcaImportModel: Identifiable {
         if !orca.arguments.isEmpty, orca.arguments != arguments {
             changes.append(Change(
                 id: .claudeArguments, title: "Arguments for claude",
-                current: arguments.isEmpty ? "None" : arguments.joined(separator: " "),
-                new: orca.arguments.joined(separator: " "),
+                current: arguments.isEmpty ? "None" : Self.commandLine(arguments),
+                new: Self.commandLine(orca.arguments),
                 note: "Used by sessions you start from now on."
             ) { $0.launch.arguments = orca.arguments })
         }
@@ -304,11 +319,21 @@ final class OrcaImportModel: Identifiable {
         return [Change(
             id: .projects, title: "Projects",
             current: projects.projects.count.formatted(),
-            new: "\(projects.projects.count + added.count): adds \(added.map(\.name).joined(separator: ", "))"
+            new: "\(projects.projects.count + added.count): adds "
+                + added.map { "\($0.name) (\(($0.path as NSString).abbreviatingWithTildeInPath))" }
+                .joined(separator: ", ")
         ) { proposal in
             var known = Set(proposal.projects.map(\.path))
             proposal.projects += added.filter { known.insert($0.path).inserted }
         }]
+    }
+
+    /// The arguments with quotes wherever it would be unclear where one ends.
+    private static func commandLine(_ arguments: [String]) -> String {
+        arguments.map { argument in
+            argument.isEmpty || argument.contains(where: { $0.isWhitespace || "'\"\\".contains($0) })
+                ? "'" + argument.replacing("'", with: "'\\''") + "'" : argument
+        }.joined(separator: " ")
     }
 
     private static func onOff(_ value: Bool) -> String { value ? "On" : "Off" }

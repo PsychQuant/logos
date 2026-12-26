@@ -59,6 +59,11 @@ enum OrcaTerminalThemes {
 
 extension OrcaPalette {
 
+    /// Orca's names for the colors of a palette.
+    static let colorNames = [
+        "background", "foreground", "cursor", "cursorAccent", "selectionBackground", "selectionForeground"
+    ] + OrcaTerminalThemes.ansiNames
+
     /// This palette with the colors that `overrides` names. Entries that are not colors are
     /// ignored, like Orca does.
     func overridden(with overrides: [String: OrcaValue]) -> OrcaPalette {

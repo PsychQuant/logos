@@ -31,10 +31,23 @@ struct OrcaImportView: View {
             ContentUnavailableView(
                 "Nothing was imported", systemImage: "exclamationmark.triangle",
                 description: Text(message))
-        case .applied(let count):
+        case .leftBehind(let files):
             ContentUnavailableView(
-                count == 1 ? "Imported 1 setting" : "Imported \(count) settings", systemImage: "checkmark.circle",
-                description: Text("You can change them in Settings at any time. Orca was not changed."))
+                "The import did not finish", systemImage: "exclamationmark.triangle",
+                description: Text("These files could not be put back and hold imported values, which take effect at the next launch: \(files.joined(separator: ", ")). They are in ~/Library/Application Support/Logos."))
+        case .applied(let count):
+            Form {
+                Section {
+                    Label(
+                        count == 1 ? "Imported 1 setting" : "Imported \(count) settings",
+                        systemImage: "checkmark.circle")
+                        .font(.headline)
+                    Text("You can change them in Settings at any time. Orca was not changed.")
+                        .foregroundStyle(.secondary)
+                }
+                report
+            }
+            .formStyle(.grouped)
         case .preview:
             preview
         }
@@ -59,31 +72,44 @@ struct OrcaImportView: View {
                 }
             }
 
-            if !model.skipped.isEmpty {
-                Section("Not imported") {
-                    ForEach(model.skipped, id: \.self) { item in
-                        LabeledContent {
-                            Text(item.reason)
-                        } label: {
-                            Text(verbatim: item.name).monospaced()
-                        }
-                        .font(.callout)
-                    }
-                }
-            }
+            report
+        }
+        .formStyle(.grouped)
+    }
 
-            if !model.otherSettings.isEmpty {
-                Section {
-                    DisclosureGroup("\(model.otherSettings.count) settings for features Logos does not have") {
-                        Text(verbatim: model.otherSettings.joined(separator: ", "))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
+    /// What stays behind, before and after applying.
+    @ViewBuilder
+    private var report: some View {
+        if !model.skipped.isEmpty {
+            Section("Not imported") {
+                ForEach(model.skipped, id: \.self) { item in
+                    LabeledContent {
+                        Text(item.reason)
+                    } label: {
+                        Text(verbatim: item.name).monospaced()
                     }
+                    .font(.callout)
                 }
             }
         }
-        .formStyle(.grouped)
+
+        if !model.otherSettings.isEmpty {
+            Section {
+                DisclosureGroup(otherSettingsTitle) {
+                    Text(verbatim: model.otherSettings.joined(separator: ", "))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+            }
+        }
+    }
+
+    private var otherSettingsTitle: String {
+        let count = model.otherSettings.count
+        return count == 1
+            ? "1 setting for a feature Logos does not have"
+            : "\(count) settings for features Logos does not have"
     }
 
     private var footer: some View {

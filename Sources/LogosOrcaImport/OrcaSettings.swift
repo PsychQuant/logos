@@ -9,8 +9,11 @@ public struct NotImported: Equatable, Sendable {
         case oneSidedOption
         case unknownTheme
         case pluginTheme
+        case invalidColors(Int)
         case needsShell
         case setsEnvironment
+        case inlineSettings
+        case holdsSecrets
         case fixedSession
         case remoteProjects(Int)
         case hiddenProjects(Int)
@@ -23,9 +26,12 @@ public struct NotImported: Equatable, Sendable {
             case .oneSidedOption: "The terminal cannot treat the left and right Option keys differently."
             case .unknownTheme: "Logos does not know this theme."
             case .pluginTheme: "The theme belongs to an Orca plugin."
+            case .invalidColors(let count): "\(count) left out: not a color."
             case .needsShell: "It needs a shell to be understood, and Logos starts claude without one."
             case .setsEnvironment: "It sets environment variables, which can hold secrets."
-            case .fixedSession: "It ties every launch to one session."
+            case .inlineSettings: "It carries settings as JSON, which can hold secrets."
+            case .holdsSecrets: "It can hold secrets, which stay in Orca."
+            case .fixedSession: "It names one session, or starts claude without a terminal."
             case .remoteProjects(let count): "\(count) on other machines."
             case .hiddenProjects(let count): "\(count) hidden in Orca."
             case .invalidProjects(let count): "\(count) without a usable folder."

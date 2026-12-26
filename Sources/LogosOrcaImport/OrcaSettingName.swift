@@ -26,6 +26,15 @@ enum OrcaSettingName: String, CaseIterable {
     static let commands = "agentCmdOverrides"
     static let arguments = "agentDefaultArgs"
     static let projects = "repos"
+    static let settings = "settings"
+
+    /// Whether a setting with this name is reported as one that can hold secrets. Only the
+    /// name is known: the value has never left the database.
+    static func canHoldSecrets(_ name: String) -> Bool {
+        let name = name.lowercased()
+        return ["cookie", "token", "secret", "password", "credential", "apikey", "defaultenv"]
+            .contains(where: name.contains)
+    }
 
     /// The name in the settings file, for the settings Orca keeps there.
     var publishedName: String? {

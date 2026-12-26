@@ -12,6 +12,16 @@ public enum PermissionBypass {
     public static func separate(
         from arguments: [String]
     ) -> (arguments: [String], requestsBypass: Bool) {
+        // Removing one can bring the option and the value of another together, so this goes
+        // on until there is nothing left to remove.
+        var remaining = arguments
+        while case let kept = withoutBypass(remaining), kept.count < remaining.count {
+            remaining = kept
+        }
+        return (remaining, remaining.count != arguments.count)
+    }
+
+    private static func withoutBypass(_ arguments: [String]) -> [String] {
         var kept: [String] = []
         var index = arguments.startIndex
         while index < arguments.endIndex {
@@ -27,6 +37,6 @@ public enum PermissionBypass {
                 index = next
             }
         }
-        return (kept, kept.count != arguments.count)
+        return kept
     }
 }

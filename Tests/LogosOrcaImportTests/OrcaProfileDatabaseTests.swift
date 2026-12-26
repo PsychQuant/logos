@@ -30,6 +30,46 @@ struct OrcaProfileDatabaseTests {
         writer.close()
     }
 
+    // spectra-scenario: orca-settings-import / Orca writes during a read / a write in the middle of a read
+    @Test("a write in the middle of a read")
+    func writeDuringARead() throws {
+        let fixture = try OrcaFixture().write(settings: "{}")
+        let writer = try OrcaFixture.Writer(fixture.database)
+        try writer.set("settings", #"{"terminalFontSize": 12}"#)
+
+        let sizes = try OrcaProfileDatabase(url: fixture.database).read { connection in
+            let first = try OrcaStoredSettings(connection).values["terminalFontSize"]
+            // Fails at once if the read holds a lock that keeps a writer out.
+            try writer.set("settings", #"{"terminalFontSize": 17}"#)
+            return [first, try OrcaStoredSettings(connection).values["terminalFontSize"]]
+        }
+        #expect(sizes == [.number(12), .number(12)])
+        #expect(try fixture.read().fontSize == 17)
+        writer.close()
+    }
+
+    /// What Orca leaves behind when it is killed. The last connection to a database normally
+    /// writes the log back and removes it, which an import must not do.
+    @Test("a log without a writer is read and left in place")
+    func abandonedLog() throws {
+        let fixture = try OrcaFixture().write(settings: #"{"terminalFontSize": 12}"#)
+        let writer = try OrcaFixture.Writer(fixture.database)
+        try writer.set("settings", #"{"terminalFontSize": 17}"#)
+        let copy = try OrcaFixture()
+        for suffix in ["", "-wal"] {
+            try FileManager.default.copyItem(
+                atPath: fixture.database.path + suffix, toPath: copy.database.path + suffix)
+        }
+        writer.close()
+
+        // The folder itself gets a new date from the shared-memory index beside the log.
+        let isData = { (name: String) in name.hasSuffix(".db") || name.hasSuffix("-wal") }
+        let before = try copy.snapshot().filter { isData($0.key) }
+        #expect(before.count == 2)
+        #expect(try copy.read().fontSize == 17)
+        #expect(try copy.snapshot().filter { isData($0.key) } == before)
+    }
+
     // spectra-scenario: orca-settings-import / Database that keeps changing / three changed reads in a row
     @Test("three changed reads in a row")
     func keepsChanging() throws {
@@ -72,6 +112,12 @@ struct OrcaProfileDatabaseTests {
 
         let list = try OrcaFixture().write(settings: "[1]")
         #expect(throws: OrcaImportError.unexpectedStructure) { try list.read() }
+
+        let twice = try OrcaFixture().write(schema: """
+            CREATE TABLE profile_state_documents (domain TEXT, payload TEXT);
+            INSERT INTO profile_state_documents VALUES ('settings', '{}'), ('settings', '{}');
+            """)
+        #expect(throws: OrcaImportError.unexpectedStructure) { try twice.read() }
 
         let text = try OrcaFixture()
         try Data(String(repeating: "not a database ", count: 100).utf8).write(to: text.database)

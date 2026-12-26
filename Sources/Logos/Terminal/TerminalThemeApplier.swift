@@ -1,6 +1,17 @@
 import AppKit
 import SwiftTerm
 
+/// The parts of a terminal's look that are set one by one.
+@MainActor
+protocol TerminalDisplay: AnyObject {
+    func show(font: ResolvedTerminalAppearance.Font)
+    func show(lineHeight: Double)
+    func show(colors: ResolvedTerminalAppearance.Colors, replacing previous: ResolvedTerminalAppearance.Colors?)
+    func show(cursor: ResolvedTerminalAppearance.Cursor)
+    func show(scrollbackLines: Int)
+    func show(optionActsAsMeta: Bool)
+}
+
 @MainActor
 enum TerminalThemeApplier {
 
@@ -10,58 +21,66 @@ enum TerminalThemeApplier {
     static func apply(
         _ appearance: ResolvedTerminalAppearance,
         replacing previous: ResolvedTerminalAppearance?,
-        to view: TerminalView
+        to display: some TerminalDisplay
     ) {
         let changes = appearance.changes(from: previous)
-        if changes.contains(.font) {
-            view.font = TerminalFont.resolve(
-                name: appearance.font.name,
-                size: appearance.font.size,
-                weight: appearance.font.weight)
-        }
-        if changes.contains(.lineHeight) {
-            view.lineSpacing = appearance.lineHeight
-        }
+        if changes.contains(.font) { display.show(font: appearance.font) }
+        if changes.contains(.lineHeight) { display.show(lineHeight: appearance.lineHeight) }
         if changes.contains(.colors) {
-            apply(appearance.colors, replacing: previous?.colors, to: view)
+            display.show(colors: appearance.colors, replacing: previous?.colors)
         }
-        if changes.contains(.cursor) {
-            view.getTerminal().setCursorStyle(style(for: appearance.cursor))
-        }
-        if changes.contains(.scrollback) {
-            view.changeScrollback(
-                appearance.scrollbackLines == 0 ? nil : appearance.scrollbackLines)
-        }
-        if changes.contains(.optionKey) {
-            view.optionAsMetaKey = appearance.optionActsAsMeta
-        }
+        if changes.contains(.cursor) { display.show(cursor: appearance.cursor) }
+        if changes.contains(.scrollback) { display.show(scrollbackLines: appearance.scrollbackLines) }
+        if changes.contains(.optionKey) { display.show(optionActsAsMeta: appearance.optionActsAsMeta) }
+    }
+}
+
+extension TerminalView: TerminalDisplay {
+
+    func show(font: ResolvedTerminalAppearance.Font) {
+        self.font = TerminalFont.resolve(name: font.name, size: font.size, weight: font.weight)
     }
 
-    private static func apply(
-        _ colors: ResolvedTerminalAppearance.Colors,
-        replacing previous: ResolvedTerminalAppearance.Colors?,
-        to view: TerminalView
+    func show(lineHeight: Double) {
+        lineSpacing = lineHeight
+    }
+
+    func show(cursor: ResolvedTerminalAppearance.Cursor) {
+        getTerminal().setCursorStyle(Self.style(for: cursor))
+    }
+
+    func show(scrollbackLines: Int) {
+        changeScrollback(scrollbackLines == 0 ? nil : scrollbackLines)
+    }
+
+    func show(optionActsAsMeta: Bool) {
+        optionAsMetaKey = optionActsAsMeta
+    }
+
+    func show(
+        colors: ResolvedTerminalAppearance.Colors,
+        replacing previous: ResolvedTerminalAppearance.Colors?
     ) {
         // Without a palette now or before, the terminal keeps its own ANSI and selection colors.
         if colors.palette != previous?.palette {
             let palette = colors.palette
-            view.installColors((palette?.ansi ?? standardANSI).compactMap(SwiftTerm.Color.init(hex:)))
-            view.selectedTextBackgroundColor = palette?.selectionBackground.flatMap(NSColor.init(hex:))
-                ?? standardSelectionBackground
-            view.selectedTextForegroundColor = palette?.selectionForeground.flatMap(NSColor.init(hex:))
+            installColors((palette?.ansi ?? Self.standardANSI).compactMap(SwiftTerm.Color.init(hex:)))
+            selectedTextBackgroundColor = palette?.selectionBackground.flatMap(NSColor.init(hex:))
+                ?? Self.standardSelectionBackground
+            selectedTextForegroundColor = palette?.selectionForeground.flatMap(NSColor.init(hex:))
                 ?? .black
-            view.caretTextColor = palette?.cursorText.flatMap(NSColor.init(hex:))
+            caretTextColor = palette?.cursorText.flatMap(NSColor.init(hex:))
         }
         if colors.palette?.cursor != previous?.palette?.cursor
             || colors.cursorOpacity != previous?.cursorOpacity ?? 1 {
             let cursor = colors.palette?.cursor.flatMap(NSColor.init(hex:)) ?? .selectedControlColor
-            view.caretColor = cursor.withAlphaComponent(colors.cursorOpacity)
+            caretColor = cursor.withAlphaComponent(colors.cursorOpacity)
         }
         if let background = NSColor(hex: colors.background) {
-            view.nativeBackgroundColor = background
+            nativeBackgroundColor = background
         }
         if let foreground = NSColor(hex: colors.foreground) {
-            view.nativeForegroundColor = foreground
+            nativeForegroundColor = foreground
         }
     }
 

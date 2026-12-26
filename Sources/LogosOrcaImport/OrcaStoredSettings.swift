@@ -27,7 +27,7 @@ struct OrcaStoredSettings {
             throw OrcaImportError.unsupportedVersion(version)
         }
 
-        guard try Self.type(of: "settings", connection) == "object" else {
+        guard try Self.type(of: OrcaSettingName.settings, connection) == "object" else {
             throw OrcaImportError.unexpectedStructure
         }
         let settings = "FROM profile_state_documents, json_each(payload) WHERE domain = 'settings'"
@@ -50,38 +50,47 @@ struct OrcaStoredSettings {
     private static func type(
         of domain: String, _ connection: OrcaDatabaseConnection
     ) throws -> String? {
-        try connection.rows(
-            "SELECT json_type(payload) FROM profile_state_documents WHERE domain = ?", [domain]
-        ).first?.first?.text
+        let documents = try connection.rows(
+            "SELECT json_type(payload) FROM profile_state_documents WHERE domain = ?", [domain])
+        guard documents.count < 2 else { throw OrcaImportError.unexpectedStructure }
+        return documents.first?.first?.text
     }
 
+    /// Only text leaves the database. For anything else an empty object stands in, which is
+    /// reported as a value that is not allowed.
     private static func claudeEntry(
         of setting: String, _ connection: OrcaDatabaseConnection
     ) throws -> OrcaValue? {
+        let path = "'$.\(setting).claude'"
         let row = try connection.rows("""
-            SELECT json_type(payload, '$.\(setting).claude'),
-                   json_extract(payload, '$.\(setting).claude')
+            SELECT json_type(payload, \(path)),
+                   CASE json_type(payload, \(path)) WHEN 'text' THEN json_extract(payload, \(path)) END
             FROM profile_state_documents WHERE domain = 'settings'
             """).first
-        guard let row, let type = row[0].text else { return nil }
-        return try value(type: type, row[1])
+        guard let row, let type = row[0].text, type != "null" else { return nil }
+        return row[1].text.map(OrcaValue.string) ?? .object([:])
     }
 
     private static func projects(_ connection: OrcaDatabaseConnection) throws -> [Project] {
-        switch try type(of: "repos", connection) {
+        switch try type(of: OrcaSettingName.projects, connection) {
         case nil: return []   // Orca has not saved a project yet.
         case "array": break
         default: throw OrcaImportError.unexpectedStructure
         }
+        let text = { (field: String) in
+            "CASE json_type(entry, '$.\(field)') WHEN 'text' THEN json_extract(entry, '$.\(field)') END"
+        }
+        // An entry that is not an object becomes an empty one, so that it is counted.
         return try connection.rows("""
-            SELECT json_extract(project.value, '$.path'),
-                   json_extract(project.value, '$.displayName'),
-                   json_extract(project.value, '$.connectionId'),
-                   json_extract(project.value, '$.executionHostId'),
-                   json_extract(project.value, '$.hiddenAt')
-            FROM profile_state_documents, json_each(payload) AS project
-            WHERE domain = 'repos' AND project.type = 'object'
-            ORDER BY CAST(project.key AS INTEGER)
+            SELECT \(text("path")), \(text("displayName")),
+                   json_extract(entry, '$.connectionId'),
+                   json_extract(entry, '$.executionHostId'),
+                   json_extract(entry, '$.hiddenAt')
+            FROM (SELECT CASE project.type WHEN 'object' THEN project.value ELSE '{}' END AS entry,
+                         CAST(project.key AS INTEGER) AS position
+                  FROM profile_state_documents, json_each(payload) AS project
+                  WHERE domain = 'repos')
+            ORDER BY position
             """).map { row in
                 Project(
                     path: row[0].text,

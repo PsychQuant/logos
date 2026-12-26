@@ -41,11 +41,17 @@ public final class TerminalConfig {
         set { appearance[keyPath: setting] = newValue }
     }
 
-    /// Saves first and changes the settings only when that worked. Unlike setting
-    /// `appearance`, this reports a failed save, which an import has to know about (#130).
-    func commit(_ proposed: TerminalAppearance) throws {
-        try persistence.save(proposed, to: Self.filename)
-        current = proposed
+    /// The folder of the settings files, which all models share.
+    var directory: String { persistence.directory }
+
+    /// An import saves the settings of several models at once (#130): each one adds its file
+    /// to the batch, and adopts the new settings after the batch is written.
+    func add(_ proposed: TerminalAppearance, to batch: inout SettingsBatch) throws {
+        try batch.add(proposed, as: Self.filename)
+    }
+
+    func adopt(_ saved: TerminalAppearance) {
+        current = saved
     }
 
     /// Path to claude binary. Returns override if set; else searches the

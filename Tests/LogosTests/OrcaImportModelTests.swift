@@ -29,14 +29,16 @@ struct OrcaImportModelTests {
             _ orca: OrcaSettings = OrcaSettings(),
             installedFonts: Set<String> = ["Menlo", "Monaco"],
             programs: [String: String] = ["claude": "/usr/local/bin/claude"],
-            missingFolders: Set<String> = []
+            missingFolders: Set<String> = [],
+            replaceFile: @escaping SettingsBatch.Replace = SettingsBatch.rename
         ) -> OrcaImportModel {
             let model = OrcaImportModel(
                 general: general, terminal: terminal, advanced: advanced, projects: projects,
                 machine: .init(
                     isFontInstalled: { installedFonts.contains($0) },
                     locateProgram: { programs[$0] },
-                    folderExists: { !missingFolders.contains($0) }))
+                    folderExists: { !missingFolders.contains($0) },
+                    replaceFile: replaceFile))
             model.show(orca)
             return model
         }
@@ -82,6 +84,35 @@ struct OrcaImportModelTests {
         #expect(padding.new == "2 × 8")
     }
 
+    // spectra-scenario: orca-settings-import / Values that look alike / arguments, palettes and projects
+    @Test("arguments, palettes and projects")
+    func lookAlikes() throws {
+        func shown(_ id: OrcaImportModel.ChangeID, _ logos: Logos, _ orca: OrcaSettings) throws -> [String] {
+            let change = try #require(logos.model(orca).changes.first { $0.id == id })
+            return [change.current, change.new]
+        }
+        let logos = Logos()
+        logos.advanced.extraArguments = ["--name", "a", "b"]
+        #expect(try shown(.claudeArguments, logos, orca { $0.arguments = ["--name", "a b"] })
+            == ["--name a b", "--name 'a b'"])
+        logos.advanced.extraArguments = ["--name"]
+        #expect(try shown(.claudeArguments, logos, orca { $0.arguments = ["--name", ""] })
+            == ["--name", "--name ''"])
+
+        var ansi = Array(repeating: "#000007", count: 16)
+        logos.terminal.darkPalette = TerminalPalette(
+            name: "Mine", background: "#000001", foreground: "#000002", ansi: ansi)
+        ansi[3] = "#111111"
+        ansi[4] = "#222222"
+        #expect(try shown(.darkPalette, logos, orca {
+            $0.darkPalette = OrcaPalette(
+                name: "Mine", background: "#000001", foreground: "#000002", ansi: ansi)
+        }) == ["Mine", "Mine, 2 colors differ"])
+
+        #expect(try shown(.projects, logos, orca { $0.projects = [.init(path: "/work/a", name: "A")] })
+            == ["0", "1: adds A (/work/a)"])
+    }
+
     @Test("nothing to change")
     func nothing() {
         #expect(Logos().model().changes.isEmpty)
@@ -120,6 +151,7 @@ struct OrcaImportModelTests {
         ]
         let model = logos.model(orca { $0.program = name }, programs: programs)
         #expect(model.changes.map(\.id) == [.claudeProgram])
+        #expect(model.changes.first?.note == "Open sessions restart with this program.")
         model.apply()
         #expect(logos.advanced.claudePathOverride == "/opt/claude-next")
     }
@@ -172,6 +204,20 @@ struct OrcaImportModelTests {
             #expect(!settings.advanced.dangerouslySkipPermissions)
         }
         #expect(model.phase == .applied(1))
+    }
+
+    // spectra-scenario: orca-settings-import / Report after applying / report is kept
+    @Test("report is kept")
+    func reportAfterApplying() {
+        let model = Logos().model(orca {
+            $0.lineHeight = 1.3
+            $0.notImported = [.init(name: "terminalFontWeightBold", reason: .noSeparateBoldWeight)]
+        })
+        let report = model.skipped
+        model.apply()
+        #expect(model.phase == .applied(1))
+        #expect(!report.isEmpty)
+        #expect(model.skipped == report)
     }
 
     @Test("every kind of change arrives and is saved")
@@ -267,6 +313,48 @@ struct OrcaImportModelTests {
             #expect(settings.general.theme == .dark)
             #expect(settings.projects.projects.isEmpty)
         }
+        let files = try FileManager.default.contentsOfDirectory(atPath: logos.directory)
+        #expect(files.sorted() == ["advanced.json", "projects.json", "terminal.json"])
+    }
+
+    // spectra-scenario: orca-settings-import / Putting back fails too / terminal file stays behind
+    @Test("terminal file stays behind")
+    func failedRollback() {
+        let logos = Logos()
+        logos.terminal.lineHeight = 1.1
+        var terminalReplacements = 0
+        let model = logos.model(orca {
+            $0.lineHeight = 1.3
+            $0.projects = [.init(path: "/work/a", name: "A")]
+        }, replaceFile: { source, destination in
+            struct Refused: Error {}
+            if destination.lastPathComponent == "projects.json" { throw Refused() }
+            terminalReplacements += 1
+            guard terminalReplacements == 1 else { throw Refused() }
+            try SettingsBatch.rename(source, destination)
+        })
+        model.apply()
+
+        #expect(model.phase == .leftBehind(["terminal.json"]))
+        #expect(logos.terminal.lineHeight == 1.1)
+        #expect(logos.projects.projects.isEmpty)
+        #expect(logos.reloaded().terminal.lineHeight == 1.3)
+    }
+
+    @Test("a settings file kept elsewhere stays there")
+    func linkedFile() throws {
+        let logos = Logos()
+        logos.terminal.lineHeight = 1.1
+        let file = "\(logos.directory)/terminal.json"
+        let elsewhere = "\(logos.directory)-dotfiles/terminal.json"
+        try FileManager.default.createDirectory(
+            atPath: "\(logos.directory)-dotfiles", withIntermediateDirectories: true)
+        try FileManager.default.moveItem(atPath: file, toPath: elsewhere)
+        try FileManager.default.createSymbolicLink(atPath: file, withDestinationPath: elsewhere)
+
+        logos.model(orca { $0.lineHeight = 1.3 }).apply()
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: file) == elsewhere)
+        #expect(logos.reloaded().terminal.lineHeight == 1.3)
     }
 
     // MARK: - Loading

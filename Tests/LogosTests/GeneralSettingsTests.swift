@@ -32,13 +32,15 @@ struct GeneralSettingsTests {
     /// The window's color scheme reads `theme`. Without a notification, a theme set from
     /// outside the settings window (the Orca import, #130) shows only after some other
     /// change happens to redraw the window.
-    @Test("a theme change notifies its observers")
+    // spectra-scenario: terminal-appearance / Changing the theme / from dark to light
+    @Test("from dark to light")
     func themeChangeIsObserved() async {
         let s = GeneralSettings(persistence: makePersistence())
         await confirmation { changed in
             withObservationTracking { _ = s.theme } onChange: { changed() }
             s.theme = .light
         }
+        #expect(s.theme == .light)
     }
 
     @Test("theme cases")

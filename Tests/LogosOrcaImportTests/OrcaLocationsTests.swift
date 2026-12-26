@@ -10,7 +10,9 @@ struct OrcaLocationsTests {
         (index: nil, profile: "local-default", settingsFile: ".orca/settings.json"),
         (#"{"activeProfileId": "local-default"}"#, "local-default", ".orca/settings.json"),
         (#"{"activeProfileId": "work"}"#, "work",
-         "Library/Application Support/orca/profiles/work/settings.json")
+         "Library/Application Support/orca/profiles/work/settings.json"),
+        (#"{"activeProfileId": "Work Mac 工作"}"#, "Work Mac 工作",
+         "Library/Application Support/orca/profiles/Work Mac 工作/settings.json")
     ] as [(index: String?, profile: String, settingsFile: String)])
     func sources(_ row: (index: String?, profile: String, settingsFile: String)) throws {
         let fixture = try OrcaFixture()
@@ -35,13 +37,29 @@ struct OrcaLocationsTests {
         }
     }
 
-    @Test("an index that is not what Orca writes", arguments: ["", "[]", #"{"activeProfileId": 3}"#, #"{"activeProfileId": ".."}"#])
+    @Test("an index that is not what Orca writes", arguments: ["", "[]", #"{"activeProfileId": 3}"#, #"{"activeProfileId": ".."}"#,
+        #"{"activeProfileId": "."}"#, #"{"activeProfileId": ""}"#, #"{"activeProfileId": "a/b"}"#
+    ])
     func malformedIndex(_ text: String) throws {
         let fixture = try OrcaFixture()
         try fixture.writeIndex(text)
         #expect(throws: OrcaImportError.unreadableIndex) {
             try OrcaLocations.find(home: fixture.home)
         }
+    }
+
+    @Test("symbolic links to the settings are followed")
+    func symbolicLinks() throws {
+        let fixture = try OrcaFixture().write(settings: #"{"terminalFontSize": 12, "terminalLineHeight": 2}"#)
+        let elsewhere = fixture.home.appending(path: "dotfiles.json")
+        try Data(#"{"terminal.fontSize": 16}"#.utf8).write(to: elsewhere)
+        let folder = fixture.home.appending(path: ".orca")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(
+            at: folder.appending(path: "settings.json"), withDestinationURL: elsewhere)
+        let settings = try fixture.read()
+        #expect(settings.fontSize == 16)
+        #expect(settings.lineHeight == 2)
     }
 
     @Test("no database means no Orca")

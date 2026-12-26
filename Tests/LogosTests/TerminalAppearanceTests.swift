@@ -3,8 +3,8 @@ import Testing
 @testable import Logos
 
 /// The pure half of applying terminal settings (#130): what a running terminal is asked
-/// to show, and which part of it changed. The view half cannot run here, because a
-/// `TerminalView` needs a window server.
+/// to show, and which part of it changed. A recorder stands in for the `TerminalView`, which
+/// needs a window server.
 @Suite("Terminal appearance")
 struct TerminalAppearanceTests {
 
@@ -23,8 +23,29 @@ struct TerminalAppearanceTests {
 
     // spectra-scenario: terminal-appearance / One setting changes while a terminal runs / changing the font size leaves scrollback and cursor alone
     @Test("changing the font size leaves scrollback and cursor alone")
+    @MainActor
     func fontSizeChangesOnlyTheFont() {
-        #expect(resolve { $0.fontSize = 15 }.changes(from: resolve()) == [.font])
+        let terminal = RecordingTerminal()
+        TerminalThemeApplier.apply(resolve { $0.fontSize = 15 }, replacing: resolve(), to: terminal)
+        #expect(terminal.shown == ["font 15.0"])
+    }
+
+    @Test("every group reaches the terminal")
+    @MainActor
+    func everyGroup() {
+        let terminal = RecordingTerminal()
+        TerminalThemeApplier.apply(resolve {
+            $0.fontSize = 15
+            $0.lineHeight = 1.3
+            $0.backgroundColorHex = "#000000"
+            $0.cursorShape = .bar
+            $0.scrollbackLines = 900
+            $0.optionKey = .characters
+        }, replacing: resolve(), to: terminal)
+        #expect(terminal.shown == [
+            "font 15.0", "line height 1.3", "background #000000 after #1e1e1e", "cursor bar",
+            "scrollback 900", "meta false"
+        ])
     }
 
     @Test("nothing changes when the settings are the same")
@@ -85,6 +106,7 @@ struct TerminalAppearanceTests {
         (.characters, "com.apple.keylayout.US", false),
         (.automatic, "com.apple.keylayout.US", true),
         (.automatic, "com.apple.keylayout.ABC", true),
+        (.automatic, "com.apple.keylayout.USInternational-PC", false),
         (.automatic, "com.apple.keylayout.German", false)
     ])
     func optionKey(_ row: (OptionKeyBehavior, String, Bool)) {
@@ -117,6 +139,22 @@ struct TerminalAppearanceTests {
         #expect(font.isFixedPitch)
         #expect(font.pointSize == 11)
     }
+}
+
+@MainActor
+private final class RecordingTerminal: TerminalDisplay {
+    private(set) var shown: [String] = []
+
+    func show(font: ResolvedTerminalAppearance.Font) { shown.append("font \(font.size)") }
+    func show(lineHeight: Double) { shown.append("line height \(lineHeight)") }
+    func show(
+        colors: ResolvedTerminalAppearance.Colors, replacing previous: ResolvedTerminalAppearance.Colors?
+    ) {
+        shown.append("background \(colors.background) after \(previous?.background ?? "nothing")")
+    }
+    func show(cursor: ResolvedTerminalAppearance.Cursor) { shown.append("cursor \(cursor.shape)") }
+    func show(scrollbackLines: Int) { shown.append("scrollback \(scrollbackLines)") }
+    func show(optionActsAsMeta: Bool) { shown.append("meta \(optionActsAsMeta)") }
 }
 
 private extension TerminalPalette {

@@ -20,11 +20,14 @@ public struct SettingsPersistence {
             atPath: directory,
             withIntermediateDirectories: true
         )
+        let data = try Self.encode(value)
+        try data.write(to: URL(fileURLWithPath: "\(directory)/\(filename)"))
+    }
+
+    static func encode<T: Encodable>(_ value: T) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(value)
-        // Atomic, so that a failed write leaves the previous settings readable.
-        try data.write(to: URL(fileURLWithPath: "\(directory)/\(filename)"), options: .atomic)
+        return try encoder.encode(value)
     }
 
     public func load<T: Decodable>(from filename: String) throws -> T? {

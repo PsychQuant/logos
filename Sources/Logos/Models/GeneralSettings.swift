@@ -70,10 +70,12 @@ public final class GeneralSettings {
         }
     }
 
-    /// Saves first and changes the theme only when that worked. Unlike setting `theme`, this
-    /// reports a failed save, which an import has to know about (#130).
-    func commit(theme: Theme) throws {
-        try persistence.save(persisted(theme: theme), to: Self.filename)
+    /// See `TerminalConfig.add(_:to:)`.
+    func add(theme: Theme, to batch: inout SettingsBatch) throws {
+        try batch.add(persisted(theme: theme), as: Self.filename)
+    }
+
+    func adopt(theme: Theme) {
         _theme = theme
     }
 

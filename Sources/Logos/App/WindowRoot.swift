@@ -166,23 +166,33 @@ struct OpenProjectMenu: View {
         Menu("Open Project") {
             ForEach(projectList.projects) { project in
                 Button(project.name) {
-                    Task { await workspace.openWorkspaceAsync(at: project.path) }
+                    Task { await workspace.open(project) }
                 }
                 .help(project.path)
             }
             Divider()
             Button("Add Current Folder") {
                 if let path = workspace.rootNode?.path {
-                    projectList.add([Project(path: path, name: "")])
+                    change { try projectList.add([Project(path: path, name: "")]) }
                 }
             }
             .disabled(isCurrentFolderListed)
             Menu("Remove from List") {
                 ForEach(projectList.projects) { project in
-                    Button(project.name) { projectList.remove(path: project.path) }
+                    Button(project.name) { change { try projectList.remove(path: project.path) } }
                 }
             }
             .disabled(projectList.projects.isEmpty)
+        }
+    }
+
+    private func change(_ edit: () throws -> Void) {
+        do {
+            try edit()
+        } catch {
+            let alert = NSAlert(error: error)
+            alert.messageText = "The project list could not be saved, so it was not changed."
+            alert.runModal()
         }
     }
 

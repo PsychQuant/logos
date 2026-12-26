@@ -33,10 +33,13 @@ public struct TerminalPalette: Codable, Equatable, Sendable {
         self.ansi = ansi
     }
 
+    /// Every color, set or not, always in the same order.
+    var colors: [String?] {
+        [background, foreground, cursor, cursorText, selectionBackground, selectionForeground] + ansi
+    }
+
     var isValid: Bool {
-        let colors = [background, foreground] + ansi
-            + [cursor, cursorText, selectionBackground, selectionForeground].compactMap(\.self)
-        return ansi.count == 16 && colors.allSatisfy(TerminalAppearance.isHexColor)
+        ansi.count == 16 && colors.compactMap(\.self).allSatisfy(TerminalAppearance.isHexColor)
     }
 }
 
@@ -51,7 +54,7 @@ public enum OptionKeyBehavior: String, Codable, CaseIterable, Identifiable, Send
     case meta
     /// Option types the special characters of the keyboard layout.
     case characters
-    /// Meta on US layouts, characters on all others.
+    /// Meta on the layouts U.S. and ABC, characters on all others.
     case automatic
     public var id: String { rawValue }
     public var displayName: String {
@@ -122,10 +125,10 @@ public struct TerminalAppearance: Codable, Equatable, Sendable {
         cursorShape = read(.cursorShape, or: standard.cursorShape)
         cursorBlinks = read(.cursorBlinks, or: standard.cursorBlinks)
         cursorOpacity = read(.cursorOpacity, or: standard.cursorOpacity, if: Self.opacities.contains)
-        backgroundColorHex = read(
-            .backgroundColorHex, or: standard.backgroundColorHex, if: Self.isHexColor)
-        foregroundColorHex = read(
-            .foregroundColorHex, or: standard.foregroundColorHex, if: Self.isHexColor)
+        backgroundColorHex = Self.hexColor(read(.backgroundColorHex, or: ""))
+            ?? standard.backgroundColorHex
+        foregroundColorHex = Self.hexColor(read(.foregroundColorHex, or: ""))
+            ?? standard.foregroundColorHex
         darkPalette = read(.darkPalette, or: nil, if: { $0?.isValid ?? true })
         lightPalette = read(.lightPalette, or: nil, if: { $0?.isValid ?? true })
         usesSeparateLightPalette = read(
@@ -139,6 +142,14 @@ public struct TerminalAppearance: Codable, Equatable, Sendable {
 
     static func isHexColor(_ text: String) -> Bool {
         text.wholeMatch(of: /#[0-9a-fA-F]{6}/) != nil
+    }
+
+    /// The color as `#rrggbb`. The settings show a color as soon as `NSColor(hex:)` can read
+    /// what was typed, which is also possible without `#` and with spaces around it.
+    private static func hexColor(_ text: String) -> String? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let color = text.hasPrefix("#") ? text : "#" + text
+        return isHexColor(color) ? color : nil
     }
 }
 
@@ -201,7 +212,8 @@ struct ResolvedTerminalAppearance: Equatable {
         }
     }
 
-    /// The layouts on which Option types nothing a US typist would miss.
+    /// The two standard US layouts, as in Orca. Others that look like them, such as U.S.
+    /// International, use Option to compose characters.
     private static let metaLayouts: Set = ["com.apple.keylayout.US", "com.apple.keylayout.ABC"]
 
     /// What has to be applied to a terminal that shows `previous`, or to a new one. A new

@@ -17,7 +17,10 @@ struct OrcaSettingsReader {
 
         let known = Set(OrcaSettingName.allCases.map(\.rawValue))
             .union([OrcaSettingName.commands, OrcaSettingName.arguments])
-        result.otherSettings = stored.names.filter { !known.contains($0) }.sorted()
+        let others = stored.names.filter { !known.contains($0) }.sorted()
+        result.notImported += others.filter(OrcaSettingName.canHoldSecrets)
+            .map { .init(name: $0, reason: .holdsSecrets) }
+        result.otherSettings = others.filter { !OrcaSettingName.canHoldSecrets($0) }
         return result
     }
 
@@ -71,8 +74,8 @@ struct OrcaSettingsReader {
 
     private func readPalettes(into result: inout OrcaSettings) {
         let custom = OrcaTerminalThemes.custom(value(.terminalCustomThemes, &result)?.list ?? [])
-        let dark = value(.terminalColorOverrides, &result)?.object ?? [:]
-        var light = value(.terminalColorOverridesLight, &result)?.object
+        let dark = overrides(.terminalColorOverrides, &result) ?? [:]
+        var light = overrides(.terminalColorOverridesLight, &result)
         // Orca used to have one set of overrides for both slots, and still reads such a
         // profile the way it looked then.
         if light == nil, value(.terminalColorOverridesSplit, &result)?.bool != true,
@@ -81,6 +84,19 @@ struct OrcaSettingsReader {
         }
         result.darkPalette = palette(.terminalThemeDark, custom, overrides: dark, &result)
         result.lightPalette = palette(.terminalThemeLight, custom, overrides: light ?? [:], &result)
+    }
+
+    private func overrides(
+        _ name: OrcaSettingName, _ result: inout OrcaSettings
+    ) -> [String: OrcaValue]? {
+        guard let overrides = value(name, &result)?.object else { return nil }
+        let invalid = OrcaPalette.colorNames.filter {
+            overrides[$0].map { $0 != .null && OrcaTerminalThemes.color($0) == nil } ?? false
+        }
+        if !invalid.isEmpty {
+            result.notImported.append(.init(name: name.rawValue, reason: .invalidColors(invalid.count)))
+        }
+        return overrides
     }
 
     private func palette(

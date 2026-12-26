@@ -38,7 +38,7 @@ struct AdvancedSettingsTab: View {
                     .font(.system(.body, design: .monospaced))
                     .frame(height: 64)
                     .accessibilityLabel("Arguments for claude, one per line")
-                Text("One argument per line, passed exactly as written. Used by sessions you start from now on. Arguments that turn permission prompts off belong in the switch below.")
+                Text("One argument per line, passed exactly as written; \"\" stands for an empty one. Used by sessions you start from now on. Arguments that turn permission prompts off belong in the switch below.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -92,20 +92,19 @@ struct AdvancedSettingsTab: View {
         }
         .formStyle(.grouped)
         .dialogFrame(.settings)
-        .onAppear { argumentLines = settings.extraArguments.joined(separator: "\n") }
+        .onAppear { argumentLines = ArgumentLines.text(for: settings.extraArguments) }
         .onChange(of: argumentLines) { _, text in
-            let arguments = Self.arguments(in: text)
+            // Showing the saved list also ends up here, and must not save it again.
+            guard text != ArgumentLines.text(for: settings.extraArguments) else { return }
+            let arguments = ArgumentLines.arguments(in: text)
             if arguments != settings.extraArguments { settings.extraArguments = arguments }
         }
         .onChange(of: settings.extraArguments) { _, saved in
             // An import changed the list while this tab was showing it.
-            if saved != PermissionBypass.separate(from: Self.arguments(in: argumentLines)).arguments {
-                argumentLines = saved.joined(separator: "\n")
+            let shown = ArgumentLines.arguments(in: argumentLines)
+            if saved != PermissionBypass.separate(from: shown).arguments {
+                argumentLines = ArgumentLines.text(for: saved)
             }
         }
-    }
-
-    private static func arguments(in text: String) -> [String] {
-        text.split(whereSeparator: \.isNewline).map(String.init)
     }
 }

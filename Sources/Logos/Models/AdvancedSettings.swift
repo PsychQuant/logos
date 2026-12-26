@@ -18,10 +18,10 @@ public final class AdvancedSettings {
 
     @ObservationIgnored private var _claudePathOverride: String?
     /// Setting this notifies no view: the settings field sets it at every keystroke, and the
-    /// terminal restarts `claude` when the path changes. `commit(_:)` does notify.
+    /// terminal restarts `claude` when the path changes. `adopt(_:)` does notify.
     public var claudePathOverride: String? {
         get {
-            _ = committedLaunches
+            _ = adoptedLaunches
             return _claudePathOverride
         }
         set {
@@ -111,8 +111,8 @@ public final class AdvancedSettings {
         var skipsPermissions: Bool
     }
 
-    /// Counts the calls to `commit(_:)`, for the views that read `claudePathOverride`.
-    private var committedLaunches = 0
+    /// Counts the calls to `adopt(_:)`, for the views that read `claudePathOverride`.
+    private var adoptedLaunches = 0
 
     var launch: Launch {
         Launch(
@@ -121,29 +121,17 @@ public final class AdvancedSettings {
             skipsPermissions: dangerouslySkipPermissions)
     }
 
-    /// Saves first and changes the settings only when that worked.
-    func commit(_ launch: Launch) throws {
-        let arguments = PermissionBypass.separate(from: launch.arguments).arguments
-        let proposed = Launch(
-            claudePath: launch.claudePath,
-            arguments: arguments,
-            skipsPermissions: launch.skipsPermissions)
-        try persistence.save(persisted(with: proposed), to: Self.filename)
-        adopt(proposed)
-        Log.settings.notice("launch settings committed — path=\(proposed.claudePath != nil, privacy: .public) args=\(proposed.arguments.count, privacy: .public) dangerous=\(proposed.skipsPermissions, privacy: .public)")
+    /// See `TerminalConfig.add(_:to:)`.
+    func add(_ launch: Launch, to batch: inout SettingsBatch) throws {
+        try batch.add(persisted(with: launch), as: Self.filename)
     }
 
-    /// Puts settings back after a failed import. They take effect even when saving fails again.
-    func restore(_ launch: Launch) {
-        adopt(launch)
-        save()
-    }
-
-    private func adopt(_ launch: Launch) {
+    func adopt(_ launch: Launch) {
         _claudePathOverride = launch.claudePath
-        _extraArguments = launch.arguments
+        _extraArguments = PermissionBypass.separate(from: launch.arguments).arguments
         _dangerouslySkipPermissions = launch.skipsPermissions
-        committedLaunches += 1
+        adoptedLaunches += 1
+        Log.settings.notice("launch settings imported — path=\(launch.claudePath != nil, privacy: .public) args=\(launch.arguments.count, privacy: .public) dangerous=\(launch.skipsPermissions, privacy: .public)")
     }
 
     public init(persistence: SettingsPersistence = SettingsPersistence()) {
@@ -169,7 +157,7 @@ public final class AdvancedSettings {
             dangerouslySkipPermissions: launch.skipsPermissions,
             gatewayEnabled: _gatewayEnabled,
             gatewayCommand: _gatewayCommand,
-            extraArguments: launch.arguments
+            extraArguments: PermissionBypass.separate(from: launch.arguments).arguments
         )
     }
 

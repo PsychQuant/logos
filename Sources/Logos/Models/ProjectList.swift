@@ -29,15 +29,18 @@ public final class ProjectList {
     public init(persistence: SettingsPersistence = SettingsPersistence()) {
         self.persistence = persistence
         let saved: [Project]? = try? persistence.load(from: Self.filename)
-        projects = saved ?? []
+        projects = []
+        // The file can be edited by hand, so its entries are added like any others.
+        projects = adding((saved ?? []).map { Project(path: $0.path, name: $0.name) })
     }
 
-    public func add(_ added: [Project]) {
-        update(adding(added))
+    /// Like `remove(path:)`, this saves first and changes the list only when that worked.
+    public func add(_ added: [Project]) throws {
+        try save(adding(added))
     }
 
-    public func remove(path: String) {
-        update(projects.filter { $0.path != path })
+    public func remove(path: String) throws {
+        try save(projects.filter { $0.path != path })
     }
 
     /// The list as it would be with these projects added: known folders keep their place and
@@ -47,14 +50,24 @@ public final class ProjectList {
         return projects + added.filter { known.insert($0.path).inserted }
     }
 
-    /// Saves first and changes the list only when that worked.
-    func commit(_ proposed: [Project]) throws {
+    private func save(_ proposed: [Project]) throws {
         try persistence.save(proposed, to: Self.filename)
         projects = proposed
     }
 
-    private func update(_ proposed: [Project]) {
-        projects = proposed
-        try? persistence.save(proposed, to: Self.filename)
+    /// See `TerminalConfig.add(_:to:)`.
+    func add(_ proposed: [Project], to batch: inout SettingsBatch) throws {
+        try batch.add(proposed, as: Self.filename)
+    }
+
+    func adopt(_ saved: [Project]) {
+        projects = saved
+    }
+}
+
+extension WorkspaceModel {
+    /// What choosing a project in the File menu does.
+    func open(_ project: Project) async {
+        await openWorkspaceAsync(at: project.path)
     }
 }

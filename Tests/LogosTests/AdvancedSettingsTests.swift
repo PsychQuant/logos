@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import LogoSwitch
 @testable import Logos
 
 @Suite("AdvancedSettings", .serialized)
@@ -149,13 +150,29 @@ struct AdvancedSettingsTests {
         s.dangerouslySkipPermissions = row.bypass
         s.extraArguments = row.saved
         #expect(s.claudeExtraArgs == row.passed)
-        #expect(AdvancedSettings(persistence: p).claudeExtraArgs == row.passed)
+        let config = ClaudeProcessConfig(
+            executablePath: "/bin/claude",
+            extraArgs: AdvancedSettings(persistence: p).claudeExtraArgs, baseEnvironment: [:])
+        #expect(config.arguments == row.passed)
+    }
+
+    // spectra-scenario: claude-launch-arguments / Arguments shown in Settings / lines and arguments
+    @Test("lines and arguments", arguments: [
+        (["--name", "", "--verbose"], "--name\n\"\"\n--verbose"),
+        (["--name", "a b"], "--name\na b"),
+        ([], "")
+    ])
+    func lines(arguments: [String], text: String) {
+        #expect(ArgumentLines.text(for: arguments) == text)
+        #expect(ArgumentLines.arguments(in: text) == arguments)
+        #expect(ArgumentLines.arguments(in: text + "\n") == arguments)
     }
 
     // spectra-scenario: claude-launch-arguments / Bypass flag among the saved arguments / bypass spelled three ways
     @Test("bypass spelled three ways")
-    func bypassIsNotAnExtraArgument() {
-        let s = AdvancedSettings(persistence: SettingsPersistence(directory: tempDir()))
+    func bypassIsNotAnExtraArgument() throws {
+        let p = SettingsPersistence(directory: tempDir())
+        let s = AdvancedSettings(persistence: p)
         s.extraArguments = [
             "--dangerously-skip-permissions", "--permission-mode", "bypassPermissions",
             "--permission-mode=bypassPermissions", "--verbose"
@@ -163,6 +180,19 @@ struct AdvancedSettingsTests {
         #expect(s.extraArguments == ["--verbose"])
         #expect(!s.dangerouslySkipPermissions)
         #expect(s.claudeExtraArgs == ["--verbose"])
+        struct File: Decodable { let extraArguments: [String] }
+        let file: File? = try p.load(from: "advanced.json")
+        #expect(file?.extraArguments == ["--verbose"])
+    }
+
+    // spectra-scenario: claude-launch-arguments / Bypass flag among the saved arguments / removal brings two parts together
+    @Test("removal brings two parts together")
+    func bypassMadeByRemoval() {
+        let s = AdvancedSettings(persistence: SettingsPersistence(directory: tempDir()))
+        s.extraArguments = [
+            "--permission-mode", "--dangerously-skip-permissions", "bypassPermissions", "--verbose"
+        ]
+        #expect(s.extraArguments == ["--verbose"])
     }
 
     /// The setter is not the only way in: the file can be edited by hand.

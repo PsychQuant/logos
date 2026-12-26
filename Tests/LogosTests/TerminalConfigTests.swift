@@ -67,6 +67,14 @@ struct TerminalConfigTests {
         #expect(c.lineHeight == 1)
     }
 
+    // spectra-scenario: terminal-appearance / Incomplete or damaged values fall back one at a time / colors without the number sign
+    @Test("colors without the number sign")
+    func colorSpellings() throws {
+        let c = try load(##"{"backgroundColorHex": " abcdef ", "foregroundColorHex": "#12"}"##)
+        #expect(c.backgroundColorHex == "#abcdef")
+        #expect(c.foregroundColorHex == "#d4d4d4")
+    }
+
     @Test("a value of the wrong type falls back without affecting the others")
     func wrongTypesFallBack() throws {
         let c = try load(
@@ -110,18 +118,6 @@ struct TerminalConfigTests {
         #expect(!c.usesSeparateLightPalette)
         #expect(c.backgroundColorHex == "#1e1e1e")
         #expect(c.foregroundColorHex == "#d4d4d4")
-    }
-
-    @Test("commit saves before it changes anything")
-    func commitFailureLeavesTheConfigAlone() throws {
-        let dir = tempDir()
-        try FileManager.default.createDirectory(
-            atPath: "\(dir)/terminal.json", withIntermediateDirectories: true)
-        let c = TerminalConfig(persistence: SettingsPersistence(directory: dir))
-        var proposed = c.appearance
-        proposed.fontSize = 20
-        #expect(throws: (any Error).self) { try c.commit(proposed) }
-        #expect(c.fontSize == 13)
     }
 
     private func load(_ json: String) throws -> TerminalConfig {
