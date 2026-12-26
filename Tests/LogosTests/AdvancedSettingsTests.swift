@@ -135,6 +135,54 @@ struct AdvancedSettingsTests {
         #expect(s.gatewayCommand == nil)
     }
 
+    // MARK: - Extra arguments (#130)
+
+    // spectra-scenario: claude-launch-arguments / Extra arguments at launch / arguments with and without the bypass switch
+    @Test("arguments with and without the bypass switch", arguments: [
+        (bypass: false, saved: ["--model", "opus"], passed: ["--model", "opus"]),
+        (true, ["--model", "opus"], ["--dangerously-skip-permissions", "--model", "opus"]),
+        (false, [], [])
+    ])
+    func extraArguments(_ row: (bypass: Bool, saved: [String], passed: [String])) {
+        let p = SettingsPersistence(directory: tempDir())
+        let s = AdvancedSettings(persistence: p)
+        s.dangerouslySkipPermissions = row.bypass
+        s.extraArguments = row.saved
+        #expect(s.claudeExtraArgs == row.passed)
+        #expect(AdvancedSettings(persistence: p).claudeExtraArgs == row.passed)
+    }
+
+    // spectra-scenario: claude-launch-arguments / Bypass flag among the saved arguments / bypass spelled three ways
+    @Test("bypass spelled three ways")
+    func bypassIsNotAnExtraArgument() {
+        let s = AdvancedSettings(persistence: SettingsPersistence(directory: tempDir()))
+        s.extraArguments = [
+            "--dangerously-skip-permissions", "--permission-mode", "bypassPermissions",
+            "--permission-mode=bypassPermissions", "--verbose"
+        ]
+        #expect(s.extraArguments == ["--verbose"])
+        #expect(!s.dangerouslySkipPermissions)
+        #expect(s.claudeExtraArgs == ["--verbose"])
+    }
+
+    /// The setter is not the only way in: the file can be edited by hand.
+    @Test("a bypass flag in the saved file is not passed on")
+    func bypassInTheFile() throws {
+        let dir = tempDir()
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let json = #"{"logLevel":"info","extraArguments":["--dangerously-skip-permissions","--verbose"]}"#
+        try Data(json.utf8).write(to: URL(fileURLWithPath: dir + "/advanced.json"))
+        let s = AdvancedSettings(persistence: SettingsPersistence(directory: dir))
+        #expect(s.claudeExtraArgs == ["--verbose"])
+    }
+
+    @Test("another permission mode stays an ordinary argument")
+    func otherPermissionModes() {
+        let s = AdvancedSettings(persistence: SettingsPersistence(directory: tempDir()))
+        s.extraArguments = ["--permission-mode", "plan"]
+        #expect(s.claudeExtraArgs == ["--permission-mode", "plan"])
+    }
+
     private func tempDir() -> String {
         NSTemporaryDirectory() + "logos-as-\(UUID().uuidString)"
     }

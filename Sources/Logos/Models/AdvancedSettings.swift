@@ -1,4 +1,5 @@
 import Foundation
+import LogoSwitch
 import Observation
 import os
 
@@ -16,8 +17,13 @@ public final class AdvancedSettings {
     private static let filename = "advanced.json"
 
     @ObservationIgnored private var _claudePathOverride: String?
+    /// Setting this notifies no view: the settings field sets it at every keystroke, and the
+    /// terminal restarts `claude` when the path changes. `commit(_:)` does notify.
     public var claudePathOverride: String? {
-        get { _claudePathOverride }
+        get {
+            _ = committedLaunches
+            return _claudePathOverride
+        }
         set {
             let trimmed = newValue?.trimmingCharacters(in: .whitespaces)
             _claudePathOverride = (trimmed?.isEmpty == false) ? trimmed : nil
@@ -37,7 +43,7 @@ public final class AdvancedSettings {
         }
     }
 
-    @ObservationIgnored private var _dangerouslySkipPermissions: Bool = false
+    private var _dangerouslySkipPermissions: Bool = false
     /// Launch claude with `--dangerously-skip-permissions` (PsychQuant/logos#19).
     /// Opt-in fallback that bypasses ALL permission prompts — default OFF.
     public var dangerouslySkipPermissions: Bool {
@@ -46,6 +52,20 @@ public final class AdvancedSettings {
             _dangerouslySkipPermissions = newValue
             save()
             Log.settings.notice("dangerouslySkipPermissions changed — enabled=\(newValue, privacy: .public)")
+        }
+    }
+
+    private var _extraArguments: [String] = []
+    /// Arguments added to every `claude` launch (#130), one entry per argument, so nothing is
+    /// ever split or quoted. Arguments that turn permission prompts off are left out:
+    /// `dangerouslySkipPermissions` is the only way to ask for that.
+    public var extraArguments: [String] {
+        get { _extraArguments }
+        set {
+            _extraArguments = PermissionBypass.separate(from: newValue).arguments
+            save()
+            // Only the count: arguments can carry paths and prompts (#22 D3).
+            Log.settings.notice("extraArguments changed — count=\(self._extraArguments.count, privacy: .public)")
         }
     }
 
@@ -79,9 +99,41 @@ public final class AdvancedSettings {
     }
 
     /// Extra args fed into `ClaudeProcessConfig.extraArgs` at spawn. Single
-    /// source of the dangerous-mode flag literal (#19).
+    /// source of the dangerous-mode flag (#19).
     public var claudeExtraArgs: [String] {
-        dangerouslySkipPermissions ? ["--dangerously-skip-permissions"] : []
+        (dangerouslySkipPermissions ? [PermissionBypass.flag] : []) + extraArguments
+    }
+
+    /// How `claude` is started: the three settings an import changes together (#130).
+    struct Launch: Equatable {
+        var claudePath: String?
+        var arguments: [String]
+        var skipsPermissions: Bool
+    }
+
+    /// Counts the calls to `commit(_:)`, for the views that read `claudePathOverride`.
+    private var committedLaunches = 0
+
+    var launch: Launch {
+        Launch(
+            claudePath: claudePathOverride,
+            arguments: extraArguments,
+            skipsPermissions: dangerouslySkipPermissions)
+    }
+
+    /// Saves first and changes the settings only when that worked.
+    func commit(_ launch: Launch) throws {
+        let arguments = PermissionBypass.separate(from: launch.arguments).arguments
+        let proposed = Launch(
+            claudePath: launch.claudePath,
+            arguments: arguments,
+            skipsPermissions: launch.skipsPermissions)
+        try persistence.save(persisted(with: proposed), to: Self.filename)
+        _claudePathOverride = proposed.claudePath
+        _extraArguments = proposed.arguments
+        _dangerouslySkipPermissions = proposed.skipsPermissions
+        committedLaunches += 1
+        Log.settings.notice("launch settings committed — path=\(proposed.claudePath != nil, privacy: .public) args=\(proposed.arguments.count, privacy: .public) dangerous=\(proposed.skipsPermissions, privacy: .public)")
     }
 
     public init(persistence: SettingsPersistence = SettingsPersistence()) {
@@ -92,18 +144,23 @@ public final class AdvancedSettings {
             _dangerouslySkipPermissions = dto.dangerouslySkipPermissions ?? false
             _gatewayEnabled = dto.gatewayEnabled ?? true
             _gatewayCommand = dto.gatewayCommand
+            _extraArguments = PermissionBypass.separate(from: dto.extraArguments ?? []).arguments
         }
     }
 
     private func save() {
-        let dto = PersistedDTO(
-            claudePathOverride: _claudePathOverride,
+        try? persistence.save(persisted(with: launch), to: Self.filename)
+    }
+
+    private func persisted(with launch: Launch) -> PersistedDTO {
+        PersistedDTO(
+            claudePathOverride: launch.claudePath,
             logLevel: _logLevel,
-            dangerouslySkipPermissions: _dangerouslySkipPermissions,
+            dangerouslySkipPermissions: launch.skipsPermissions,
             gatewayEnabled: _gatewayEnabled,
-            gatewayCommand: _gatewayCommand
+            gatewayCommand: _gatewayCommand,
+            extraArguments: launch.arguments
         )
-        try? persistence.save(dto, to: Self.filename)
     }
 
     private struct PersistedDTO: Codable {
@@ -115,5 +172,6 @@ public final class AdvancedSettings {
         // Same rule, same reason (spec 2026-07-31).
         let gatewayEnabled: Bool?
         let gatewayCommand: [String]?
+        let extraArguments: [String]?
     }
 }
