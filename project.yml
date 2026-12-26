@@ -127,6 +127,22 @@ targets:
         # ("bundle format unrecognized"). Generate one (no custom plist needed).
         GENERATE_INFOPLIST_FILE: "YES"
 
+  # LogosOrcaImport — reads Orca's settings for a one-time import (#130). Foundation + the
+  # system SQLite; depends on LogoSwitch for the permission-bypass rule, and must NOT link
+  # Security (it handles no credentials). Mirrors the LogoSwitch framework recipe.
+  LogosOrcaImport:
+    type: framework
+    platform: macOS
+    sources:
+      - path: Sources/LogosOrcaImport
+    dependencies:
+      - target: LogoSwitch
+    settings:
+      base:
+        PRODUCT_NAME: LogosOrcaImport
+        PRODUCT_BUNDLE_IDENTIFIER: app.getlogos.logosOrcaImport
+        GENERATE_INFOPLIST_FILE: "YES"
+
   Logos:
     type: application
     platform: macOS
@@ -136,6 +152,7 @@ targets:
       - target: LogoSwitch
       - target: LogosAccounts
       - target: LogosGateway
+      - target: LogosOrcaImport
       - target: LogosUsage
       - package: SwiftTerm
         product: SwiftTerm

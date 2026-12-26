@@ -6,17 +6,17 @@
 
 ## 2. Launch arguments and projects
 
-- [ ] 2.1 Deliver "Saved arguments are passed to claude in order": extra arguments are saved in `advanced.json` and passed one by one, and a bypass argument never enters the list; verification: `AdvancedSettingsTests` cover the examples "arguments with and without the bypass switch" and "bypass spelled three ways"
-- [ ] 2.2 Deliver "Project folders are kept in an ordered list": projects are saved in `projects.json`, once per folder; verification: `ProjectListTests` cover the example "one known and one new folder"
-- [ ] 2.3 [after: 2.2] Deliver "A project opens as the workspace": the File menu lists the saved projects and opens the chosen one in the front window; verification: visual check of the menu in the running app
+- [x] 2.1 Deliver "Saved arguments are passed to claude in order": extra arguments are saved in `advanced.json` and passed one by one, and a bypass argument never enters the list; verification: `AdvancedSettingsTests` cover the examples "arguments with and without the bypass switch" and "bypass spelled three ways"
+- [x] 2.2 Deliver "Project folders are kept in an ordered list": projects are saved in `projects.json`, once per folder; verification: `ProjectListTests` cover the example "one known and one new folder"
+- [ ] 2.3 [after: 2.2] Deliver "A project opens as the workspace": the File menu lists the saved projects and opens the chosen one as the workspace; verification: visual check of the menu in the running app
 
 ## 3. Reading Orca
 
-- [ ] 3.1 Deliver "The Orca profile in use is located" in the new `LogosOrcaImport` target, declared in `Package.swift` and `project.yml` and free of the Security framework; verification: `OrcaLocationsTests` cover the examples "sources by active profile" and "parent folder in the profile name", and `BuildGraphDriftTests` and `RedLineAuditTests` pass
-- [ ] 3.2 [after: 3.1] Deliver "Reading leaves Orca untouched" and "An unknown database format stops the import"; verification: `OrcaProfileDatabaseTests` cover the examples "folder is byte-identical afterwards", "value that is only in the log", "three changed reads in a row" and "refused databases"
-- [ ] 3.3 [after: 3.2] Deliver "The settings file wins over the database", "Only valid values are imported" and "Secrets are not read"; verification: `OrcaSettingsTests` cover the examples "precedence and older names", "unterminated object", "accepted and refused values", "bold weight and one-sided Option" and "marker strings stay out"
+- [x] 3.1 Deliver "The Orca profile in use is located" in the new `LogosOrcaImport` target, declared in `Package.swift` and `project.yml` and free of the Security framework; verification: `OrcaLocationsTests` cover the examples "sources by active profile" and "parent folder in the profile name", and `BuildGraphDriftTests` and `RedLineAuditTests` pass
+- [x] 3.2 [after: 3.1] Deliver "Reading leaves Orca untouched" and "An unknown database format stops the import"; verification: `OrcaProfileDatabaseTests` cover the examples "folder is byte-identical afterwards", "value that is only in the log", "three changed reads in a row" and "refused databases"
+- [x] 3.3 [after: 3.2] Deliver "The settings file wins over the database", "Only valid values are imported" and "Secrets are not read"; verification: `OrcaSettingsTests` cover the examples "precedence and older names", "unterminated object", "accepted and refused values", "bold weight and one-sided Option" and "marker strings stay out"
 - [ ] 3.4 [after: 3.3] Deliver "Palettes are resolved to colors", with the source and MIT license of the built-in theme colors stated beside them and in `README.md`; verification: `OrcaTerminalThemesTests` cover the example "built-in, custom and unknown themes" and check that every built-in theme has 16 ANSI colors, a foreground and a background
-- [ ] 3.5 [after: 3.3] Deliver "The claude command is imported without a shell" and "Local projects are imported"; verification: `OrcaCommandLineTests` cover the examples "accepted and refused commands" and "bypass is separated", and `OrcaSettingsTests` cover the example "two local projects and two remote ones"
+- [x] 3.5 [after: 3.3] Deliver "The claude command is imported without a shell" and "Local projects are imported"; verification: `OrcaCommandLineTests` cover the examples "accepted and refused commands" and "bypass is separated", and `OrcaSettingsTests` cover the example "local, remote and hidden projects"
 
 ## 4. Preview and apply
 

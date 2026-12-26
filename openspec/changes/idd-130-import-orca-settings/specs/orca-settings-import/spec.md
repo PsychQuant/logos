@@ -38,7 +38,7 @@ Logos SHALL read the profile index to find the active profile and SHALL use the 
 
 ### Requirement: Reading leaves Orca untouched
 
-Logos SHALL open the Orca database read-only and SHALL NOT change, create or remove a database or settings file of Orca. Reading SHALL work while Orca is running, SHALL include changes that are still in the write-ahead log, and SHALL NOT accept a result when the database file changed during an unlocked read.
+Logos SHALL open the Orca database read-only and SHALL NOT change, create or remove a database, write-ahead log or settings file of Orca. The shared-memory index that SQLite keeps beside a write-ahead log holds locks and no settings, and is exempt. Reading SHALL work while Orca is running, SHALL include changes that are still in the write-ahead log, and SHALL NOT accept a result when the database file changed during an unlocked read.
 
 #### Scenario: Reading a database at rest
 
@@ -75,7 +75,7 @@ Logos SHALL open the Orca database read-only and SHALL NOT change, create or rem
 
 ### Requirement: Secrets are not read
 
-Logos SHALL read only the values it can import, by name, and SHALL NOT load, show, log or save the value of any other Orca setting. Settings that are not imported SHALL be reported by name and reason only.
+Logos SHALL ask the database only for the values it can import, by name, so that no other value leaves the query, and SHALL NOT show, log or save the value of any other Orca setting. Settings that are not imported SHALL be reported by name and reason only.
 
 #### Scenario: Secrets beside ordinary settings
 
@@ -188,7 +188,7 @@ Logos SHALL turn the selected Orca theme of each slot into colors, from the buil
 
 ### Requirement: The claude command is imported without a shell
 
-Logos SHALL split the `claude` command and default arguments of Orca into a program and arguments without running a shell, and SHALL refuse a text whose meaning depends on a shell or that sets environment variables. A refused text SHALL be reported as not imported.
+Logos SHALL split the `claude` command and default arguments of Orca into a program and arguments without running a shell, expanding only a leading `~/`, and SHALL refuse a text whose meaning depends on a shell, that sets environment variables, or that ties every launch to one session. A refused text SHALL be reported as not imported.
 
 #### Scenario: Splitting a command
 
@@ -206,6 +206,8 @@ Logos SHALL split the `claude` command and default arguments of Orca into a prog
 | `claude; rm x` | (refused) | |
 | `claude "unclosed` | (refused) | |
 | `claude --session-id 1` | (refused) | |
+| `~/bin/claude` | `bin/claude` in the home folder | |
+| `/opt/claude --add-dir '/a (b)'` | `/opt/claude` | `--add-dir`, `/a (b)` |
 
 #### Scenario: Permission bypass in the arguments
 
@@ -220,18 +222,18 @@ Logos SHALL split the `claude` command and default arguments of Orca into a prog
 
 ### Requirement: Local projects are imported
 
-Logos SHALL import the projects of Orca that are folders on this Mac, in their order, and SHALL report the number of projects that are on other machines.
+Logos SHALL import the projects of Orca that are folders on this Mac and are not hidden in Orca, in their order, and SHALL report how many projects were left out and why.
 
 #### Scenario: Local and remote projects
 
-- **WHEN** Orca holds projects on this Mac and on other machines
-- **THEN** only those on this Mac are imported
+- **WHEN** Orca holds projects on this Mac, projects on other machines and hidden projects
+- **THEN** only the visible ones on this Mac are imported
 
-##### Example: two local projects and two remote ones
+##### Example: local, remote and hidden projects
 
-- **GIVEN** projects `/work/a` named `A`, `/work/b` with host `local`, one with an SSH connection, and one with host `ssh:box`
+- **GIVEN** projects `/work/a` named `A`, `/work/b` with host `local`, one with an SSH connection, one with host `ssh:box`, and `/work/c` that is hidden
 - **WHEN** the settings are read
-- **THEN** the projects are `/work/a` named `A` and `/work/b` named `b`, and 2 projects are reported as not imported
+- **THEN** the projects are `/work/a` named `A` and `/work/b` named `b`, and 2 remote projects and 1 hidden project are reported as not imported
 
 ### Requirement: Changes are previewed before anything is applied
 

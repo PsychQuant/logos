@@ -21,11 +21,11 @@ Logos SHALL save an ordered list of project folders, each with a display name, a
 
 ### Requirement: A project opens as the workspace
 
-The File menu SHALL list the saved projects, and choosing one SHALL open its folder as the workspace of the front window.
+The File menu SHALL list the saved projects, and choosing one SHALL open its folder as the workspace, the same way Open Workspace does.
 
-No executable check: the contents of the menu bar and the front window are only observable in the running app; opening a folder as a workspace is covered by the workspace capability.
+No executable check: the contents of the menu bar and the window are only observable in the running app; opening a folder as a workspace is covered by the workspace capability.
 
 #### Scenario: Opening a project from the menu
 
 - **WHEN** a user chooses a project under Open Project in the File menu
-- **THEN** the front window shows that folder as its workspace
+- **THEN** Logos shows that folder as its workspace

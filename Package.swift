@@ -49,12 +49,18 @@ let package = Package(
         // APIs (enforced by RedLineAuditTests).
         .target(name: "LogoSwitch", dependencies: ["LogosAccounts"]),
 
+        // #130 — reads the settings of Orca (an open-source agent manager) for a one-time
+        // import. Foundation + the system SQLite only; it handles no credentials, so it
+        // never imports Security (same red line as LogoSwitch).
+        .target(name: "LogosOrcaImport", dependencies: ["LogoSwitch"]),
+
         .executableTarget(
             name: "Logos",
             dependencies: [
                 "LogoSwitch",
                 "LogosAccounts",
                 "LogosGateway",
+                "LogosOrcaImport",
                 "LogosUsage",
                 .product(name: "SwiftTerm", package: "SwiftTerm"),
                 .product(name: "Highlightr", package: "Highlightr"),
@@ -83,12 +89,16 @@ let package = Package(
             dependencies: ["LogosGateway", "LogosAccounts"]
         ),
         .testTarget(
+            name: "LogosOrcaImportTests",
+            dependencies: ["LogosOrcaImport"]
+        ),
+        .testTarget(
             name: "LogosUsageTests",
             dependencies: ["LogosUsage", "LogosAccounts"]
         ),
         .testTarget(
             name: "LogosTests",
-            dependencies: ["Logos", "LogoSwitch"]
+            dependencies: ["Logos", "LogoSwitch", "LogosOrcaImport"]
         ),
         // #65 — build-graph drift guard. Asserts every Package.swift library
         // target is mirrored in project.yml (the XcodeGen source for Track B), so
