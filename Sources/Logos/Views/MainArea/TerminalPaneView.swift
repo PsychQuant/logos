@@ -4,12 +4,10 @@ import LogoSwitch
 import LogosGateway
 
 struct TerminalPaneView: View {
-    /// #109: window padding between the pane edges and the terminal content
-    /// (the ~8-12pt every terminal ships — Ghostty `window-padding-*`, VS Code's
-    /// terminal inset). Fixed for now; a Settings knob is out of scope (#109 Residue).
-    static let terminalContentInset: CGFloat = 8
-
     @Environment(TerminalConfig.self) private var config
+    @Environment(\.colorScheme) private var colorScheme
+    /// Decides what an automatic Option key does (#130).
+    @State private var keyboardLayoutID = KeyboardLayout.currentID()
     @Environment(AdvancedSettings.self) private var advanced
     @Environment(AutoHandleEngine.self) private var engine
     @Environment(AccountManager.self) private var accountMgr
@@ -154,8 +152,12 @@ struct TerminalPaneView: View {
                 // spec 2026-07-31: this account's OWN gateway, or nil to strip.
                 gatewayBaseURL: gatewayURL
             )
+            let appearance = ResolvedTerminalAppearance(
+                config.appearance,
+                isLight: colorScheme == .light,
+                keyboardLayoutID: keyboardLayoutID)
             SwiftTermView(
-                    config: config,
+                    appearance: appearance,
                     processConfig: processConfig,
                     engine: engine,
                     accountManager: accountMgr,
@@ -164,13 +166,19 @@ struct TerminalPaneView: View {
                     onSessionSpawned: { usage.setSessionId($0) }
                 )
                 // #109: window padding — content used to sit flush against the
-                // pane's left/top edges. Padding lives at the SwiftUI layer so
+                // pane's left/top edges. The size is a setting (#130). Padding lives at the SwiftUI layer so
                 // SwiftTerm's own coordinate system (mouse, selection) is
                 // untouched; the gutter is painted with the THEME background
                 // (not bare black) so the inset is indistinguishable from the
                 // terminal's own background.
-                .padding(TerminalPaneView.terminalContentInset)
-                .background(Color(nsColor: NSColor(hex: config.backgroundColorHex) ?? .black))
+                .padding(.horizontal, config.paddingX)
+                .padding(.vertical, config.paddingY)
+                .background(Color(nsColor: NSColor(hex: appearance.colors.background) ?? .black))
+                .onReceive(NotificationCenter.default.publisher(
+                    for: NSTextInputContext.keyboardSelectionDidChangeNotification)
+                ) { _ in
+                    keyboardLayoutID = KeyboardLayout.currentID()
+                }
                 // Recreate on path / account / restart. The generation suffix
                 // makes Restart re-spawn a fresh claude (fresh detector/parser +
                 // re-materialized creds) by changing the view identity (#18).

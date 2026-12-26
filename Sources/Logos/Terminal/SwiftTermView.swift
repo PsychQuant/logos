@@ -13,7 +13,7 @@ import LogoSwitch
 /// per-account HOME tree (write creds with 0o600) BEFORE startProcess.
 struct SwiftTermView: NSViewRepresentable {
 
-    let config: TerminalConfig
+    let appearance: ResolvedTerminalAppearance
     let processConfig: ClaudeProcessConfig
     let engine: AutoHandleEngine
     let accountManager: AccountManager
@@ -31,7 +31,7 @@ struct SwiftTermView: NSViewRepresentable {
         // to skip the real GPU Metal engagement. A directly-constructed test view
         // (RendererAdoptionTests) never passes through here, so it stays ungated.
         view.isHostedUnitTesting = HostedTestEnvironment.isHostedUnitTesting()
-        TerminalThemeApplier.apply(config: config, to: view)
+        context.coordinator.show(appearance, in: view)
         view.onChunk = { [weak coord = context.coordinator] chunk in
             coord?.handleChunk(chunk)
         }
@@ -43,8 +43,7 @@ struct SwiftTermView: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: TeedLocalProcessTerminalView, context: Context) {
-        // Re-apply theme if config changes (font/colors edited via Settings later)
-        TerminalThemeApplier.apply(config: config, to: nsView)
+        context.coordinator.show(appearance, in: nsView)
     }
 
     func makeCoordinator() -> Coordinator {
@@ -68,6 +67,8 @@ struct SwiftTermView: NSViewRepresentable {
         /// #49 Part 2: reports the spawned session's `--session-id` UUID (see `SwiftTermView`).
         let onSessionSpawned: (String) -> Void
         let parser: PatternParser
+        /// What the terminal shows now, so that an update applies only the difference.
+        private var shownAppearance: ResolvedTerminalAppearance?
         weak var view: TeedLocalProcessTerminalView?
         /// #84: `private(set)` so the spawn-gate tests can read the gate boundary
         /// (stays false when the #78 gate blocks, flips true when it opens) without
@@ -130,6 +131,11 @@ struct SwiftTermView: NSViewRepresentable {
             self.sessionState = sessionState
             self.onSessionSpawned = onSessionSpawned
             self.parser = PatternParser()
+        }
+
+        func show(_ appearance: ResolvedTerminalAppearance, in view: TerminalView) {
+            TerminalThemeApplier.apply(appearance, replacing: shownAppearance, to: view)
+            shownAppearance = appearance
         }
 
         /// The hosted claude process exited (#18). Flip session state to the

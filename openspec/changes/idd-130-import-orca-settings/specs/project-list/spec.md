@@ -1,0 +1,31 @@
+## Purpose
+
+Defines the saved list of project folders and how a user opens one. It exists so that switching between projects does not require finding the folder again.
+
+## ADDED Requirements
+
+### Requirement: Project folders are kept in an ordered list
+
+Logos SHALL save an ordered list of project folders, each with a display name, and SHALL hold each folder at most once. Adding projects SHALL keep the existing entries and their order and append the new ones.
+
+#### Scenario: Adding projects to an existing list
+
+- **WHEN** projects are added and some of their folders are already in the list
+- **THEN** existing entries keep their place and name, and only the new folders are appended
+
+##### Example: one known and one new folder
+
+- **GIVEN** a list with `/work/alpha` named `Alpha`
+- **WHEN** `/work/alpha/` named `Renamed` and `/work/beta` named `Beta` are added
+- **THEN** the list is `/work/alpha` named `Alpha`, then `/work/beta` named `Beta`, also after the list is loaded again
+
+### Requirement: A project opens as the workspace
+
+The File menu SHALL list the saved projects, and choosing one SHALL open its folder as the workspace of the front window.
+
+No executable check: the contents of the menu bar and the front window are only observable in the running app; opening a folder as a workspace is covered by the workspace capability.
+
+#### Scenario: Opening a project from the menu
+
+- **WHEN** a user chooses a project under Open Project in the File menu
+- **THEN** the front window shows that folder as its workspace

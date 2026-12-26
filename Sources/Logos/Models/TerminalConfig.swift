@@ -2,20 +2,50 @@ import Foundation
 import Observation
 import LogoSwitch
 
+/// The terminal settings of the app. Each setting of `TerminalAppearance` can be read and
+/// set directly, as in `config.fontSize`; setting one saves all of them to `terminal.json`.
 @Observable
 @MainActor
+@dynamicMemberLookup
 public final class TerminalConfig {
 
-    public var fontName: String = "Menlo"
-    public var fontSize: CGFloat = 13
-    public var backgroundColorHex: String = "#1e1e1e"
-    public var foregroundColorHex: String = "#d4d4d4"
+    @ObservationIgnored private let persistence: SettingsPersistence
+    private static let filename = "terminal.json"
+
+    private var current: TerminalAppearance
+    public var appearance: TerminalAppearance {
+        get { current }
+        set {
+            guard newValue != current else { return }
+            current = newValue
+            try? persistence.save(newValue, to: Self.filename)
+        }
+    }
 
     /// Optional override. If nil, resolves via `which claude`.
     @ObservationIgnored public let claudePathOverride: String?
 
-    public init(claudePathOverride: String? = nil) {
+    public init(
+        claudePathOverride: String? = nil,
+        persistence: SettingsPersistence = SettingsPersistence()
+    ) {
         self.claudePathOverride = claudePathOverride
+        self.persistence = persistence
+        self.current = (try? persistence.load(from: Self.filename)) ?? .default
+    }
+
+    public subscript<Value>(
+        dynamicMember setting: WritableKeyPath<TerminalAppearance, Value>
+    ) -> Value {
+        get { appearance[keyPath: setting] }
+        set { appearance[keyPath: setting] = newValue }
+    }
+
+    /// Saves first and changes the settings only when that worked. Unlike setting
+    /// `appearance`, this reports a failed save, which an import has to know about (#130).
+    func commit(_ proposed: TerminalAppearance) throws {
+        try persistence.save(proposed, to: Self.filename)
+        current = proposed
     }
 
     /// Path to claude binary. Returns override if set; else searches the

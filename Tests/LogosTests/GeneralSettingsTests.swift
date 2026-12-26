@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import Observation
 @testable import Logos
 
 @Suite("GeneralSettings", .serialized)
@@ -26,6 +27,18 @@ struct GeneralSettingsTests {
         let s2 = GeneralSettings(persistence: p)
         #expect(s2.theme == .dark)
         #expect(s2.restoreLastWorkspaceOnLaunch == false)
+    }
+
+    /// The window's color scheme reads `theme`. Without a notification, a theme set from
+    /// outside the settings window (the Orca import, #130) shows only after some other
+    /// change happens to redraw the window.
+    @Test("a theme change notifies its observers")
+    func themeChangeIsObserved() async {
+        let s = GeneralSettings(persistence: makePersistence())
+        await confirmation { changed in
+            withObservationTracking { _ = s.theme } onChange: { changed() }
+            s.theme = .light
+        }
     }
 
     @Test("theme cases")
