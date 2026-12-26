@@ -541,6 +541,7 @@ Logos SHALL split the `claude` command and default arguments of Orca into a prog
 | `/bin/zsh -l claude` | (refused) | |
 | `claude --print` | (refused) | |
 | `claude --settings '{"env":{}}'` | (refused) | |
+| `claude --settings=' {"env":{}}'` | (refused) | |
 
 ##### Example: the words are those of a shell
 

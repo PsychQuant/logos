@@ -108,8 +108,13 @@ struct OrcaCommandLineTests {
         ("/bin/zsh -l claude", .needsShell),
         ("nice bash -l claude", .needsShell),
         ("claude --print", .fixedSession),
+        ("claude -r1f2e", .fixedSession),
+        ("claude -pc", .fixedSession),
         (#"claude --settings '{"env":{}}'"#, .inlineSettings),
         (#"claude --mcp-config='{"a":1}'"#, .inlineSettings),
+        (#"claude --settings ' {"env":{}}'"#, .inlineSettings),
+        ("claude --settings='\t\u{a0}{\"env\":{}}'", .inlineSettings),
+        ("claude --settings '\u{feff}{\"env\":{}}'", .inlineSettings),
         ("claude \"costs $5\"", .needsShell),
         ("claude =ls", .needsShell)
     ])

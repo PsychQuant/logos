@@ -8,7 +8,7 @@ enum OrcaCommandLine {
     /// These start `claude` in one particular session, or without a terminal at all. As a
     /// default for every launch they fail from the second one on.
     private static let sessionOptions: Set<String> = [
-        "--session-id", "--resume", "-r", "--continue", "-c", "--print", "-p"
+        "--session-id", "--resume", "--continue", "--print"
     ]
     private static let shells: Set<String> = [
         "sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish"
@@ -23,13 +23,29 @@ enum OrcaCommandLine {
             try check(program: program, in: words)
             options = options.dropFirst()
         }
-        guard !options.contains(where: { $0.hasPrefix("{") || $0.contains("={") }) else {
+        guard !options.contains(where: holdsJSON) else {
             throw .inlineSettings
         }
-        guard sessionOptions.isDisjoint(with: options.map { String($0.prefix { $0 != "=" }) }) else {
+        guard !options.contains(where: choosesSession) else {
             throw .fixedSession
         }
         return words
+    }
+
+    /// The short options `-r`, `-c` and `-p` may have their value or another option attached.
+    private static func choosesSession(_ word: String) -> Bool {
+        sessionOptions.contains(String(word.prefix { $0 != "=" }))
+            || word.prefixMatch(of: /-[rcp]/) != nil
+    }
+
+    /// Whether the word, or its value after `=`, is a JSON object. `claude` ignores white
+    /// space before it.
+    private static func holdsJSON(_ word: String) -> Bool {
+        let value = word.split(separator: "=", maxSplits: 1).last ?? ""
+        let ignored = CharacterSet.whitespacesAndNewlines.union(["\u{feff}"])
+        return [word[...], value].contains {
+            $0.trimmingCharacters(in: ignored).hasPrefix("{")
+        }
     }
 
     /// A wrapper around `claude`, such as `env` or `nice`, can set variables or start a shell
