@@ -18,8 +18,9 @@ enum OrcaCommandLine {
         in text: String, home: String, startsWithProgram: Bool
     ) throws(NotImported.Reason) -> [String] {
         let words = try split(text.trimmingCharacters(in: .whitespacesAndNewlines), home: home)
-        if startsWithProgram, let first = words.first,
-           first.prefixMatch(of: /[A-Za-z_][A-Za-z0-9_]*=/) != nil {
+        // Anywhere in the command, because `env` and other wrappers take assignments too.
+        if startsWithProgram,
+           words.contains(where: { $0.prefixMatch(of: /[A-Za-z_][A-Za-z0-9_]*=/) != nil }) {
             throw .setsEnvironment
         }
         let options = words.dropFirst(startsWithProgram ? 1 : 0)

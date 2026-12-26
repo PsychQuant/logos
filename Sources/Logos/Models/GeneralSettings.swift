@@ -70,13 +70,23 @@ public final class GeneralSettings {
         }
     }
 
+    /// Saves first and changes the theme only when that worked. Unlike setting `theme`, this
+    /// reports a failed save, which an import has to know about (#130).
+    func commit(theme: Theme) throws {
+        try persistence.save(persisted(theme: theme), to: Self.filename)
+        _theme = theme
+    }
+
     private func save() {
-        let dto = PersistedDTO(
-            theme: _theme,
+        try? persistence.save(persisted(theme: _theme), to: Self.filename)
+    }
+
+    private func persisted(theme: Theme) -> PersistedDTO {
+        PersistedDTO(
+            theme: theme,
             restoreLastWorkspaceOnLaunch: _restoreLastWorkspaceOnLaunch,
             usageSortOrder: _usageSortOrder
         )
-        try? persistence.save(dto, to: Self.filename)
     }
 
     private struct PersistedDTO: Codable {

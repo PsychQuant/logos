@@ -39,6 +39,9 @@ struct OrcaCommandLineTests {
     @Test("refused commands", arguments: [
         ("claude --model $MODEL", NotImported.Reason.needsShell),
         ("FOO=1 claude", .setsEnvironment),
+        ("env FOO=secret claude", .setsEnvironment),
+        ("/usr/bin/env -i 'FOO=a b' claude", .setsEnvironment),
+        ("nice env FOO=secret claude", .setsEnvironment),
         ("claude; rm x", .needsShell),
         (#"claude "unclosed"#, .needsShell),
         ("claude --session-id 1", .fixedSession),

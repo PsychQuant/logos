@@ -129,11 +129,21 @@ public final class AdvancedSettings {
             arguments: arguments,
             skipsPermissions: launch.skipsPermissions)
         try persistence.save(persisted(with: proposed), to: Self.filename)
-        _claudePathOverride = proposed.claudePath
-        _extraArguments = proposed.arguments
-        _dangerouslySkipPermissions = proposed.skipsPermissions
-        committedLaunches += 1
+        adopt(proposed)
         Log.settings.notice("launch settings committed — path=\(proposed.claudePath != nil, privacy: .public) args=\(proposed.arguments.count, privacy: .public) dangerous=\(proposed.skipsPermissions, privacy: .public)")
+    }
+
+    /// Puts settings back after a failed import. They take effect even when saving fails again.
+    func restore(_ launch: Launch) {
+        adopt(launch)
+        save()
+    }
+
+    private func adopt(_ launch: Launch) {
+        _claudePathOverride = launch.claudePath
+        _extraArguments = launch.arguments
+        _dangerouslySkipPermissions = launch.skipsPermissions
+        committedLaunches += 1
     }
 
     public init(persistence: SettingsPersistence = SettingsPersistence()) {

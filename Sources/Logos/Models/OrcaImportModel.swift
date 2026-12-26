@@ -1,0 +1,325 @@
+import Foundation
+import LogosOrcaImport
+import LogoSwitch
+import Observation
+
+/// One import of Orca's settings (#130): a preview of what would change, and applying the
+/// part of it the user keeps selected.
+@Observable
+@MainActor
+final class OrcaImportModel: Identifiable {
+
+    enum ChangeID: Hashable {
+        case theme
+        case font, fontSize, fontWeight, lineHeight
+        case cursorShape, cursorBlinks, cursorOpacity
+        case darkPalette, lightPalette, separateLightPalette
+        case padding, scrollback, optionKey
+        case claudeProgram, claudeArguments, permissionBypass
+        case projects
+    }
+
+    struct Change: Identifiable {
+        let id: ChangeID
+        let title: String
+        let current: String
+        let new: String
+        var note: String?
+        var isSelected = true
+        /// Makes this change to settings that are not saved yet.
+        fileprivate let edit: (inout Proposal) -> Void
+    }
+
+    struct Skipped: Equatable {
+        /// Orca's name for the setting.
+        let name: String
+        let reason: String
+    }
+
+    enum Phase: Equatable {
+        case loading
+        case preview
+        /// With the number of changes that were made.
+        case applied(Int)
+        case failed(String)
+    }
+
+    /// What an import has to ask this Mac, replaceable in tests.
+    struct Machine {
+        var isFontInstalled: @MainActor (String) -> Bool = TerminalFont.isInstalled
+        /// The executable for a path or for a name on the search path.
+        var locateProgram: @MainActor (String) -> String? = Self.locate
+        var folderExists: @MainActor (String) -> Bool = { path in
+            var isDirectory: ObjCBool = false
+            return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory)
+                && isDirectory.boolValue
+        }
+
+        @MainActor
+        private static func locate(_ program: String) -> String? {
+            if program.contains("/") {
+                return program.hasPrefix("/") && FileManager.default.isExecutableFile(atPath: program)
+                    ? program : nil
+            }
+            return ClaudeBinaryResolver.searchPath(
+                for: program, in: LoginShellEnvironment.resolve()["PATH"])
+        }
+    }
+
+    /// The settings an import can change, as one value.
+    fileprivate struct Proposal: Equatable {
+        var theme: GeneralSettings.Theme
+        var appearance: TerminalAppearance
+        var launch: AdvancedSettings.Launch
+        var projects: [Project]
+    }
+
+    static let saveFailure = "The settings could not be saved, so nothing was changed."
+
+    private(set) var phase = Phase.loading
+    private(set) var changes: [Change] = []
+    private(set) var skipped: [Skipped] = []
+    /// Names of Orca settings that have no counterpart in Logos.
+    private(set) var otherSettings: [String] = []
+
+    private let general: GeneralSettings
+    private let terminal: TerminalConfig
+    private let advanced: AdvancedSettings
+    private let projects: ProjectList
+    private let machine: Machine
+
+    init(
+        general: GeneralSettings, terminal: TerminalConfig, advanced: AdvancedSettings,
+        projects: ProjectList, machine: Machine = Machine()
+    ) {
+        self.general = general
+        self.terminal = terminal
+        self.advanced = advanced
+        self.projects = projects
+        self.machine = machine
+    }
+
+    /// Reads Orca's settings away from the main thread and shows the preview.
+    func load(_ read: @escaping @Sendable () throws -> OrcaSettings) async {
+        phase = .loading
+        do {
+            show(try await Task.detached(priority: .userInitiated) { try read() }.value)
+        } catch {
+            changes = []
+            skipped = []
+            otherSettings = []
+            phase = .failed(error.localizedDescription)
+        }
+    }
+
+    func show(_ orca: OrcaSettings) {
+        skipped = orca.notImported.map { Skipped(name: $0.name, reason: $0.reason.description) }
+        otherSettings = orca.otherSettings
+        changes = themeChanges(orca) + fontChanges(orca) + cursorChanges(orca)
+            + colorChanges(orca) + otherTerminalChanges(orca) + launchChanges(orca)
+            + projectChanges(orca)
+        phase = .preview
+    }
+
+    func select(_ id: ChangeID, _ isSelected: Bool) {
+        guard let index = changes.firstIndex(where: { $0.id == id }) else { return }
+        changes[index].isSelected = isSelected
+    }
+
+    /// Makes the selected changes, all of them or none. They are made to the settings as they
+    /// are now, so an edit since the preview survives.
+    func apply() {
+        let selected = changes.filter(\.isSelected)
+        let before = current
+        var after = before
+        for change in selected { change.edit(&after) }
+        do {
+            try save(after, replacing: before)
+            phase = .applied(selected.count)
+        } catch {
+            restore(before)
+            phase = .failed(Self.saveFailure)
+        }
+    }
+
+    // MARK: - Saving
+
+    private var current: Proposal {
+        Proposal(
+            theme: general.theme, appearance: terminal.appearance,
+            launch: advanced.launch, projects: projects.projects)
+    }
+
+    private func save(_ after: Proposal, replacing before: Proposal) throws {
+        if after.appearance != before.appearance { try terminal.commit(after.appearance) }
+        if after.theme != before.theme { try general.commit(theme: after.theme) }
+        if after.launch != before.launch { try advanced.commit(after.launch) }
+        if after.projects != before.projects { try projects.commit(after.projects) }
+    }
+
+    /// Undoes what `save` got done before it failed.
+    private func restore(_ before: Proposal) {
+        let now = current
+        if now.appearance != before.appearance { terminal.appearance = before.appearance }
+        if now.theme != before.theme { general.theme = before.theme }
+        if now.launch != before.launch { advanced.restore(before.launch) }
+    }
+
+    // MARK: - Finding the changes
+
+    /// A change to one terminal setting, or nothing when it already has the new value.
+    private func terminalChange<Value: Equatable>(
+        _ id: ChangeID, _ title: String,
+        _ setting: WritableKeyPath<TerminalAppearance, Value>, to new: Value?,
+        _ describe: (Value) -> String
+    ) -> [Change] {
+        let old = terminal.appearance[keyPath: setting]
+        guard let new, new != old else { return [] }
+        return [Change(id: id, title: title, current: describe(old), new: describe(new)) {
+            $0.appearance[keyPath: setting] = new
+        }]
+    }
+
+    private func themeChanges(_ orca: OrcaSettings) -> [Change] {
+        guard let new = orca.theme.flatMap({ GeneralSettings.Theme(rawValue: $0.rawValue) }),
+              new != general.theme
+        else { return [] }
+        return [Change(
+            id: .theme, title: "App theme", current: general.theme.displayName, new: new.displayName
+        ) { $0.theme = new }]
+    }
+
+    private func fontChanges(_ orca: OrcaSettings) -> [Change] {
+        let installed = orca.fontFamilies.first(where: machine.isFontInstalled)
+        if installed == nil, !orca.fontFamilies.isEmpty {
+            skipped.append(Skipped(
+                name: "terminalFontFamily",
+                reason: "Not installed on this Mac: \(orca.fontFamilies.joined(separator: ", "))."))
+        }
+        return terminalChange(.font, "Font", \.fontName, to: installed) { $0 }
+            + terminalChange(.fontSize, "Font size", \.fontSize, to: orca.fontSize.map { CGFloat($0) }) {
+                Double($0).formatted()
+            }
+            + terminalChange(.fontWeight, "Font weight", \.fontWeight, to: orca.fontWeight) { $0.formatted() }
+            + terminalChange(.lineHeight, "Line height", \.lineHeight, to: orca.lineHeight) { $0.formatted() }
+    }
+
+    private func cursorChanges(_ orca: OrcaSettings) -> [Change] {
+        let shape = orca.cursorStyle.flatMap { TerminalCursorShape(rawValue: $0.rawValue) }
+        return terminalChange(.cursorShape, "Cursor shape", \.cursorShape, to: shape, \.displayName)
+            + terminalChange(.cursorBlinks, "Cursor blinks", \.cursorBlinks, to: orca.cursorBlinks, Self.onOff)
+            + terminalChange(.cursorOpacity, "Cursor opacity", \.cursorOpacity, to: orca.cursorOpacity) {
+                $0.formatted(.percent)
+            }
+    }
+
+    private func colorChanges(_ orca: OrcaSettings) -> [Change] {
+        let name = { (palette: TerminalPalette?) in palette?.name ?? "Logos colors" }
+        return terminalChange(
+            .darkPalette, "Dark palette", \.darkPalette,
+            to: orca.darkPalette.map { TerminalPalette($0) }, name)
+            + terminalChange(
+                .lightPalette, "Light palette", \.lightPalette,
+                to: orca.lightPalette.map { TerminalPalette($0) }, name)
+            + terminalChange(
+                .separateLightPalette, "Separate light palette", \.usesSeparateLightPalette,
+                to: orca.usesSeparateLightPalette, Self.onOff)
+    }
+
+    private func otherTerminalChanges(_ orca: OrcaSettings) -> [Change] {
+        let optionKey: OptionKeyBehavior? = switch orca.optionKey {
+        case .meta: .meta
+        case .characters: .characters
+        case .automatic: .automatic
+        case nil: nil
+        }
+        return paddingChanges(orca)
+            + terminalChange(.scrollback, "Scrollback lines", \.scrollbackLines, to: orca.scrollbackRows) {
+                $0.formatted()
+            }
+            + terminalChange(.optionKey, "Option key", \.optionKey, to: optionKey, \.displayName)
+    }
+
+    private func paddingChanges(_ orca: OrcaSettings) -> [Change] {
+        let old = (x: terminal.paddingX, y: terminal.paddingY)
+        let new = (x: orca.paddingX ?? old.x, y: orca.paddingY ?? old.y)
+        guard new != old else { return [] }
+        return [Change(
+            id: .padding, title: "Padding",
+            current: "\(old.x.formatted()) × \(old.y.formatted())",
+            new: "\(new.x.formatted()) × \(new.y.formatted())"
+        ) {
+            $0.appearance.paddingX = new.x
+            $0.appearance.paddingY = new.y
+        }]
+    }
+
+    private func launchChanges(_ orca: OrcaSettings) -> [Change] {
+        var changes = programChanges(orca)
+        let arguments = advanced.extraArguments
+        if !orca.arguments.isEmpty, orca.arguments != arguments {
+            changes.append(Change(
+                id: .claudeArguments, title: "Arguments for claude",
+                current: arguments.isEmpty ? "None" : arguments.joined(separator: " "),
+                new: orca.arguments.joined(separator: " "),
+                note: "Used by sessions you start from now on."
+            ) { $0.launch.arguments = orca.arguments })
+        }
+        if orca.requestsPermissionBypass, !advanced.dangerouslySkipPermissions {
+            changes.append(Change(
+                id: .permissionBypass, title: "Skip all permission prompts",
+                current: "Off", new: "On",
+                note: "claude would run commands and edit files without asking. Orca may have turned this on by itself.",
+                isSelected: false
+            ) { $0.launch.skipsPermissions = true })
+        }
+        return changes
+    }
+
+    private func programChanges(_ orca: OrcaSettings) -> [Change] {
+        guard let program = orca.program else { return [] }
+        guard let path = machine.locateProgram(program) else {
+            skipped.append(Skipped(
+                name: "agentCmdOverrides", reason: "The program for claude is not on this Mac."))
+            return []
+        }
+        let old = advanced.claudePathOverride ?? machine.locateProgram("claude")
+        guard path != old else { return [] }
+        return [Change(
+            id: .claudeProgram, title: "Program for claude", current: old ?? "None", new: path,
+            note: "Open sessions restart with this program."
+        ) { $0.launch.claudePath = path }]
+    }
+
+    private func projectChanges(_ orca: OrcaSettings) -> [Change] {
+        let present = orca.projects.filter { machine.folderExists($0.path) }
+        if present.count < orca.projects.count {
+            skipped.append(Skipped(
+                name: "repos",
+                reason: "\(orca.projects.count - present.count) whose folder no longer exists."))
+        }
+        let imported = present.map { Project(path: $0.path, name: $0.name) }
+        let added = projects.adding(imported).dropFirst(projects.projects.count)
+        guard !added.isEmpty else { return [] }
+        return [Change(
+            id: .projects, title: "Projects",
+            current: projects.projects.count.formatted(),
+            new: "\(projects.projects.count + added.count): adds \(added.map(\.name).joined(separator: ", "))"
+        ) { proposal in
+            var known = Set(proposal.projects.map(\.path))
+            proposal.projects += added.filter { known.insert($0.path).inserted }
+        }]
+    }
+
+    private static func onOff(_ value: Bool) -> String { value ? "On" : "Off" }
+}
+
+private extension TerminalPalette {
+    init(_ orca: OrcaPalette) {
+        self.init(
+            name: orca.name, background: orca.background, foreground: orca.foreground,
+            cursor: orca.cursor, cursorText: orca.cursorText,
+            selectionBackground: orca.selectionBackground,
+            selectionForeground: orca.selectionForeground, ansi: orca.ansi)
+    }
+}

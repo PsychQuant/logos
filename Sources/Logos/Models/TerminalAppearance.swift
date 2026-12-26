@@ -43,6 +43,7 @@ public struct TerminalPalette: Codable, Equatable, Sendable {
 public enum TerminalCursorShape: String, Codable, CaseIterable, Identifiable, Sendable {
     case block, bar, underline
     public var id: String { rawValue }
+    public var displayName: String { rawValue.capitalized }
 }
 
 public enum OptionKeyBehavior: String, Codable, CaseIterable, Identifiable, Sendable {
@@ -53,6 +54,13 @@ public enum OptionKeyBehavior: String, Codable, CaseIterable, Identifiable, Send
     /// Meta on US layouts, characters on all others.
     case automatic
     public var id: String { rawValue }
+    public var displayName: String {
+        switch self {
+        case .meta: "Meta"
+        case .characters: "Special characters"
+        case .automatic: "Automatic"
+        }
+    }
 }
 
 /// Everything about how the terminal looks and how its Option key behaves (#130).

@@ -53,6 +53,21 @@ public struct OrcaPalette: Equatable, Sendable {
     public var selectionForeground: String?
     /// The 16 ANSI colors, bright ones last.
     public var ansi: [String]
+
+    public init(
+        name: String, background: String, foreground: String, cursor: String? = nil,
+        cursorText: String? = nil, selectionBackground: String? = nil,
+        selectionForeground: String? = nil, ansi: [String]
+    ) {
+        self.name = name
+        self.background = background
+        self.foreground = foreground
+        self.cursor = cursor
+        self.cursorText = cursorText
+        self.selectionBackground = selectionBackground
+        self.selectionForeground = selectionForeground
+        self.ansi = ansi
+    }
 }
 
 public struct OrcaProject: Equatable, Sendable {

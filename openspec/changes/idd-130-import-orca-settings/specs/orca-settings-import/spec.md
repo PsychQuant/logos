@@ -203,6 +203,7 @@ Logos SHALL split the `claude` command and default arguments of Orca into a prog
 | `"/opt/my tools/claude" --name 'a b'` | `/opt/my tools/claude` | `--name`, `a b` |
 | `claude --model $MODEL` | (refused) | |
 | `FOO=1 claude` | (refused) | |
+| `env FOO=1 claude` | (refused) | |
 | `claude; rm x` | (refused) | |
 | `claude "unclosed` | (refused) | |
 | `claude --session-id 1` | (refused) | |
