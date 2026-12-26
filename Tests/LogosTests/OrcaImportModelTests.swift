@@ -30,6 +30,7 @@ struct OrcaImportModelTests {
             installedFonts: Set<String> = ["Menlo", "Monaco"],
             programs: [String: String] = ["claude": "/usr/local/bin/claude"],
             missingFolders: Set<String> = [],
+            belongsToOrca: @escaping (URL) -> Bool = { _ in false },
             replaceFile: @escaping SettingsBatch.Replace = SettingsBatch.rename
         ) -> OrcaImportModel {
             let model = OrcaImportModel(
@@ -38,6 +39,7 @@ struct OrcaImportModelTests {
                     isFontInstalled: { installedFonts.contains($0) },
                     locateProgram: { programs[$0] },
                     folderExists: { !missingFolders.contains($0) },
+                    belongsToOrca: belongsToOrca,
                     replaceFile: replaceFile))
             model.show(orca)
             return model
@@ -51,6 +53,17 @@ struct OrcaImportModelTests {
         var settings = OrcaSettings()
         edit(&settings)
         return settings
+    }
+
+    // spectra-scenario: orca-settings-import / Home folder of a UI test / home folder by launch arguments
+    @Test("home folder by launch arguments", arguments: [
+        (["Logos"], nil),
+        (["Logos", "--orca-home", "/tmp/made-up"], nil),
+        (["Logos", "--ui-testing", "--orca-home", "/tmp/made-up"], "/tmp/made-up")
+    ] as [([String], String?)])
+    func orcaHome(arguments: [String], folder: String?) {
+        #expect(OrcaImportView.orcaHome(for: arguments).path
+            == folder ?? FileManager.default.homeDirectoryForCurrentUser.path)
     }
 
     // MARK: - Preview
@@ -98,6 +111,15 @@ struct OrcaImportModelTests {
         logos.advanced.extraArguments = ["--name"]
         #expect(try shown(.claudeArguments, logos, orca { $0.arguments = ["--name", ""] })
             == ["--name", "--name ''"])
+        logos.advanced.extraArguments = []
+        #expect(try shown(.claudeArguments, logos, orca { $0.arguments = ["None"] }) == ["(none)", "None"])
+        #expect(try shown(.claudeArguments, logos, orca { $0.arguments = ["(none)"] })
+            == ["(none)", "'(none)'"])
+        #expect(try shown(.darkPalette, logos, orca {
+            $0.darkPalette = OrcaPalette(
+                name: "Logos colors", background: "#000001", foreground: "#000002",
+                ansi: Array(repeating: "#000007", count: 16))
+        }) == ["Logos colors", "Logos colors (another value)"])
 
         var ansi = Array(repeating: "#000007", count: 16)
         logos.terminal.darkPalette = TerminalPalette(
@@ -218,6 +240,76 @@ struct OrcaImportModelTests {
         #expect(model.phase == .applied(1))
         #expect(!report.isEmpty)
         #expect(model.skipped == report)
+    }
+
+    // spectra-scenario: orca-settings-import / Report after applying / a change that was not selected
+    @Test("a change that was not selected")
+    func deselectedInTheReport() {
+        let model = Logos().model(orca { $0.lineHeight = 1.3; $0.theme = .light })
+        model.select(.theme, false)
+        #expect(model.skipped.isEmpty)
+        model.apply()
+        #expect(model.phase == .applied(1))
+        #expect(model.skipped == [.init(name: "App theme", reason: "Not selected.")])
+    }
+
+    // spectra-scenario: orca-settings-import / Slot without a palette / palette is removed
+    @Test("palette is removed")
+    func emptySlot() throws {
+        let logos = Logos()
+        logos.terminal.darkPalette = TerminalPalette(
+            name: "Mine", background: "#000001", foreground: "#000002",
+            ansi: Array(repeating: "#000007", count: 16))
+        let model = logos.model(orca { $0.slotsWithoutPalette = [.dark, .light] })
+        #expect(model.changes.map(\.id) == [.darkPalette])
+        #expect(model.changes.first?.new == "Logos colors")
+        model.apply()
+        #expect(logos.terminal.darkPalette == nil)
+    }
+
+    // spectra-scenario: orca-settings-import / Settings files that lead elsewhere / links to Orca and to one file
+    @Test("links to Orca and to one file")
+    func unusableDestinations() throws {
+        let logos = Logos()
+        let elsewhere = "\(logos.directory)-elsewhere"
+        for folder in [logos.directory, elsewhere] {
+            try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        }
+        let file = "\(elsewhere)/settings.json"
+        try "{}".write(toFile: file, atomically: true, encoding: .utf8)
+        for name in ["terminal.json", "general.json"] {
+            try FileManager.default.createSymbolicLink(
+                atPath: "\(logos.directory)/\(name)", withDestinationPath: file)
+        }
+        let both = orca { $0.lineHeight = 1.3; $0.theme = .light }
+        let one = orca { $0.lineHeight = 1.3 }
+        for model in [logos.model(both), logos.model(one, belongsToOrca: { $0.lastPathComponent == "settings.json" })] {
+            model.apply()
+            #expect(model.phase == .failed(OrcaImportModel.saveFailure))
+            #expect(logos.terminal.lineHeight == 1)
+            #expect(try String(contentsOfFile: file, encoding: .utf8) == "{}")
+        }
+    }
+
+    @Test("a replaced file keeps its permissions and its access list")
+    func accessRights() throws {
+        let logos = Logos()
+        logos.terminal.lineHeight = 1.1
+        let file = "\(logos.directory)/terminal.json"
+        for (tool, arguments) in [("/bin/chmod", ["600", file]), ("/bin/chmod", ["+a", "everyone allow read", file])] {
+            let process = try Process.run(URL(fileURLWithPath: tool), arguments: arguments)
+            process.waitUntilExit()
+        }
+        logos.model(orca { $0.lineHeight = 1.3 }).apply()
+        let listing = Process(), output = Pipe()
+        listing.executableURL = URL(fileURLWithPath: "/bin/ls")
+        listing.arguments = ["-le", file]
+        listing.standardOutput = output
+        try listing.run()
+        let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        #expect(text.hasPrefix("-rw-------"))
+        #expect(text.contains("everyone allow read"))
+        #expect(logos.reloaded().terminal.lineHeight == 1.3)
     }
 
     @Test("every kind of change arrives and is saved")

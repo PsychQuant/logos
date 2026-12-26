@@ -23,6 +23,7 @@ struct OrcaTerminalThemesTests {
             {"terminalThemeDark": "\(theme)", "terminalColorOverrides": \(overrides), \(Self.custom)}
             """).read()
         #expect(settings.darkPalette?.background == background)
+        #expect(settings.slotsWithoutPalette == (theme.isEmpty ? [.dark] : []))
         #expect(settings.notImported == (reason.map { [.init(name: "terminalThemeDark", reason: $0)] } ?? []))
     }
 
@@ -64,7 +65,8 @@ struct OrcaTerminalThemesTests {
         #expect(settings.lightPalette?.ansi[1] == "#222222")
     }
 
-    @Test("overrides from before Orca split them apply to both slots")
+    // spectra-scenario: orca-settings-import / Overrides from before the slots had their own / one set for both slots
+    @Test("one set for both slots")
     func unsplitOverrides() throws {
         let settings = try OrcaFixture().write(settings: """
             {"theme": "system", "terminalThemeDark": "Ghostty Default Style Dark",

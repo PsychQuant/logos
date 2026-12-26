@@ -88,6 +88,9 @@ struct OrcaSettingsTests {
         ("terminalCursorOpacity", "1.1", false),
         ("terminalCursorStyle", #""beam""#, false),
         ("terminalScrollbackRows", "1000000", true),
+        ("terminalScrollbackRows", "1.9", false),
+        ("terminalColorOverridesSplit", "3", false),
+        ("agentCmdOverrides", "3", false),
         ("terminalPaddingX", "-1", false),
         ("theme", #""system""#, true)
     ])
@@ -169,6 +172,48 @@ struct OrcaSettingsTests {
         #expect(!String(reflecting: error).contains(marker))
         let message = try #require(error).localizedDescription
         #expect(!message.contains(marker))
+    }
+
+    // spectra-scenario: orca-settings-import / Secrets beside ordinary settings / values of another type
+    @Test("values of another type")
+    func valuesOfAnotherType() throws {
+        let marker = "MARKER"
+        let fixture = try OrcaFixture().write(settings: """
+            {"terminalFontSize": {"token": "\(marker)"}, "terminalLineHeight": "\(marker)",
+             "terminalColorOverrides": {"background": {"token": "\(marker)"}, "note": "\(marker)"},
+             "terminalCustomThemes": [{"id": "manual:a", "token": "\(marker)", "terminal": {"red": ["\(marker)"]}}],
+             "agentCmdOverrides": ["\(marker)"]}
+            """, projects: "[{\"path\": \"/work/a\", \"connectionId\": \"\(marker)\"}]")
+        try fixture.writeSettingsFile(#"{"terminal.fontSize": {"token": "MARKER"}, "terminal.paddingX": "MARKER"}"#)
+
+        let stored = try OrcaProfileDatabase(url: fixture.database).read(OrcaStoredSettings.init)
+        #expect(!String(reflecting: stored).contains(marker))
+        let file = try OrcaSettingsFile(contentsOf: fixture.home.appending(path: ".orca/settings.json"))
+        #expect(!String(reflecting: file).contains(marker))
+        #expect(try Set(fixture.read().notImported) == [
+            .init(name: "terminalFontSize", reason: .invalidValue),
+            .init(name: "terminalLineHeight", reason: .invalidValue),
+            .init(name: "terminalPaddingX", reason: .invalidValue),
+            .init(name: "terminalColorOverrides", reason: .invalidColors(1)),
+            .init(name: "agentCmdOverrides", reason: .invalidValue),
+            .init(name: "repos", reason: .remoteProjects(1))
+        ])
+    }
+
+    // spectra-scenario: orca-settings-import / Setting only in the settings file / names in the report
+    @Test("names in the report")
+    func namesInTheFile() throws {
+        let fixture = try OrcaFixture().write(settings: #"{"minimap": true}"#)
+        try fixture.writeSettingsFile("""
+            {"editor.minimap": true, "some.token": "MARKER", "agentCmdOverrides": {"claude": "x"}}
+            """)
+        let settings = try fixture.read()
+        #expect(settings.otherSettings == ["editor.minimap", "minimap"])
+        #expect(Set(settings.notImported) == [
+            .init(name: "some.token", reason: .holdsSecrets),
+            .init(name: "agentCmdOverrides", reason: .notFromFile)
+        ])
+        #expect(!String(reflecting: settings).contains("MARKER"))
     }
 
     @Test("entries for claude that are not text are reported and stay in the database")

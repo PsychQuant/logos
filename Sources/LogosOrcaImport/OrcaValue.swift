@@ -8,8 +8,10 @@ enum OrcaValue: Equatable {
     case object([String: OrcaValue])
     case list([OrcaValue])
     case null
+    /// A value the setting cannot have. What it was is not kept.
+    case refused
 
-    /// From an object of `JSONSerialization`.
+    /// A single value from `JSONSerialization`. Lists and objects are refused.
     init(json: Any) {
         switch json {
         case let text as String:
@@ -18,12 +20,10 @@ enum OrcaValue: Equatable {
             // `true` also passes for the number 1, so the exact type decides.
             self = CFGetTypeID(number) == CFBooleanGetTypeID()
                 ? .bool(number.boolValue) : .number(number.doubleValue)
-        case let object as [String: Any]:
-            self = .object(object.mapValues(OrcaValue.init(json:)))
-        case let list as [Any]:
-            self = .list(list.map(OrcaValue.init(json:)))
-        default:
+        case is NSNull:
             self = .null
+        default:
+            self = .refused
         }
     }
 

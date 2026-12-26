@@ -34,7 +34,7 @@ struct OrcaProfileDatabase {
                 do {
                     return try open(immutable: false, body)
                 } catch OrcaImportError.cannotRead(SQLITE_CANTOPEN) where !hasLog {
-                    continue   // Orca finished writing and removed the log in between.
+                    // Orca finished writing and removed the log in between.
                 }
             }
             let before = fingerprint(url)
@@ -130,9 +130,16 @@ final class OrcaDatabaseConnection {
         switch sqlite3_column_type(statement, index) {
         case SQLITE_INTEGER: .integer(Int(sqlite3_column_int64(statement, index)))
         case SQLITE_FLOAT: .real(sqlite3_column_double(statement, index))
-        case SQLITE_TEXT: .text(sqlite3_column_text(statement, index).map { String(cString: $0) } ?? "")
+        case SQLITE_TEXT: .text(text(statement, index))
         default: .null
         }
+    }
+
+    /// All of it: a text can hold a NUL character, at which a C string would end.
+    private func text(_ statement: OpaquePointer?, _ index: Int32) -> String {
+        let start = sqlite3_column_text(statement, index)
+        let count = Int(sqlite3_column_bytes(statement, index))
+        return String(decoding: UnsafeBufferPointer(start: start, count: count), as: UTF8.self)
     }
 
     private static func error(_ status: Int32) -> OrcaImportError {

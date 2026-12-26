@@ -38,7 +38,7 @@ struct AdvancedSettingsTab: View {
                     .font(.system(.body, design: .monospaced))
                     .frame(height: 64)
                     .accessibilityLabel("Arguments for claude, one per line")
-                Text("One argument per line, passed exactly as written; \"\" stands for an empty one. Used by sessions you start from now on. Arguments that turn permission prompts off belong in the switch below.")
+                Text("One argument per line, passed exactly as written. An empty one is \"\", and a line in double quotes is read as a JSON string. Used by sessions you start from now on. Arguments that turn permission prompts off belong in the switch below.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

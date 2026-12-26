@@ -17,7 +17,9 @@ struct OrcaSettingsReader {
 
         let known = Set(OrcaSettingName.allCases.map(\.rawValue))
             .union([OrcaSettingName.commands, OrcaSettingName.arguments])
-        let others = stored.names.filter { !known.contains($0) }.sorted()
+        let others = Set(stored.names + file.otherNames).subtracting(known).sorted()
+        result.notImported += file.otherNames.filter(known.contains).sorted()
+            .map { .init(name: $0, reason: .notFromFile) }
         result.notImported += others.filter(OrcaSettingName.canHoldSecrets)
             .map { .init(name: $0, reason: .holdsSecrets) }
         result.otherSettings = others.filter { !OrcaSettingName.canHoldSecrets($0) }
@@ -26,10 +28,8 @@ struct OrcaSettingsReader {
 
     /// The value in effect, or nil when there is none or it is not allowed.
     private func value(_ name: OrcaSettingName, _ result: inout OrcaSettings) -> OrcaValue? {
-        guard let value = file.value(of: name) ?? stored.values[name.rawValue], value != .null else {
-            return nil
-        }
-        guard name.accepts(value) else {
+        guard let value = file.value(of: name) ?? stored.values[name.rawValue] else { return nil }
+        guard value != .refused else {
             result.notImported.append(.init(name: name.rawValue, reason: .invalidValue))
             return nil
         }
@@ -76,14 +76,16 @@ struct OrcaSettingsReader {
         let custom = OrcaTerminalThemes.custom(value(.terminalCustomThemes, &result)?.list ?? [])
         let dark = overrides(.terminalColorOverrides, &result) ?? [:]
         var light = overrides(.terminalColorOverridesLight, &result)
+        let isSplit = value(.terminalColorOverridesSplit, &result)?.bool == true
         // Orca used to have one set of overrides for both slots, and still reads such a
         // profile the way it looked then.
-        if light == nil, value(.terminalColorOverridesSplit, &result)?.bool != true,
-           result.theme != .dark, result.usesSeparateLightPalette != false {
+        if light == nil, !isSplit, result.theme != .dark,
+           result.usesSeparateLightPalette != false {
             light = dark
         }
-        result.darkPalette = palette(.terminalThemeDark, custom, overrides: dark, &result)
-        result.lightPalette = palette(.terminalThemeLight, custom, overrides: light ?? [:], &result)
+        result.darkPalette = palette(.dark, .terminalThemeDark, custom, overrides: dark, &result)
+        result.lightPalette = palette(
+            .light, .terminalThemeLight, custom, overrides: light ?? [:], &result)
     }
 
     private func overrides(
@@ -91,7 +93,7 @@ struct OrcaSettingsReader {
     ) -> [String: OrcaValue]? {
         guard let overrides = value(name, &result)?.object else { return nil }
         let invalid = OrcaPalette.colorNames.filter {
-            overrides[$0].map { $0 != .null && OrcaTerminalThemes.color($0) == nil } ?? false
+            overrides[$0].map { OrcaTerminalThemes.color($0) == nil } ?? false
         }
         if !invalid.isEmpty {
             result.notImported.append(.init(name: name.rawValue, reason: .invalidColors(invalid.count)))
@@ -100,10 +102,14 @@ struct OrcaSettingsReader {
     }
 
     private func palette(
-        _ name: OrcaSettingName, _ custom: [String: OrcaPalette],
+        _ slot: OrcaSettings.PaletteSlot, _ name: OrcaSettingName, _ custom: [String: OrcaPalette],
         overrides: [String: OrcaValue], _ result: inout OrcaSettings
     ) -> OrcaPalette? {
-        guard let theme = value(name, &result)?.string, !theme.isEmpty else { return nil }
+        guard let theme = value(name, &result)?.string else { return nil }
+        guard !theme.isEmpty else {
+            result.slotsWithoutPalette.insert(slot)
+            return nil
+        }
         guard let palette = OrcaTerminalThemes.builtIn[theme] ?? custom[theme] else {
             let reason = theme.hasPrefix("plugin:")
                 ? NotImported.Reason.pluginTheme : .unknownTheme
@@ -128,7 +134,7 @@ struct OrcaSettingsReader {
     private func words(
         _ value: OrcaValue?, _ name: String, startsWithProgram: Bool, _ result: inout OrcaSettings
     ) -> [String]? {
-        guard let value, value != .null else { return nil }
+        guard let value else { return nil }
         guard let text = value.string else {
             result.notImported.append(.init(name: name, reason: .invalidValue))
             return nil

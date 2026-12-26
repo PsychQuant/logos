@@ -1,9 +1,10 @@
 import Foundation
+import LogoSwitch
 
 /// A setting that stays behind, and why. The value is never part of this.
-public struct NotImported: Equatable, Sendable {
+public struct NotImported: Hashable, Sendable {
 
-    public enum Reason: Equatable, Sendable, CustomStringConvertible {
+    public enum Reason: Hashable, Sendable, CustomStringConvertible {
         case invalidValue
         case noSeparateBoldWeight
         case oneSidedOption
@@ -12,7 +13,9 @@ public struct NotImported: Equatable, Sendable {
         case invalidColors(Int)
         case needsShell
         case setsEnvironment
+        case startsAnotherProgram
         case inlineSettings
+        case notFromFile
         case holdsSecrets
         case fixedSession
         case remoteProjects(Int)
@@ -29,6 +32,8 @@ public struct NotImported: Equatable, Sendable {
             case .invalidColors(let count): "\(count) left out: not a color."
             case .needsShell: "It needs a shell to be understood, and Logos starts claude without one."
             case .setsEnvironment: "It sets environment variables, which can hold secrets."
+            case .startsAnotherProgram: "It starts claude through another program, which Logos does not do."
+            case .notFromFile: "Orca does not take it from the settings file."
             case .inlineSettings: "It carries settings as JSON, which can hold secrets."
             case .holdsSecrets: "It can hold secrets, which stay in Orca."
             case .fixedSession: "It names one session, or starts claude without a terminal."
@@ -92,6 +97,7 @@ public struct OrcaSettings: Equatable, Sendable {
 
     public enum Theme: String, Sendable { case system, light, dark }
     public enum CursorStyle: String, Sendable { case block, bar, underline }
+    public enum PaletteSlot: Sendable { case dark, light }
     public enum OptionKey: Sendable { case meta, characters, automatic }
 
     public var theme: Theme?
@@ -106,6 +112,8 @@ public struct OrcaSettings: Equatable, Sendable {
     public var cursorOpacity: Double?
     public var darkPalette: OrcaPalette?
     public var lightPalette: OrcaPalette?
+    /// The slots for which Orca is set to use no theme.
+    public var slotsWithoutPalette: Set<PaletteSlot> = []
     public var usesSeparateLightPalette: Bool?
     public var paddingX: Double?
     public var paddingY: Double?
@@ -136,5 +144,17 @@ public struct OrcaSettings: Equatable, Sendable {
         let stored = try OrcaProfileDatabase(url: locations.database).read(OrcaStoredSettings.init)
         let file = try OrcaSettingsFile(contentsOf: locations.settingsFile)
         return OrcaSettingsReader(stored: stored, file: file, home: home).settings()
+    }
+
+    /// Whether a file is one of Orca's, also under another name. Nothing may be saved there.
+    public static func isPartOfOrca(
+        _ file: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> Bool {
+        let path = RealPath.of(file.path)
+        let folders = ["Library/Application Support/orca", ".orca"].map { home.appending(path: $0).path }
+        let locations = try? OrcaLocations.find(home: home)
+        let files = [locations?.database.path, locations?.settingsFile.path].compactMap(\.self)
+        return folders.contains { path.hasPrefix(RealPath.of($0) + "/") }
+            || files.contains { path == RealPath.of($0) }
     }
 }

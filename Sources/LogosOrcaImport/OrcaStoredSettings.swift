@@ -2,7 +2,7 @@ import Foundation
 
 /// What is taken from the database: the settings Logos can import and the names of the
 /// others. The settings document also holds cookies and tokens, so every query names the
-/// values it wants.
+/// values it wants and takes them only when they have the type of the setting.
 struct OrcaStoredSettings {
 
     struct Project: Equatable {
@@ -33,14 +33,26 @@ struct OrcaStoredSettings {
         let settings = "FROM profile_state_documents, json_each(payload) WHERE domain = 'settings'"
         names = try connection.rows("SELECT key \(settings)").compactMap(\.first?.text)
 
-        let wanted = OrcaSettingName.allCases.map(\.rawValue)
-        let list = Array(repeating: "?", count: wanted.count).joined(separator: ", ")
-        let rows = try connection.rows(
-            "SELECT key, type, json_each.value \(settings) AND key IN (\(list))", wanted)
-        for row in rows {
-            if let name = row[0].text, let type = row[1].text {
-                values[name] = try Self.value(type: type, row[2])
+        for setting in OrcaSettingName.allCases {
+            let types = setting.types.map { "'\($0)'" }.joined(separator: ", ")
+            let row = try connection.rows("""
+                SELECT type, CASE WHEN type IN (\(types)) AND type NOT IN ('object', 'array')
+                             THEN json_each.value END
+                \(settings) AND key = ?
+                """, [setting.rawValue]).first
+            guard let type = row?.first?.text, type != "null" else { continue }
+            guard setting.types.contains(type), let row else {
+                values[setting.rawValue] = .refused
+                continue
             }
+            let value: OrcaValue = switch type {
+            case "object": .object(try Self.colors(at: "$.\(setting.rawValue)", connection))
+            case "array": .list(try Self.themes(at: "$.\(setting.rawValue)", connection))
+            case "true": .bool(true)
+            case "false": .bool(false)
+            default: Self.value(row[1])
+            }
+            values[setting.rawValue] = setting.accepts(value) ? value : .refused
         }
         command = try Self.claudeEntry(of: OrcaSettingName.commands, connection)
         arguments = try Self.claudeEntry(of: OrcaSettingName.arguments, connection)
@@ -51,24 +63,59 @@ struct OrcaStoredSettings {
         of domain: String, _ connection: OrcaDatabaseConnection
     ) throws -> String? {
         let documents = try connection.rows(
-            "SELECT json_type(payload) FROM profile_state_documents WHERE domain = ?", [domain])
+            "SELECT coalesce(json_type(payload), '') FROM profile_state_documents WHERE domain = ?",
+            [domain])
         guard documents.count < 2 else { throw OrcaImportError.unexpectedStructure }
         return documents.first?.first?.text
     }
 
-    /// Only text leaves the database. For anything else an empty object stands in, which is
-    /// reported as a value that is not allowed.
+    private static func colors(
+        at path: String, _ connection: OrcaDatabaseConnection
+    ) throws -> [String: OrcaValue] {
+        try texts(OrcaPalette.colorNames, at: path, connection)
+    }
+
+    /// The user's own themes, with nothing but their names and colors.
+    private static func themes(
+        at path: String, _ connection: OrcaDatabaseConnection
+    ) throws -> [OrcaValue] {
+        let count = try connection.rows("""
+            SELECT json_array_length(payload, ?) FROM profile_state_documents WHERE domain = 'settings'
+            """, [path]).first?.first
+        guard case .integer(let count) = count else { return [] }
+        return try (0..<count).map { index in
+            var theme = try texts(["id", "name", "source"], at: "\(path)[\(index)]", connection)
+            theme["terminal"] = .object(try colors(at: "\(path)[\(index)].terminal", connection))
+            return .object(theme)
+        }
+    }
+
+    /// The named entries of an object. Only text leaves the database; an entry of any other
+    /// type is refused.
+    private static func texts(
+        _ names: [String], at path: String, _ connection: OrcaDatabaseConnection
+    ) throws -> [String: OrcaValue] {
+        let list = Array(repeating: "?", count: names.count).joined(separator: ", ")
+        let rows = try connection.rows("""
+            SELECT key, type, CASE type WHEN 'text' THEN json_each.value END
+            FROM profile_state_documents, json_each(payload, ?)
+            WHERE domain = 'settings' AND type != 'null' AND key IN (\(list))
+            """, [path] + names)
+        return rows.reduce(into: [:]) { entries, row in
+            guard let name = row[0].text else { return }
+            entries[name] = row[2].text.map(OrcaValue.string) ?? .refused
+        }
+    }
+
     private static func claudeEntry(
         of setting: String, _ connection: OrcaDatabaseConnection
     ) throws -> OrcaValue? {
-        let path = "'$.\(setting).claude'"
         let row = try connection.rows("""
-            SELECT json_type(payload, \(path)),
-                   CASE json_type(payload, \(path)) WHEN 'text' THEN json_extract(payload, \(path)) END
-            FROM profile_state_documents WHERE domain = 'settings'
+            SELECT json_type(payload, '$.\(setting)') FROM profile_state_documents WHERE domain = 'settings'
             """).first
-        guard let row, let type = row[0].text, type != "null" else { return nil }
-        return row[1].text.map(OrcaValue.string) ?? .object([:])
+        guard let type = row?.first?.text, type != "null" else { return nil }
+        guard type == "object" else { return .refused }
+        return try texts(["claude"], at: "$.\(setting)", connection)["claude"]
     }
 
     private static func projects(_ connection: OrcaDatabaseConnection) throws -> [Project] {
@@ -83,9 +130,9 @@ struct OrcaStoredSettings {
         // An entry that is not an object becomes an empty one, so that it is counted.
         return try connection.rows("""
             SELECT \(text("path")), \(text("displayName")),
-                   json_extract(entry, '$.connectionId'),
-                   json_extract(entry, '$.executionHostId'),
-                   json_extract(entry, '$.hiddenAt')
+                   json_extract(entry, '$.connectionId') IS NOT NULL
+                     OR ifnull(json_extract(entry, '$.executionHostId'), 'local') != 'local',
+                   json_extract(entry, '$.hiddenAt') IS NOT NULL
             FROM (SELECT CASE project.type WHEN 'object' THEN project.value ELSE '{}' END AS entry,
                          CAST(project.key AS INTEGER) AS position
                   FROM profile_state_documents, json_each(payload) AS project
@@ -95,26 +142,17 @@ struct OrcaStoredSettings {
                 Project(
                     path: row[0].text,
                     name: row[1].text,
-                    isRemote: row[2] != .null || (row[3] != .null && row[3] != .text("local")),
-                    isHidden: row[4] != .null)
+                    isRemote: row[2] == .integer(1),
+                    isHidden: row[3] == .integer(1))
             }
     }
 
-    private static func value(
-        type: String, _ column: OrcaDatabaseConnection.Column
-    ) throws -> OrcaValue {
-        switch (type, column) {
-        case ("true", _): return .bool(true)
-        case ("false", _): return .bool(false)
-        case ("integer", .integer(let number)): return .number(Double(number))
-        case ("integer", .real(let number)), ("real", .real(let number)): return .number(number)
-        case ("text", .text(let text)): return .string(text)
-        case ("object", .text(let json)), ("array", .text(let json)):
-            guard let parsed = try? JSONSerialization.jsonObject(with: Data(json.utf8)) else {
-                throw OrcaImportError.unexpectedStructure
-            }
-            return OrcaValue(json: parsed)
-        default: return .null
+    private static func value(_ column: OrcaDatabaseConnection.Column) -> OrcaValue {
+        switch column {
+        case .integer(let number): .number(Double(number))
+        case .real(let number): .number(number)
+        case .text(let text): .string(text)
+        case .null: .refused
         }
     }
 }

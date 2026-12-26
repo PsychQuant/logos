@@ -38,8 +38,18 @@ public struct TerminalPalette: Codable, Equatable, Sendable {
         [background, foreground, cursor, cursorText, selectionBackground, selectionForeground] + ansi
     }
 
-    var isValid: Bool {
-        ansi.count == 16 && colors.compactMap(\.self).allSatisfy(TerminalAppearance.isHexColor)
+    /// This palette with every color as `#rrggbb`, or nil when one is missing or not a color.
+    var normalized: TerminalPalette? {
+        let hex = TerminalAppearance.hexColor
+        let colors = colors.compactMap(\.self)
+        guard ansi.count == 16, let background = hex(background), let foreground = hex(foreground),
+              colors.allSatisfy({ hex($0) != nil })
+        else { return nil }
+        return TerminalPalette(
+            name: name, background: background, foreground: foreground,
+            cursor: cursor.flatMap(hex), cursorText: cursorText.flatMap(hex),
+            selectionBackground: selectionBackground.flatMap(hex),
+            selectionForeground: selectionForeground.flatMap(hex), ansi: ansi.compactMap(hex))
     }
 }
 
@@ -129,8 +139,8 @@ public struct TerminalAppearance: Codable, Equatable, Sendable {
             ?? standard.backgroundColorHex
         foregroundColorHex = Self.hexColor(read(.foregroundColorHex, or: ""))
             ?? standard.foregroundColorHex
-        darkPalette = read(.darkPalette, or: nil, if: { $0?.isValid ?? true })
-        lightPalette = read(.lightPalette, or: nil, if: { $0?.isValid ?? true })
+        darkPalette = read(.darkPalette, or: TerminalPalette?.none)?.normalized
+        lightPalette = read(.lightPalette, or: TerminalPalette?.none)?.normalized
         usesSeparateLightPalette = read(
             .usesSeparateLightPalette, or: standard.usesSeparateLightPalette)
         paddingX = read(.paddingX, or: standard.paddingX, if: Self.paddings.contains)
@@ -146,7 +156,7 @@ public struct TerminalAppearance: Codable, Equatable, Sendable {
 
     /// The color as `#rrggbb`. The settings show a color as soon as `NSColor(hex:)` can read
     /// what was typed, which is also possible without `#` and with spaces around it.
-    private static func hexColor(_ text: String) -> String? {
+    static func hexColor(_ text: String) -> String? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let color = text.hasPrefix("#") ? text : "#" + text
         return isHexColor(color) ? color : nil

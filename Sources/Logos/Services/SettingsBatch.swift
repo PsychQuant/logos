@@ -1,4 +1,5 @@
 import Foundation
+import LogoSwitch
 
 /// Several settings files that are replaced together (#130). Everything that can fail easily,
 /// such as writing to a full disk, happens before the first file is replaced; after that
@@ -26,7 +27,7 @@ struct SettingsBatch {
         init(name: String, in folder: URL) {
             self.name = name
             // Replacing a symbolic link would cut off the file the user keeps elsewhere.
-            place = folder.appending(path: name).resolvingSymlinksInPath()
+            place = URL(fileURLWithPath: RealPath.of(folder.appending(path: name).path))
             new = place.deletingLastPathComponent().appending(path: ".\(UUID().uuidString)-new-\(name)")
         }
 
@@ -34,15 +35,15 @@ struct SettingsBatch {
             let manager = FileManager.default
             try manager.createDirectory(
                 at: place.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try data.write(to: new)
-            guard manager.fileExists(atPath: place.path) else { return }
-            let copy = place.deletingLastPathComponent()
-                .appending(path: ".\(UUID().uuidString)-old-\(name)")
-            old = copy
-            try manager.copyItem(at: place, to: copy)
-            if let permissions = try manager.attributesOfItem(atPath: place.path)[.posixPermissions] {
-                try manager.setAttributes([.posixPermissions: permissions], ofItemAtPath: new.path)
+            if manager.fileExists(atPath: place.path) {
+                let copy = place.deletingLastPathComponent()
+                    .appending(path: ".\(UUID().uuidString)-old-\(name)")
+                old = copy
+                try manager.copyItem(at: place, to: copy)
+                // Written into a second copy, so that permissions and access list stay.
+                try manager.copyItem(at: place, to: new)
             }
+            try data.write(to: new)
         }
     }
 
@@ -57,7 +58,11 @@ struct SettingsBatch {
         contents.append((name, try SettingsPersistence.encode(value)))
     }
 
-    func write(replace: Replace = Self.rename) throws(Failure) {
+    /// - Parameter isForeign: Whether a file belongs to somebody else and must be left alone.
+    ///   A link in the folder can lead there.
+    func write(
+        isForeign: (URL) -> Bool = { _ in false }, replace: Replace = Self.rename
+    ) throws(Failure) {
         var files: [File] = []
         defer {
             for file in files {
@@ -68,6 +73,9 @@ struct SettingsBatch {
         }
         for (name, data) in contents {
             var file = File(name: name, in: folder)
+            guard !isForeign(file.place), !files.contains(where: { $0.place == file.place }) else {
+                throw .nothingChanged
+            }
             let isPrepared = (try? file.prepare(data)) != nil
             files.append(file)
             guard isPrepared else { throw .nothingChanged }

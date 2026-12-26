@@ -138,10 +138,9 @@ struct TerminalPaneView: View {
                 )
             }
 
-            let processConfig = ClaudeProcessConfig(
+            let processConfig = advanced.processConfig(
                 executablePath: claudePath,
                 account: active,
-                extraArgs: advanced.claudeExtraArgs,  // #19: dangerous-mode toggle
                 // #96: spawn claude in the workspace's first folder (deterministic cwd
                 // rule). nil (no workspace open yet) falls back to the process default.
                 workingDirectory: workspace.rootNode?.path,

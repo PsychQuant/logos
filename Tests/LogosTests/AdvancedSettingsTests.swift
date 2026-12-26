@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import LogosAccounts
 import LogoSwitch
 @testable import Logos
 
@@ -150,16 +151,32 @@ struct AdvancedSettingsTests {
         s.dangerouslySkipPermissions = row.bypass
         s.extraArguments = row.saved
         #expect(s.claudeExtraArgs == row.passed)
-        let config = ClaudeProcessConfig(
-            executablePath: "/bin/claude",
-            extraArgs: AdvancedSettings(persistence: p).claudeExtraArgs, baseEnvironment: [:])
-        #expect(config.arguments == row.passed)
+
+        // The next launch, up to the call that starts the process.
+        let coordinator = SwiftTermView.Coordinator(
+            processConfig: AdvancedSettings(persistence: p).processConfig(
+                executablePath: "/bin/claude", account: nil, workingDirectory: nil,
+                baseEnvironment: [:], gatewayBaseURL: nil),
+            engine: AutoHandleEngine(rules: [], persistence: nil),
+            accountManager: AccountManager(
+                registry: AccountRegistry(indexFileURL: URL(fileURLWithPath: tempDir() + "/index.json")),
+                store: InMemoryActiveAccountStore()),
+            sessionState: TerminalSessionState(),
+            onSessionSpawned: { _ in })
+        var started: [String]?
+        coordinator.spawnProcess = { started = $0 }
+        coordinator.isHostedUnitTesting = false
+        coordinator.attemptStart()
+        #expect(started?.dropLast(2) == row.passed[...])
+        #expect(started?.suffix(2).first == "--session-id")
     }
 
     // spectra-scenario: claude-launch-arguments / Arguments shown in Settings / lines and arguments
     @Test("lines and arguments", arguments: [
         (["--name", "", "--verbose"], "--name\n\"\"\n--verbose"),
         (["--name", "a b"], "--name\na b"),
+        (["\"\"", ""], "\"\\\"\\\"\"\n\"\""),
+        (["two\nlines", "\"", #"\"#], "\"two\\nlines\"\n\"\\\"\"\n\\"),
         ([], "")
     ])
     func lines(arguments: [String], text: String) {

@@ -10,8 +10,12 @@ enum OrcaCommandLine {
     private static let sessionOptions: Set<String> = [
         "--session-id", "--resume", "--continue", "--print"
     ]
-    private static let shells: Set<String> = [
-        "sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish"
+    /// Programs that start the one named in their arguments, some of them with other
+    /// variables or through a shell. The arguments of any other program are its own.
+    private static let starters: Set<String> = [
+        "sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish", "env", "nice", "nohup", "time",
+        "timeout", "caffeinate", "arch", "sudo", "doas", "xargs", "exec", "command", "eval",
+        "noglob", "nocorrect"
     ]
 
     static func words(
@@ -20,7 +24,7 @@ enum OrcaCommandLine {
         let words = try split(text, home: home)
         var options = words[...]
         if startsWithProgram, let program = words.first {
-            try check(program: program, in: words)
+            try check(program: program)
             options = options.dropFirst()
         }
         guard !options.contains(where: holdsJSON) else {
@@ -38,25 +42,21 @@ enum OrcaCommandLine {
             || word.prefixMatch(of: /-[rcp]/) != nil
     }
 
-    /// Whether the word, or its value after `=`, is a JSON object. `claude` ignores white
-    /// space before it.
+    /// Whether the word, or its value after `=`, is a JSON object or list. `claude` ignores
+    /// white space before it.
     private static func holdsJSON(_ word: String) -> Bool {
         let value = word.split(separator: "=", maxSplits: 1).last ?? ""
         let ignored = CharacterSet.whitespacesAndNewlines.union(["\u{feff}"])
         return [word[...], value].contains {
-            $0.trimmingCharacters(in: ignored).hasPrefix("{")
+            "{[".contains($0.trimmingCharacters(in: ignored).prefix(1)) && !$0.isEmpty
         }
     }
 
-    /// A wrapper around `claude`, such as `env` or `nice`, can set variables or start a shell
-    /// anywhere before it. After `claude` itself the same words are only its arguments.
-    private static func check(program: String, in words: [String]) throws(NotImported.Reason) {
-        let assigns = { (word: String) in word.prefixMatch(of: /[A-Za-z_][A-Za-z0-9_]*=/) != nil }
-        let name = { (word: String) in (word as NSString).lastPathComponent }
-        guard !assigns(program) else { throw .setsEnvironment }
-        guard !name(program).hasPrefix("claude") else { return }
-        guard !words.contains(where: assigns) else { throw .setsEnvironment }
-        guard !words.contains(where: { shells.contains(name($0)) }) else { throw .needsShell }
+    private static func check(program: String) throws(NotImported.Reason) {
+        guard program.prefixMatch(of: /[A-Za-z_][A-Za-z0-9_]*=/) == nil else { throw .setsEnvironment }
+        guard !starters.contains((program as NSString).lastPathComponent) else {
+            throw .startsAnotherProgram
+        }
     }
 
     /// Works on Unicode scalars like a shell, for which a quote followed by a combining
@@ -83,10 +83,11 @@ enum OrcaCommandLine {
                 } else if open == "'" {
                     word?.append(scalar)
                 } else if scalar == "\\" {
-                    // Inside double quotes a shell drops the backslash only before these.
-                    guard let next = rest.popFirst(), "\"\\$`".unicodeScalars.contains(next) else {
+                    guard let next = rest.popFirst(), !Character(next).isNewline, next != "\0" else {
                         throw .needsShell
                     }
+                    // Inside double quotes a shell drops the backslash only before these.
+                    if !"\"\\$`".unicodeScalars.contains(next) { word?.append(scalar) }
                     word?.append(next)
                 } else if scalar == "$" || scalar == "`" {
                     throw .needsShell

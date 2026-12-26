@@ -28,6 +28,15 @@ final class OrcaImportModel: Identifiable {
         var isSelected = true
         /// Makes this change to settings that are not saved yet.
         fileprivate let edit: (inout Proposal) -> Void
+
+        /// Two different values can still read the same, such as a palette with the name of
+        /// the standard one or two numbers that round alike.
+        fileprivate var telling: Change {
+            guard current == new else { return self }
+            return Change(
+                id: id, title: title, current: current, new: "\(new) (another value)",
+                note: note, isSelected: isSelected, edit: edit)
+        }
     }
 
     struct Skipped: Hashable {
@@ -58,6 +67,7 @@ final class OrcaImportModel: Identifiable {
                 && isDirectory.boolValue
         }
 
+        var belongsToOrca: (URL) -> Bool = { OrcaSettings.isPartOfOrca($0) }
         var replaceFile: SettingsBatch.Replace = SettingsBatch.rename
 
         @MainActor
@@ -120,9 +130,9 @@ final class OrcaImportModel: Identifiable {
     func show(_ orca: OrcaSettings) {
         skipped = orca.notImported.map { Skipped(name: $0.name, reason: $0.reason.description) }
         otherSettings = orca.otherSettings
-        changes = themeChanges(orca) + fontChanges(orca) + cursorChanges(orca)
+        changes = (themeChanges(orca) + fontChanges(orca) + cursorChanges(orca)
             + colorChanges(orca) + otherTerminalChanges(orca) + launchChanges(orca)
-            + projectChanges(orca)
+            + projectChanges(orca)).map(\.telling)
         phase = .preview
     }
 
@@ -140,6 +150,8 @@ final class OrcaImportModel: Identifiable {
         for change in selected { change.edit(&after) }
         do {
             try save(after, replacing: before)
+            skipped += changes.filter { !$0.isSelected }
+                .map { Skipped(name: $0.title, reason: "Not selected.") }
             phase = .applied(selected.count)
         } catch SettingsBatch.Failure.leftBehind(let files) {
             phase = .leftBehind(files)
@@ -163,7 +175,7 @@ final class OrcaImportModel: Identifiable {
         if after.theme != before.theme { try general.add(theme: after.theme, to: &batch) }
         if after.launch != before.launch { try advanced.add(after.launch, to: &batch) }
         if after.projects != before.projects { try projects.add(after.projects, to: &batch) }
-        try batch.write(replace: machine.replaceFile)
+        try batch.write(isForeign: machine.belongsToOrca, replace: machine.replaceFile)
 
         if after.appearance != before.appearance { terminal.adopt(after.appearance) }
         if after.theme != before.theme { general.adopt(theme: after.theme) }
@@ -200,7 +212,7 @@ final class OrcaImportModel: Identifiable {
         if installed == nil, !orca.fontFamilies.isEmpty {
             skipped.append(Skipped(
                 name: "terminalFontFamily",
-                reason: "Not installed on this Mac: \(orca.fontFamilies.joined(separator: ", "))."))
+                reason: "None of its fonts is installed on this Mac."))
         }
         return terminalChange(.font, "Font", \.fontName, to: installed) { $0 }
             + terminalChange(.fontSize, "Font size", \.fontSize, to: orca.fontSize.map { CGFloat($0) }) {
@@ -220,8 +232,12 @@ final class OrcaImportModel: Identifiable {
     }
 
     private func colorChanges(_ orca: OrcaSettings) -> [Change] {
-        paletteChange(.darkPalette, "Dark palette", \.darkPalette, to: orca.darkPalette)
-            + paletteChange(.lightPalette, "Light palette", \.lightPalette, to: orca.lightPalette)
+        paletteChange(
+            .darkPalette, "Dark palette", \.darkPalette, to: orca.darkPalette,
+            isCleared: orca.slotsWithoutPalette.contains(.dark))
+            + paletteChange(
+                .lightPalette, "Light palette", \.lightPalette, to: orca.lightPalette,
+                isCleared: orca.slotsWithoutPalette.contains(.light))
             + terminalChange(
                 .separateLightPalette, "Separate light palette", \.usesSeparateLightPalette,
                 to: orca.usesSeparateLightPalette, Self.onOff)
@@ -229,13 +245,15 @@ final class OrcaImportModel: Identifiable {
 
     private func paletteChange(
         _ id: ChangeID, _ title: String,
-        _ setting: WritableKeyPath<TerminalAppearance, TerminalPalette?>, to orca: OrcaPalette?
+        _ setting: WritableKeyPath<TerminalAppearance, TerminalPalette?>, to orca: OrcaPalette?,
+        isCleared: Bool
     ) -> [Change] {
-        guard let new = orca.map({ TerminalPalette($0) }) else { return [] }
+        let new = orca.map { TerminalPalette($0) }
+        guard new != nil || isCleared else { return [] }
         let old = terminal.appearance[keyPath: setting]
-        return terminalChange(id, title, setting, to: new) { palette in
+        return terminalChange(id, title, setting, to: .some(new)) { palette in
             guard let palette else { return "Logos colors" }
-            guard let old, palette == new, old.name == new.name else { return palette.name }
+            guard let old, let new, palette == new, old.name == new.name else { return palette.name }
             let count = zip(old.colors, new.colors).count(where: { $0 != $1 })
             return "\(new.name), \(count == 1 ? "1 color differs" : "\(count) colors differ")"
         }
@@ -275,7 +293,7 @@ final class OrcaImportModel: Identifiable {
         if !orca.arguments.isEmpty, orca.arguments != arguments {
             changes.append(Change(
                 id: .claudeArguments, title: "Arguments for claude",
-                current: arguments.isEmpty ? "None" : Self.commandLine(arguments),
+                current: arguments.isEmpty ? "(none)" : Self.commandLine(arguments),
                 new: Self.commandLine(orca.arguments),
                 note: "Used by sessions you start from now on."
             ) { $0.launch.arguments = orca.arguments })
@@ -301,7 +319,7 @@ final class OrcaImportModel: Identifiable {
         let old = advanced.claudePathOverride ?? machine.locateProgram("claude")
         guard path != old else { return [] }
         return [Change(
-            id: .claudeProgram, title: "Program for claude", current: old ?? "None", new: path,
+            id: .claudeProgram, title: "Program for claude", current: old ?? "(none)", new: path,
             note: "Open sessions restart with this program."
         ) { $0.launch.claudePath = path }]
     }
@@ -323,16 +341,16 @@ final class OrcaImportModel: Identifiable {
                 + added.map { "\($0.name) (\(($0.path as NSString).abbreviatingWithTildeInPath))" }
                 .joined(separator: ", ")
         ) { proposal in
-            var known = Set(proposal.projects.map(\.path))
-            proposal.projects += added.filter { known.insert($0.path).inserted }
+            proposal.projects = ProjectList.adding(Array(added), to: proposal.projects)
         }]
     }
 
-    /// The arguments with quotes wherever it would be unclear where one ends.
+    /// The arguments with quotes around everything but plain words, so that it is clear where
+    /// one ends.
     private static func commandLine(_ arguments: [String]) -> String {
         arguments.map { argument in
-            argument.isEmpty || argument.contains(where: { $0.isWhitespace || "'\"\\".contains($0) })
-                ? "'" + argument.replacing("'", with: "'\\''") + "'" : argument
+            argument.wholeMatch(of: /[A-Za-z0-9_@%+=:,.\/~-]+/) != nil
+                ? argument : "'" + argument.replacing("'", with: "'\\''") + "'"
         }.joined(separator: " ")
     }
 

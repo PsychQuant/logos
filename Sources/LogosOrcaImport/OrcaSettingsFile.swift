@@ -6,10 +6,16 @@ import Foundation
 struct OrcaSettingsFile {
 
     private var entries: [String: OrcaValue] = [:]
+    /// The names of everything else in the file.
+    private(set) var otherNames: [String] = []
 
-    private static let names = Set(OrcaSettingName.allCases.flatMap { setting in
-        setting.publishedName.map { [$0, setting.rawValue] } ?? []
-    })
+    /// By published and by internal name.
+    private static let settings: [String: OrcaSettingName] = OrcaSettingName.allCases
+        .reduce(into: [:]) { settings, setting in
+            guard let name = setting.publishedName else { return }
+            settings[name] = setting
+            settings[setting.rawValue] = setting
+        }
 
     init(contentsOf url: URL) throws {
         guard FileManager.default.fileExists(atPath: url.path) else { return }
@@ -21,9 +27,14 @@ struct OrcaSettingsFile {
         guard let json = try? JSONSerialization.jsonObject(with: data, options: .json5Allowed),
               let object = json as? [String: Any]
         else { throw OrcaImportError.unreadableSettingsFile }
-        entries = object.filter { Self.names.contains($0.key) }
-            .mapValues(OrcaValue.init(json:))
-            .filter { $0.value != .null }
+        for (name, json) in object {
+            guard let setting = Self.settings[name] else {
+                otherNames.append(name)
+                continue
+            }
+            let value = OrcaValue(json: json)
+            if value != .null { entries[name] = setting.accepts(value) ? value : .refused }
+        }
     }
 
     /// The first releases with this file used Orca's internal names. The published name
@@ -32,8 +43,6 @@ struct OrcaSettingsFile {
         guard let published = setting.publishedName else { return nil }
         let current = entries[published]
         let older = entries[setting.rawValue]
-        if let current, setting.accepts(current) { return current }
-        if let older, setting.accepts(older) { return older }
-        return current ?? older
+        return current == .refused ? older ?? current : current ?? older
     }
 }

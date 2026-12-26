@@ -104,6 +104,17 @@ public final class AdvancedSettings {
         (dangerouslySkipPermissions ? [PermissionBypass.flag] : []) + extraArguments
     }
 
+    /// What a terminal starts with these settings.
+    func processConfig(
+        executablePath: String, account: Account?, workingDirectory: String?,
+        baseEnvironment: [String: String], gatewayBaseURL: URL?
+    ) -> ClaudeProcessConfig {
+        ClaudeProcessConfig(
+            executablePath: executablePath, account: account, extraArgs: claudeExtraArgs,
+            workingDirectory: workingDirectory, baseEnvironment: baseEnvironment,
+            gatewayBaseURL: gatewayBaseURL)
+    }
+
     /// How `claude` is started: the three settings an import changes together (#130).
     struct Launch: Equatable {
         var claudePath: String?

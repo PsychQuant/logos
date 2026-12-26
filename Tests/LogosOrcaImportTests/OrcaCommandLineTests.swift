@@ -22,7 +22,9 @@ struct OrcaCommandLineTests {
         (#"/opt/my\ tools/claude --x="1 2""#, "/opt/my tools/claude", ["--x=1 2"]),
         ("claude", "claude", []),
         ("claude --name 'costs $5' 'a=b'", "claude", ["--name", "costs $5", "a=b"]),
-        (#"claude --name """#, "claude", ["--name", ""])
+        (#"claude --name """#, "claude", ["--name", ""]),
+        (#"claude --name "a\qb""#, "claude", ["--name", #"a\qb"#]),
+        ("/opt/my-agent A=1 claude", "/opt/my-agent", ["A=1", "claude"])
     ])
     func accepted(command: String, program: String, arguments: [String]) throws {
         let (settings, _) = try read(command: command)
@@ -92,9 +94,9 @@ struct OrcaCommandLineTests {
     @Test("refused commands", arguments: [
         ("claude --model $MODEL", NotImported.Reason.needsShell),
         ("FOO=1 claude", .setsEnvironment),
-        ("env FOO=secret claude", .setsEnvironment),
-        ("/usr/bin/env -i 'FOO=a b' claude", .setsEnvironment),
-        ("nice env FOO=secret claude", .setsEnvironment),
+        ("env FOO=secret claude", .startsAnotherProgram),
+        ("/usr/bin/env -S 'FOO=1 claude'", .startsAnotherProgram),
+        ("nice env FOO=secret claude", .startsAnotherProgram),
         ("claude; rm x", .needsShell),
         (#"claude "unclosed"#, .needsShell),
         ("claude --session-id 1", .fixedSession),
@@ -102,20 +104,20 @@ struct OrcaCommandLineTests {
         ("claude `date`", .needsShell),
         ("claude *.md", .needsShell),
         ("claude # note", .needsShell),
-        (#"claude "a\qb""#, .needsShell),
         ("claude ~other/x", .needsShell),
         ("claude\nrm x", .needsShell),
-        ("/bin/zsh -l claude", .needsShell),
-        ("nice bash -l claude", .needsShell),
+        ("/bin/zsh -l claude", .startsAnotherProgram),
         ("claude --print", .fixedSession),
         ("claude -r1f2e", .fixedSession),
         ("claude -pc", .fixedSession),
         (#"claude --settings '{"env":{}}'"#, .inlineSettings),
         (#"claude --mcp-config='{"a":1}'"#, .inlineSettings),
         (#"claude --settings ' {"env":{}}'"#, .inlineSettings),
+        (#"claude --mcp-config '[{"a":1}]'"#, .inlineSettings),
         ("claude --settings='\t\u{a0}{\"env\":{}}'", .inlineSettings),
         ("claude --settings '\u{feff}{\"env\":{}}'", .inlineSettings),
         ("claude \"costs $5\"", .needsShell),
+        ("claude --name a\0b", .needsShell),
         ("claude =ls", .needsShell)
     ])
     func refused(command: String, reason: NotImported.Reason) throws {

@@ -22,6 +22,22 @@ enum OrcaSettingName: String, CaseIterable {
     case terminalColorOverridesSplit
     case terminalCustomThemes
 
+    /// The JSON types of the values this setting can have, as SQLite names them.
+    var types: [String] {
+        switch self {
+        case .theme, .terminalFontFamily, .terminalCursorStyle, .terminalThemeDark,
+             .terminalThemeLight, .terminalMacOptionAsAlt:
+            ["text"]
+        case .terminalFontSize, .terminalFontWeight, .terminalFontWeightBold, .terminalLineHeight,
+             .terminalCursorOpacity, .terminalPaddingX, .terminalPaddingY, .terminalScrollbackRows:
+            ["integer", "real"]
+        case .terminalCursorBlink, .terminalUseSeparateLightTheme, .terminalColorOverridesSplit:
+            ["true", "false"]
+        case .terminalColorOverrides, .terminalColorOverridesLight: ["object"]
+        case .terminalCustomThemes: ["array"]
+        }
+    }
+
     /// Read on their own, because only the entry for `claude` is wanted.
     static let commands = "agentCmdOverrides"
     static let arguments = "agentDefaultArgs"
@@ -73,7 +89,8 @@ enum OrcaSettingName: String, CaseIterable {
             value.bool != nil
         case .terminalCursorOpacity: isNumber(value, in: 0...1)
         case .terminalPaddingX, .terminalPaddingY: isNumber(value, in: 0...512)
-        case .terminalScrollbackRows: isNumber(value, in: 0...1_000_000)
+        case .terminalScrollbackRows:
+            isNumber(value, in: 0...1_000_000) && value.number.map { $0.rounded() == $0 } == true
         case .terminalMacOptionAsAlt:
             ["auto", "true", "false", "left", "right"].contains(value.string)
         case .terminalColorOverrides, .terminalColorOverridesLight: value.object != nil

@@ -17,7 +17,7 @@ struct OrcaImportView: View {
         }
         .dialogFrame(.orcaImport)
         .task {
-            let home = Self.orcaHome
+            let home = Self.orcaHome(for: CommandLine.arguments)
             await model.load { try OrcaSettings.read(home: home) }
         }
     }
@@ -134,8 +134,7 @@ struct OrcaImportView: View {
 
     /// The home folder Orca is looked for in. A UI test points this at a made-up Orca, with
     /// `--orca-home <path>`, which counts only together with `--ui-testing`.
-    private static var orcaHome: URL {
-        let arguments = CommandLine.arguments
+    static func orcaHome(for arguments: [String]) -> URL {
         guard arguments.contains("--ui-testing"),
               let option = arguments.firstIndex(of: "--orca-home"),
               option + 1 < arguments.count

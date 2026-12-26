@@ -120,6 +120,18 @@ struct TerminalConfigTests {
         #expect(c.foregroundColorHex == "#d4d4d4")
     }
 
+    // spectra-scenario: terminal-appearance / Incomplete or damaged values fall back one at a time / palette without number signs
+    @Test("palette without number signs")
+    func paletteColors() throws {
+        let ansi = (0..<16).map { $0 == 3 ? " abcdef " : "#000007" }
+        let list = ansi.map { "\"\($0)\"" }.joined(separator: ", ")
+        let appearance = try load("""
+            {"darkPalette": {"name": "Mine", "background": "010203", "foreground": "#ffffff", "ansi": [\(list)]}}
+            """)
+        #expect(appearance.darkPalette?.background == "#010203")
+        #expect(appearance.darkPalette?.ansi[3] == "#abcdef")
+    }
+
     private func load(_ json: String) throws -> TerminalConfig {
         let dir = tempDir()
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)

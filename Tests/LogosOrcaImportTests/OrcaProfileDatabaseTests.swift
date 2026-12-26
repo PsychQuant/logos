@@ -124,6 +124,16 @@ struct OrcaProfileDatabaseTests {
         #expect(throws: OrcaImportError.notADatabase) { try text.read() }
     }
 
+    // spectra-scenario: orca-settings-import / Format differs from the known one / refused databases
+    @Test("a projects document without a value is refused")
+    func emptyProjects() throws {
+        let fixture = try OrcaFixture().write(schema: """
+            CREATE TABLE profile_state_documents (domain TEXT, payload TEXT);
+            INSERT INTO profile_state_documents VALUES ('settings', '{}'), ('repos', NULL);
+            """)
+        #expect(throws: OrcaImportError.unexpectedStructure) { try fixture.read() }
+    }
+
     @Test("other shapes that are refused", arguments: [
         ("{broken", "[]"), ("{}", #"{"path": "/work"}"#)
     ])

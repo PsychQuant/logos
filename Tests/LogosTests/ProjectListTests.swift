@@ -41,6 +41,22 @@ final class ProjectListTests {
         ])
     }
 
+    // spectra-scenario: project-list / A folder listed twice in the file / one folder under three names
+    @Test("one folder under three names")
+    func otherSpellings() throws {
+        let base = NSTemporaryDirectory() + "logos-alias-\(UUID().uuidString)"
+        defer { try? FileManager.default.removeItem(atPath: base) }
+        try FileManager.default.createDirectory(atPath: "\(base)/Alpha", withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: "\(base)/link", withDestinationPath: "\(base)/Alpha")
+        // Only a volume that ignores case knows the folder by this name too.
+        let ignoresCase = FileManager.default.fileExists(atPath: "\(base)/ALPHA")
+        let persistence = makePersistence()
+        try persistence.save(
+            ["Alpha", "link", "ALPHA"].map { ["path": "\(base)/\($0)", "name": $0] }, to: "projects.json")
+        #expect(ProjectList(persistence: persistence).projects.map(\.name)
+            == (ignoresCase ? ["Alpha"] : ["Alpha", "ALPHA"]))
+    }
+
     // spectra-scenario: project-list / The list cannot be saved / file that cannot be written
     @Test("file that cannot be written")
     func failedSave() throws {
@@ -71,8 +87,10 @@ final class ProjectListTests {
             WorkspaceModel(persistence: WorkspacePersistence(defaults: tracker.make(prefix: "logos.projects")))
         }
         let workspace = makeWorkspace()
-        await workspace.open(list.projects[0])
-        await workspace.open(list.projects[1])
+        let items = ProjectMenuItem.items(list, workspace)
+        #expect(items.map(\.title) == ["Alpha", "Beta"])
+        await items[0].open()
+        await items[1].open()
 
         let viaOpenWorkspace = makeWorkspace()
         await viaOpenWorkspace.openWorkspaceAsync(at: "\(base)/Beta")
