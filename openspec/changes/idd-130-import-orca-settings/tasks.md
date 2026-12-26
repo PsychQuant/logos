@@ -2,13 +2,13 @@
 
 - [x] 1.1 Deliver "Terminal appearance is saved across launches" and "Default terminal appearance is unchanged": terminal settings are restored from `terminal.json`, bad values fall back one at a time, and an empty folder gives the present look; verification: `TerminalConfigTests` cover the examples "changed settings are read back", "one missing and one out-of-range value" and "default values"
 - [x] 1.2 [after: 1.1] Deliver "A running terminal receives only the settings that changed", "The palette follows the appearance in effect" and "Option key behavior is selectable": a change reaches the running terminal without reapplying the rest; verification: `TerminalAppearanceTests` cover the examples "changing the font size leaves scrollback and cursor alone", "palette slot by appearance" and "Option key by layout"
-- [ ] 1.3 [after: 1.2] Show controls for the new terminal settings in the Terminal tab of the Settings window, each bound to the saved setting; verification: `swift build` and a visual check of the tab in the running app
+- [x] 1.3 [after: 1.2] Show controls for the new terminal settings in the Terminal tab of the Settings window, each bound to the saved setting; verification: `swift build` and a visual check of the tab in the running app
 
 ## 2. Launch arguments and projects
 
 - [x] 2.1 Deliver "Saved arguments are passed to claude in order": extra arguments are saved in `advanced.json` and passed one by one, and a bypass argument never enters the list; verification: `AdvancedSettingsTests` cover the examples "arguments with and without the bypass switch" and "bypass spelled three ways"
 - [x] 2.2 Deliver "Project folders are kept in an ordered list": projects are saved in `projects.json`, once per folder; verification: `ProjectListTests` cover the example "one known and one new folder"
-- [ ] 2.3 [after: 2.2] Deliver "A project opens as the workspace": the File menu lists the saved projects and opens the chosen one as the workspace; verification: visual check of the menu in the running app
+- [x] 2.3 [after: 2.2] Deliver "A project opens as the workspace": the File menu lists the saved projects and opens the chosen one as the workspace; verification: visual check of the menu in the running app
 
 ## 3. Reading Orca
 
@@ -21,5 +21,5 @@
 ## 4. Preview and apply
 
 - [x] 4.1 [after: 1.2, 2.1, 2.2, 3.4, 3.5] Deliver "Changes are previewed before anything is applied" and "The import is applied completely or not at all"; verification: `OrcaImportModelTests` cover the examples "preview of three differences", "one change turned off" and "project list cannot be written"
-- [ ] 4.2 [after: 4.1] Open the preview from the General tab of the Settings window: it shows current and new values, a check box per change, the reason for each setting not imported, a note that a different `claude` program restarts open sessions, and the outcome after applying; verification: visual check in the running app with generated Orca settings, and a read-only preview of the real Orca profile on this Mac while Orca runs
+- [x] 4.2 [after: 4.1] Open the preview from the General tab of the Settings window: it shows current and new values, a check box per change, the reason for each setting not imported, a note that a different `claude` program restarts open sessions, and the outcome after applying; verification: visual check in the running app with generated Orca settings, and a read-only preview of the real Orca profile on this Mac while Orca runs
 - [ ] 4.3 [after: 4.2] Describe the import, its limits and the two new settings files in `README.md`; verification: content review against the shipped behavior, and `swift test` passes on a clean checkout of the commits

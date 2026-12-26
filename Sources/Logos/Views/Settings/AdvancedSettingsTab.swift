@@ -1,7 +1,11 @@
+import LogoSwitch
 import SwiftUI
 
 struct AdvancedSettingsTab: View {
     @Environment(AdvancedSettings.self) private var settings
+    /// The arguments as typed. The saved list drops empty lines, which would swallow every
+    /// new line if the editor showed that list directly.
+    @State private var argumentLines = ""
 
     var body: some View {
         @Bindable var settings = settings
@@ -27,6 +31,16 @@ struct AdvancedSettingsTab: View {
                     .font(.caption)
                     .foregroundStyle(FileManager.default.fileExists(atPath: path) ? Color.green : Color.red)
                 }
+            }
+
+            Section("Arguments for claude") {
+                TextEditor(text: $argumentLines)
+                    .font(.system(.body, design: .monospaced))
+                    .frame(height: 64)
+                    .accessibilityLabel("Arguments for claude, one per line")
+                Text("One argument per line, passed exactly as written. Used by sessions you start from now on. Arguments that turn permission prompts off belong in the switch below.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Permissions") {
@@ -78,5 +92,20 @@ struct AdvancedSettingsTab: View {
         }
         .formStyle(.grouped)
         .dialogFrame(.settings)
+        .onAppear { argumentLines = settings.extraArguments.joined(separator: "\n") }
+        .onChange(of: argumentLines) { _, text in
+            let arguments = Self.arguments(in: text)
+            if arguments != settings.extraArguments { settings.extraArguments = arguments }
+        }
+        .onChange(of: settings.extraArguments) { _, saved in
+            // An import changed the list while this tab was showing it.
+            if saved != PermissionBypass.separate(from: Self.arguments(in: argumentLines)).arguments {
+                argumentLines = saved.joined(separator: "\n")
+            }
+        }
+    }
+
+    private static func arguments(in text: String) -> [String] {
+        text.split(whereSeparator: \.isNewline).map(String.init)
     }
 }

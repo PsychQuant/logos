@@ -30,7 +30,7 @@ final class OrcaImportModel: Identifiable {
         fileprivate let edit: (inout Proposal) -> Void
     }
 
-    struct Skipped: Equatable {
+    struct Skipped: Hashable {
         /// Orca's name for the setting.
         let name: String
         let reason: String

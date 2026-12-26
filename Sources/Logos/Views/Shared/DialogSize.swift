@@ -12,6 +12,8 @@ enum DialogSize {
     case accounts
     /// The account switcher sheet.
     case switcher
+    /// The preview of an import from Orca.
+    case orcaImport
 
     var size: CGSize {
         switch self {
@@ -19,6 +21,7 @@ enum DialogSize {
         case .wideSettings: CGSize(width: 540, height: 400)
         case .accounts:     CGSize(width: 480, height: 360)
         case .switcher:     CGSize(width: 380, height: 380)
+        case .orcaImport:   CGSize(width: 600, height: 520)
         }
     }
 }

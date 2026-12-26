@@ -102,6 +102,32 @@ For distribution to others, `make release-signed` produces a notarized `.dmg` (r
 Design doc: [`docs/design/2026-05-25-logos-design.md`](docs/design/2026-05-25-logos-design.md)
 All plans: [`docs/superpowers/plans/`](docs/superpowers/plans/)
 
+## Importing settings from Orca
+
+[Orca](https://github.com/stablyai/orca) is an open-source agent manager. **Settings → General →
+Import from Orca…** reads the Orca profile in use on this Mac and shows what would change before
+anything does ([#130](https://github.com/PsychQuant/logos/issues/130)).
+
+| Imported | Where it goes |
+|---|---|
+| App theme | Settings → General |
+| Font, size, weight, line height, cursor, dark and light palettes, padding, scrollback, Option key | Settings → Terminal |
+| Program and arguments for `claude` | Settings → Advanced |
+| Projects on this Mac | File → Open Project |
+
+- Orca is only read, also while it is running. Nothing is written back, and the two apps are not
+  kept in sync afterwards.
+- Tokens, cookies and environment variables stay in Orca. Settings that stay behind are listed by
+  name, with the reason.
+- If Orca starts `claude` with `--dangerously-skip-permissions`, that shows up as a change of its
+  own and is not selected. Orca has turned it on for existing users by itself.
+- A command that needs a shell, sets environment variables or names one session is not imported.
+- Terminal settings are saved in `terminal.json` and projects in `projects.json`, both in
+  `~/Library/Application Support/Logos/`.
+
+The built-in Orca palettes are copied from Orca under its MIT license, Copyright (c) 2026 Lovecast
+Inc.; the full text is in `Sources/LogosOrcaImport/OrcaThemeCatalog.swift`.
+
 ## Local data & privacy
 
 Logos stores window layout and non-secret app preferences in a standard macOS

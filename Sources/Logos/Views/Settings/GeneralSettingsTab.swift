@@ -2,6 +2,11 @@ import SwiftUI
 
 struct GeneralSettingsTab: View {
     @Environment(GeneralSettings.self) private var settings
+    @Environment(TerminalConfig.self) private var terminal
+    @Environment(AdvancedSettings.self) private var advanced
+    @Environment(ProjectList.self) private var projects
+    /// Set while the import sheet is open. Each opening reads Orca again.
+    @State private var orcaImport: OrcaImportModel?
 
     var body: some View {
         @Bindable var settings = settings
@@ -21,8 +26,21 @@ struct GeneralSettingsTab: View {
                 Toggle("Restore last workspace on launch",
                        isOn: $settings.restoreLastWorkspaceOnLaunch)
             }
+
+            Section("Other apps") {
+                Button("Import from Orca…") {
+                    orcaImport = OrcaImportModel(
+                        general: settings, terminal: terminal, advanced: advanced,
+                        projects: projects)
+                }
+                .accessibilityIdentifier("logos.settings.importFromOrca")
+                Text("Shows what would change before anything does.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
         .dialogFrame(.settings)
+        .sheet(item: $orcaImport) { OrcaImportView(model: $0) }
     }
 }

@@ -31,6 +31,7 @@ struct MainScene: Scene {
     let pdfPreview: PDFLivePreviewModel
     let generalSettings: GeneralSettings
     let advancedSettings: AdvancedSettings
+    let projectList: ProjectList
 
     var body: some Scene {
         WindowGroup(for: String.self) { $presentedAccountID in
@@ -48,6 +49,7 @@ struct MainScene: Scene {
             // value-based WindowGroup carries its own account; this routes through
             // `openWindow(value:)` so the spawned claude uses that account's config dir.
             CommandGroup(after: .newItem) {
+                OpenProjectMenu(projectList: projectList, workspace: workspace)
                 NewWindowForAccountMenu(accountManager: accountManager)
             }
         }
@@ -75,6 +77,7 @@ struct MainScene: Scene {
             .environment(pdfPreview)
             .environment(generalSettings)
             .environment(advancedSettings)
+            .environment(projectList)
             .frame(
                 minWidth: 900,
                 idealWidth: 1400,

@@ -156,3 +156,39 @@ struct NewWindowForAccountMenu: View {
         .disabled(accountManager.accounts.isEmpty)
     }
 }
+
+/// The saved projects (#130), opened the same way "Open Workspace…" opens a folder.
+struct OpenProjectMenu: View {
+    let projectList: ProjectList
+    let workspace: WorkspaceModel
+
+    var body: some View {
+        Menu("Open Project") {
+            ForEach(projectList.projects) { project in
+                Button(project.name) {
+                    Task { await workspace.openWorkspaceAsync(at: project.path) }
+                }
+                .help(project.path)
+            }
+            Divider()
+            Button("Add Current Folder") {
+                if let path = workspace.rootNode?.path {
+                    projectList.add([Project(path: path, name: "")])
+                }
+            }
+            .disabled(isCurrentFolderListed)
+            Menu("Remove from List") {
+                ForEach(projectList.projects) { project in
+                    Button(project.name) { projectList.remove(path: project.path) }
+                }
+            }
+            .disabled(projectList.projects.isEmpty)
+        }
+    }
+
+    /// Also true without an open folder, when there is nothing to add.
+    private var isCurrentFolderListed: Bool {
+        guard let path = workspace.rootNode?.path else { return true }
+        return projectList.adding([Project(path: path, name: "")]) == projectList.projects
+    }
+}

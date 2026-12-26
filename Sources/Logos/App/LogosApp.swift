@@ -20,7 +20,8 @@ struct LogosApp: App {
     @State private var layout = WindowLayoutState()
     @State private var activityBar = ActivityBarSelection()
     @State private var statusBar = StatusBarViewModel()
-    @State private var terminalConfig = TerminalConfig()
+    @State private var terminalConfig = TerminalConfig(persistence: LogosApp.settingsPersistence)
+    @State private var projectList = ProjectList(persistence: LogosApp.settingsPersistence)
     @State private var autoHandleEngine = AutoHandleEngine()
     @State private var accountManager = LogosApp.makeAccountManager()
     @State private var registryUsage = RegistryUsageModel(registry: LogosApp.sharedRegistry)
@@ -29,8 +30,8 @@ struct LogosApp: App {
     @State private var accountWindowCensus = AccountWindowCensus()
     @State private var workspace = WorkspaceModel()
     @State private var pdfPreview = PDFLivePreviewModel()
-    @State private var generalSettings = LogosApp.makeGeneralSettings()
-    @State private var advancedSettings = LogosApp.makeAdvancedSettings()
+    @State private var generalSettings = GeneralSettings(persistence: LogosApp.settingsPersistence)
+    @State private var advancedSettings = AdvancedSettings(persistence: LogosApp.settingsPersistence)
 
     /// #104: ONE launch-time registry decision for both `sharedRegistry` and
     /// `makeAccountManager` (pure logic in `AccountBootstrap`). Volatile under
@@ -138,17 +139,9 @@ struct LogosApp: App {
         return dir
     }()
 
-    @MainActor
-    private static func makeAdvancedSettings() -> AdvancedSettings {
-        guard let dir = uiTestingSettingsDirectory else { return AdvancedSettings() }
-        return AdvancedSettings(persistence: SettingsPersistence(directory: dir))
-    }
-
-    @MainActor
-    private static func makeGeneralSettings() -> GeneralSettings {
-        guard let dir = uiTestingSettingsDirectory else { return GeneralSettings() }
-        return GeneralSettings(persistence: SettingsPersistence(directory: dir))
-    }
+    /// Where every settings model of the app saves.
+    private static let settingsPersistence = uiTestingSettingsDirectory
+        .map { SettingsPersistence(directory: $0) } ?? SettingsPersistence()
 
     var body: some Scene {
         MainScene(
@@ -163,7 +156,8 @@ struct LogosApp: App {
             workspace: workspace,
             pdfPreview: pdfPreview,
             generalSettings: generalSettings,
-            advancedSettings: advancedSettings
+            advancedSettings: advancedSettings,
+            projectList: projectList
         )
 
         // merge-multistats-into-logos: display-only per-account plan-usage
@@ -206,6 +200,7 @@ struct LogosApp: App {
                 .environment(pdfPreview)
                 .environment(generalSettings)
                 .environment(advancedSettings)
+                .environment(projectList)
                 // #111: a new app-level model must be injected here too, or a later
                 // `@Environment(AccountWindowCensus.self)` read in any tab traps (#20).
                 //
