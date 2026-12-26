@@ -67,22 +67,4 @@ struct OrcaLocationsTests {
         let fixture = try OrcaFixture()
         #expect(throws: OrcaImportError.notFound) { try OrcaLocations.find(home: fixture.home) }
     }
-
-    @Test("files of Orca are recognized under other names")
-    func filesOfOrca() throws {
-        let fixture = try OrcaFixture().write()
-        let shared = fixture.home.appending(path: "dotfiles.json")
-        try Data("{}".utf8).write(to: shared)
-        try FileManager.default.createDirectory(
-            at: fixture.home.appending(path: ".orca"), withIntermediateDirectories: true)
-        try FileManager.default.createSymbolicLink(
-            at: fixture.home.appending(path: ".orca/settings.json"), withDestinationURL: shared)
-        let link = fixture.home.appending(path: "terminal.json")
-        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: fixture.database)
-
-        for file in [shared, link, fixture.profile.appending(path: "new.json")] {
-            #expect(OrcaSettings.isPartOfOrca(file, home: fixture.home), "\(file.lastPathComponent)")
-        }
-        #expect(!OrcaSettings.isPartOfOrca(fixture.home.appending(path: "other.json"), home: fixture.home))
-    }
 }

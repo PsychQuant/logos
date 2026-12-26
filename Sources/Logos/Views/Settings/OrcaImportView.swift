@@ -39,10 +39,13 @@ struct OrcaImportView: View {
             Form {
                 Section {
                     Label(
-                        count == 1 ? "Imported 1 setting" : "Imported \(count) settings",
+                        count == 0 ? "Nothing was imported"
+                            : count == 1 ? "Imported 1 setting" : "Imported \(count) settings",
                         systemImage: "checkmark.circle")
                         .font(.headline)
-                    Text("You can change them in Settings at any time. Orca was not changed.")
+                    Text(count == 0
+                        ? "The settings of Logos and Orca are as they were."
+                        : "You can change them in Settings at any time. Orca was not changed.")
                         .foregroundStyle(.secondary)
                 }
                 report
@@ -123,7 +126,7 @@ struct OrcaImportView: View {
                     .keyboardShortcut(.cancelAction)
                 Button("Import") { model.apply() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(!model.changes.contains(where: \.isSelected))
+                    .disabled(model.changes.isEmpty)
                     .accessibilityIdentifier("logos.orcaImport.apply")
             } else {
                 Button("Close") { dismiss() }

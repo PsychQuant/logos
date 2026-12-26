@@ -27,7 +27,7 @@ struct OrcaSettingsTests {
         #expect(settings.lineHeight == 1.4)
         #expect(settings.cursorBlinks == true)
         #expect(settings.program == nil)
-        #expect(settings.arguments.isEmpty)
+        #expect(settings.arguments == nil)
     }
 
     @Test("a usable older name replaces an unusable published one")
@@ -182,12 +182,15 @@ struct OrcaSettingsTests {
             {"terminalFontSize": {"token": "\(marker)"}, "terminalLineHeight": "\(marker)",
              "terminalColorOverrides": {"background": {"token": "\(marker)"}, "note": "\(marker)"},
              "terminalCustomThemes": [{"id": "manual:a", "token": "\(marker)", "terminal": {"red": ["\(marker)"]}}],
-             "agentCmdOverrides": ["\(marker)"]}
-            """, projects: "[{\"path\": \"/work/a\", \"connectionId\": \"\(marker)\"}]")
+             "agentCmdOverrides": ["\(marker)"], "terminalFontWeightBold": 712}
+            """, projects: """
+            [{"path": "/work/a", "connectionId": "\(marker)"}, {"path": "/\(marker)", "displayName": "\(marker)", "hiddenAt": 5}]
+            """)
         try fixture.writeSettingsFile(#"{"terminal.fontSize": {"token": "MARKER"}, "terminal.paddingX": "MARKER"}"#)
 
         let stored = try OrcaProfileDatabase(url: fixture.database).read(OrcaStoredSettings.init)
         #expect(!String(reflecting: stored).contains(marker))
+        #expect(!String(reflecting: stored).contains("712"))
         let file = try OrcaSettingsFile(contentsOf: fixture.home.appending(path: ".orca/settings.json"))
         #expect(!String(reflecting: file).contains(marker))
         #expect(try Set(fixture.read().notImported) == [
@@ -196,7 +199,9 @@ struct OrcaSettingsTests {
             .init(name: "terminalPaddingX", reason: .invalidValue),
             .init(name: "terminalColorOverrides", reason: .invalidColors(1)),
             .init(name: "agentCmdOverrides", reason: .invalidValue),
-            .init(name: "repos", reason: .remoteProjects(1))
+            .init(name: "terminalFontWeightBold", reason: .noSeparateBoldWeight),
+            .init(name: "repos", reason: .remoteProjects(1)),
+            .init(name: "repos", reason: .hiddenProjects(1))
         ])
     }
 
@@ -258,6 +263,18 @@ struct OrcaSettingsTests {
             .init(name: "repos", reason: .hiddenProjects(1)),
             .init(name: "repos", reason: .invalidProjects(2))
         ])
+    }
+
+    // spectra-scenario: orca-settings-import / Orca without projects / no projects document
+    @Test("no projects document")
+    func noProjects() throws {
+        let settings = try OrcaFixture().write(schema: """
+            CREATE TABLE profile_state_documents (domain TEXT, payload TEXT);
+            INSERT INTO profile_state_documents VALUES ('settings', '{"terminalFontSize": 15}');
+            """).read()
+        #expect(settings.fontSize == 15)
+        #expect(settings.projects.isEmpty)
+        #expect(settings.notImported.isEmpty)
     }
 
     @Test("a project without an absolute path is refused")

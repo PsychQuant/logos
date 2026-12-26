@@ -37,7 +37,7 @@ struct OrcaStoredSettings {
             let types = setting.types.map { "'\($0)'" }.joined(separator: ", ")
             let row = try connection.rows("""
                 SELECT type, CASE WHEN type IN (\(types)) AND type NOT IN ('object', 'array')
-                             THEN json_each.value END
+                             THEN \(setting.isOnlyReported ? "true" : "json_each.value") END
                 \(settings) AND key = ?
                 """, [setting.rawValue]).first
             guard let type = row?.first?.text, type != "null" else { continue }
@@ -50,6 +50,7 @@ struct OrcaStoredSettings {
             case "array": .list(try Self.themes(at: "$.\(setting.rawValue)", connection))
             case "true": .bool(true)
             case "false": .bool(false)
+            case _ where setting.isOnlyReported: .bool(true)
             default: Self.value(row[1])
             }
             values[setting.rawValue] = setting.accepts(value) ? value : .refused
@@ -128,15 +129,20 @@ struct OrcaStoredSettings {
             "CASE json_type(entry, '$.\(field)') WHEN 'text' THEN json_extract(entry, '$.\(field)') END"
         }
         // An entry that is not an object becomes an empty one, so that it is counted.
+        // Of a project that stays in Orca only that it is there is read.
         return try connection.rows("""
-            SELECT \(text("path")), \(text("displayName")),
-                   json_extract(entry, '$.connectionId') IS NOT NULL
-                     OR ifnull(json_extract(entry, '$.executionHostId'), 'local') != 'local',
-                   json_extract(entry, '$.hiddenAt') IS NOT NULL
-            FROM (SELECT CASE project.type WHEN 'object' THEN project.value ELSE '{}' END AS entry,
-                         CAST(project.key AS INTEGER) AS position
-                  FROM profile_state_documents, json_each(payload) AS project
-                  WHERE domain = 'repos')
+            SELECT CASE WHEN NOT remote AND NOT hidden THEN \(text("path")) END,
+                   CASE WHEN NOT remote AND NOT hidden THEN \(text("displayName")) END,
+                   remote, hidden
+            FROM (SELECT entry, position,
+                         json_extract(entry, '$.connectionId') IS NOT NULL
+                           OR ifnull(json_extract(entry, '$.executionHostId'), 'local') != 'local'
+                           AS remote,
+                         json_extract(entry, '$.hiddenAt') IS NOT NULL AS hidden
+                  FROM (SELECT CASE project.type WHEN 'object' THEN project.value ELSE '{}' END AS entry,
+                               CAST(project.key AS INTEGER) AS position
+                        FROM profile_state_documents, json_each(payload) AS project
+                        WHERE domain = 'repos'))
             ORDER BY position
             """).map { row in
                 Project(

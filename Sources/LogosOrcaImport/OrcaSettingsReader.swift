@@ -75,7 +75,8 @@ struct OrcaSettingsReader {
     private func readPalettes(into result: inout OrcaSettings) {
         let custom = OrcaTerminalThemes.custom(value(.terminalCustomThemes, &result)?.list ?? [])
         let dark = overrides(.terminalColorOverrides, &result) ?? [:]
-        var light = overrides(.terminalColorOverridesLight, &result)
+        let ownLight = overrides(.terminalColorOverridesLight, &result)
+        var light = ownLight
         let isSplit = value(.terminalColorOverridesSplit, &result)?.bool == true
         // Orca used to have one set of overrides for both slots, and still reads such a
         // profile the way it looked then.
@@ -86,6 +87,19 @@ struct OrcaSettingsReader {
         result.darkPalette = palette(.dark, .terminalThemeDark, custom, overrides: dark, &result)
         result.lightPalette = palette(
             .light, .terminalThemeLight, custom, overrides: light ?? [:], &result)
+
+        let hasColor = { (colors: [String: OrcaValue]) in
+            colors.values.contains { OrcaTerminalThemes.color($0) != nil }
+        }
+        let isDarkUsed = result.darkPalette != nil || light == dark && result.lightPalette != nil
+        if !isDarkUsed, hasColor(dark) {
+            result.notImported.append(
+                .init(name: "terminalColorOverrides", reason: .colorsWithoutTheme))
+        }
+        if result.lightPalette == nil, hasColor(ownLight ?? [:]) {
+            result.notImported.append(
+                .init(name: "terminalColorOverridesLight", reason: .colorsWithoutTheme))
+        }
     }
 
     private func overrides(
@@ -120,15 +134,19 @@ struct OrcaSettingsReader {
     }
 
     private func readLaunch(into result: inout OrcaSettings) {
-        var arguments: [String] = []
+        var arguments: [String]?
         if let words = words(stored.command, OrcaSettingName.commands, startsWithProgram: true, &result),
            let program = words.first {
             result.program = program
-            arguments = Array(words.dropFirst())
+            if words.count > 1 { arguments = Array(words.dropFirst()) }
         }
-        arguments += words(
-            stored.arguments, OrcaSettingName.arguments, startsWithProgram: false, &result) ?? []
-        (result.arguments, result.requestsPermissionBypass) = PermissionBypass.separate(from: arguments)
+        if let words = words(
+            stored.arguments, OrcaSettingName.arguments, startsWithProgram: false, &result) {
+            arguments = (arguments ?? []) + words
+        }
+        if let arguments {
+            (result.arguments, result.requestsPermissionBypass) = PermissionBypass.separate(from: arguments)
+        }
     }
 
     private func words(

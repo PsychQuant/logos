@@ -101,6 +101,19 @@ struct OrcaProfileDatabaseTests {
         #expect(result == 2)
     }
 
+    @Test("a linked database is watched where it really is")
+    func linkedDatabase() throws {
+        let fixture = try OrcaFixture().write()
+        let real = fixture.home.appending(path: "moved.db")
+        try FileManager.default.moveItem(at: fixture.database, to: real)
+        try FileManager.default.createSymbolicLink(at: fixture.database, withDestinationURL: real)
+        #expect(throws: OrcaImportError.changedWhileReading) {
+            try OrcaProfileDatabase(url: fixture.database).read { _ in
+                try Data(contentsOf: real).write(to: real, options: .atomic)
+            }
+        }
+    }
+
     // spectra-scenario: orca-settings-import / Format differs from the known one / refused databases
     @Test("refused databases")
     func refusedDatabases() throws {

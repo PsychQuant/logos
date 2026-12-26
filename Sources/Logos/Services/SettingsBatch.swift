@@ -1,5 +1,4 @@
 import Foundation
-import LogoSwitch
 
 /// Several settings files that are replaced together (#130). Everything that can fail easily,
 /// such as writing to a full disk, happens before the first file is replaced; after that
@@ -9,6 +8,9 @@ struct SettingsBatch {
     enum Failure: Error, Equatable {
         /// No file was changed.
         case nothingChanged
+        /// This file is a symbolic link, and no file was changed. Where a link leads can be
+        /// shared with another settings file or belong to Orca.
+        case link(String)
         /// These files were replaced and could not be put back.
         case leftBehind([String])
     }
@@ -26,9 +28,8 @@ struct SettingsBatch {
 
         init(name: String, in folder: URL) {
             self.name = name
-            // Replacing a symbolic link would cut off the file the user keeps elsewhere.
-            place = URL(fileURLWithPath: RealPath.of(folder.appending(path: name).path))
-            new = place.deletingLastPathComponent().appending(path: ".\(UUID().uuidString)-new-\(name)")
+            place = folder.appending(path: name)
+            new = folder.appending(path: ".\(UUID().uuidString)-new-\(name)")
         }
 
         mutating func prepare(_ data: Data) throws {
@@ -42,6 +43,9 @@ struct SettingsBatch {
                 try manager.copyItem(at: place, to: copy)
                 // Written into a second copy, so that permissions and access list stay.
                 try manager.copyItem(at: place, to: new)
+            } else {
+                manager.createFile(
+                    atPath: new.path, contents: nil, attributes: [.posixPermissions: 0o600])
             }
             try data.write(to: new)
         }
@@ -58,11 +62,7 @@ struct SettingsBatch {
         contents.append((name, try SettingsPersistence.encode(value)))
     }
 
-    /// - Parameter isForeign: Whether a file belongs to somebody else and must be left alone.
-    ///   A link in the folder can lead there.
-    func write(
-        isForeign: (URL) -> Bool = { _ in false }, replace: Replace = Self.rename
-    ) throws(Failure) {
+    func write(replace: Replace = Self.rename) throws(Failure) {
         var files: [File] = []
         defer {
             for file in files {
@@ -73,9 +73,8 @@ struct SettingsBatch {
         }
         for (name, data) in contents {
             var file = File(name: name, in: folder)
-            guard !isForeign(file.place), !files.contains(where: { $0.place == file.place }) else {
-                throw .nothingChanged
-            }
+            guard (try? FileManager.default.destinationOfSymbolicLink(atPath: file.place.path)) == nil
+            else { throw .link(name) }
             let isPrepared = (try? file.prepare(data)) != nil
             files.append(file)
             guard isPrepared else { throw .nothingChanged }

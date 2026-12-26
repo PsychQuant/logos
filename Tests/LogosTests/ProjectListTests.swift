@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import SwiftUI
 import Testing
 @testable import Logos
 
@@ -57,6 +59,21 @@ final class ProjectListTests {
             == (ignoresCase ? ["Alpha"] : ["Alpha", "ALPHA"]))
     }
 
+    // spectra-scenario: project-list / Path with a parent folder / parent of a linked folder
+    @Test("parent of a linked folder")
+    func parentOfALink() throws {
+        let base = NSTemporaryDirectory() + "logos-parent-\(UUID().uuidString)"
+        defer { try? FileManager.default.removeItem(atPath: base) }
+        for folder in ["archive/team", "archive/repo"] {
+            try FileManager.default.createDirectory(
+                atPath: "\(base)/\(folder)", withIntermediateDirectories: true)
+        }
+        try FileManager.default.createSymbolicLink(
+            atPath: "\(base)/link", withDestinationPath: "\(base)/archive/team")
+        #expect(Project(path: "\(base)/link/../repo", name: "").path.hasSuffix("/archive/repo"))
+        #expect(Project(path: "/work/a/../b/", name: "").path == "/work/b")
+    }
+
     // spectra-scenario: project-list / The list cannot be saved / file that cannot be written
     @Test("file that cannot be written")
     func failedSave() throws {
@@ -87,10 +104,19 @@ final class ProjectListTests {
             WorkspaceModel(persistence: WorkspacePersistence(defaults: tracker.make(prefix: "logos.projects")))
         }
         let workspace = makeWorkspace()
-        let items = ProjectMenuItem.items(list, workspace)
-        #expect(items.map(\.title) == ["Alpha", "Beta"])
-        await items[0].open()
-        await items[1].open()
+        await workspace.openWorkspaceAsync(at: "\(base)/Alpha")
+
+        // The menu as the File menu shows it, and the action of its second item.
+        _ = NSApplication.shared
+        let menu = NSHostingMenu(rootView: OpenProjectMenu(projectList: list, workspace: workspace))
+        menu.update()
+        let items = try #require(menu.items.first?.submenu)
+        items.update()
+        #expect(items.items.prefix(2).map(\.title) == ["Alpha", "Beta"])
+        items.performActionForItem(at: 1)
+        for _ in 0..<100 where workspace.rootNode?.path != list.projects[1].path {
+            try await Task.sleep(for: .milliseconds(20))
+        }
 
         let viaOpenWorkspace = makeWorkspace()
         await viaOpenWorkspace.openWorkspaceAsync(at: "\(base)/Beta")

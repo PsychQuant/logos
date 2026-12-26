@@ -10,7 +10,9 @@ public struct Project: Codable, Equatable, Identifiable, Sendable {
     public var id: String { path }
 
     public init(path: String, name: String) {
-        let url = URL(fileURLWithPath: path).standardizedFileURL
+        // `..` after a link leads out of the folder the link points to.
+        let hasParent = (path as NSString).pathComponents.contains("..")
+        let url = URL(fileURLWithPath: hasParent ? RealPath.of(path) : path).standardizedFileURL
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         self.path = url.path
         self.name = trimmed.isEmpty ? url.lastPathComponent : trimmed
@@ -68,24 +70,5 @@ public final class ProjectList {
 
     func adopt(_ saved: [Project]) {
         projects = saved
-    }
-}
-
-/// One project in the File menu, with what choosing it does.
-struct ProjectMenuItem: Identifiable {
-    let project: Project
-    let workspace: WorkspaceModel
-
-    var id: String { project.id }
-    var title: String { project.name }
-
-    @MainActor
-    func open() async {
-        await workspace.openWorkspaceAsync(at: project.path)
-    }
-
-    @MainActor
-    static func items(_ list: ProjectList, _ workspace: WorkspaceModel) -> [ProjectMenuItem] {
-        list.projects.map { ProjectMenuItem(project: $0, workspace: workspace) }
     }
 }

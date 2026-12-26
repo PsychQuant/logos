@@ -41,6 +41,14 @@ public final class TerminalConfig {
         set { appearance[keyPath: setting] = newValue }
     }
 
+    /// The scrollback lines for a number field. A number with a fraction is not taken.
+    var scrollbackNumber: Double {
+        get { Double(appearance.scrollbackLines) }
+        set {
+            if let lines = Int(exactly: newValue) { appearance.scrollbackLines = lines }
+        }
+    }
+
     /// The folder of the settings files, which all models share.
     var directory: String { persistence.directory }
 

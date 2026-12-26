@@ -1,5 +1,4 @@
 import Foundation
-import LogoSwitch
 
 /// A setting that stays behind, and why. The value is never part of this.
 public struct NotImported: Hashable, Sendable {
@@ -11,6 +10,7 @@ public struct NotImported: Hashable, Sendable {
         case unknownTheme
         case pluginTheme
         case invalidColors(Int)
+        case colorsWithoutTheme
         case needsShell
         case setsEnvironment
         case startsAnotherProgram
@@ -30,13 +30,14 @@ public struct NotImported: Hashable, Sendable {
             case .unknownTheme: "Logos does not know this theme."
             case .pluginTheme: "The theme belongs to an Orca plugin."
             case .invalidColors(let count): "\(count) left out: not a color."
+            case .colorsWithoutTheme: "No theme is imported for this slot that the colors could change."
             case .needsShell: "It needs a shell to be understood, and Logos starts claude without one."
             case .setsEnvironment: "It sets environment variables, which can hold secrets."
             case .startsAnotherProgram: "It starts claude through another program, which Logos does not do."
             case .notFromFile: "Orca does not take it from the settings file."
             case .inlineSettings: "It carries settings as JSON, which can hold secrets."
             case .holdsSecrets: "It can hold secrets, which stay in Orca."
-            case .fixedSession: "It names one session, or starts claude without a terminal."
+            case .fixedSession: "It names one session or a prompt, or starts claude without a terminal."
             case .remoteProjects(let count): "\(count) on other machines."
             case .hiddenProjects(let count): "\(count) hidden in Orca."
             case .invalidProjects(let count): "\(count) without a usable folder."
@@ -122,7 +123,8 @@ public struct OrcaSettings: Equatable, Sendable {
 
     /// The program Orca starts for `claude`: a path, or a name to look up.
     public var program: String?
-    public var arguments: [String] = []
+    /// Nil when Orca has no arguments set; empty when they are set to none.
+    public var arguments: [String]?
     /// Orca starts `claude` with permission prompts turned off.
     public var requestsPermissionBypass = false
 
@@ -146,15 +148,8 @@ public struct OrcaSettings: Equatable, Sendable {
         return OrcaSettingsReader(stored: stored, file: file, home: home).settings()
     }
 
-    /// Whether a file is one of Orca's, also under another name. Nothing may be saved there.
-    public static func isPartOfOrca(
-        _ file: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser
-    ) -> Bool {
-        let path = RealPath.of(file.path)
-        let folders = ["Library/Application Support/orca", ".orca"].map { home.appending(path: $0).path }
-        let locations = try? OrcaLocations.find(home: home)
-        let files = [locations?.database.path, locations?.settingsFile.path].compactMap(\.self)
-        return folders.contains { path.hasPrefix(RealPath.of($0) + "/") }
-            || files.contains { path == RealPath.of($0) }
+    /// Whether a program is known to start the one named in its arguments, like a shell.
+    public static func startsAnotherProgram(_ path: String) -> Bool {
+        OrcaCommandLine.isStarter(path)
     }
 }

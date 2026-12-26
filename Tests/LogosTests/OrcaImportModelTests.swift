@@ -30,7 +30,6 @@ struct OrcaImportModelTests {
             installedFonts: Set<String> = ["Menlo", "Monaco"],
             programs: [String: String] = ["claude": "/usr/local/bin/claude"],
             missingFolders: Set<String> = [],
-            belongsToOrca: @escaping (URL) -> Bool = { _ in false },
             replaceFile: @escaping SettingsBatch.Replace = SettingsBatch.rename
         ) -> OrcaImportModel {
             let model = OrcaImportModel(
@@ -39,7 +38,6 @@ struct OrcaImportModelTests {
                     isFontInstalled: { installedFonts.contains($0) },
                     locateProgram: { programs[$0] },
                     folderExists: { !missingFolders.contains($0) },
-                    belongsToOrca: belongsToOrca,
                     replaceFile: replaceFile))
             model.show(orca)
             return model
@@ -267,28 +265,59 @@ struct OrcaImportModelTests {
         #expect(logos.terminal.darkPalette == nil)
     }
 
-    // spectra-scenario: orca-settings-import / Settings files that lead elsewhere / links to Orca and to one file
-    @Test("links to Orca and to one file")
-    func unusableDestinations() throws {
+    // spectra-scenario: orca-settings-import / Settings file that is a link / linked files are left alone
+    @Test("linked files are left alone", arguments: [true, false])
+    func linkedFile(targetExists: Bool) throws {
         let logos = Logos()
-        let elsewhere = "\(logos.directory)-elsewhere"
-        for folder in [logos.directory, elsewhere] {
-            try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-        }
-        let file = "\(elsewhere)/settings.json"
-        try "{}".write(toFile: file, atomically: true, encoding: .utf8)
-        for name in ["terminal.json", "general.json"] {
-            try FileManager.default.createSymbolicLink(
-                atPath: "\(logos.directory)/\(name)", withDestinationPath: file)
-        }
-        let both = orca { $0.lineHeight = 1.3; $0.theme = .light }
-        let one = orca { $0.lineHeight = 1.3 }
-        for model in [logos.model(both), logos.model(one, belongsToOrca: { $0.lastPathComponent == "settings.json" })] {
-            model.apply()
-            #expect(model.phase == .failed(OrcaImportModel.saveFailure))
-            #expect(logos.terminal.lineHeight == 1)
-            #expect(try String(contentsOfFile: file, encoding: .utf8) == "{}")
-        }
+        try FileManager.default.createDirectory(
+            atPath: "\(logos.directory)-elsewhere", withIntermediateDirectories: true)
+        let target = "\(logos.directory)-elsewhere/shared.json"
+        if targetExists { try "{}".write(toFile: target, atomically: true, encoding: .utf8) }
+        let file = "\(logos.directory)/terminal.json"
+        try FileManager.default.createDirectory(atPath: logos.directory, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: file, withDestinationPath: target)
+
+        let model = logos.model(orca { $0.lineHeight = 1.3; $0.theme = .light })
+        model.apply()
+        #expect(model.phase == .failed(OrcaImportModel.linkFailure("terminal.json")))
+        #expect(logos.terminal.lineHeight == 1)
+        #expect(logos.general.theme == .dark)
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: file) == target)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: logos.directory) == ["terminal.json"])
+        #expect((try? String(contentsOfFile: target, encoding: .utf8)) == (targetExists ? "{}" : nil))
+    }
+
+    // spectra-scenario: orca-settings-import / Report after applying / nothing selected
+    @Test("nothing selected")
+    func nothingSelected() {
+        let logos = Logos()
+        let model = logos.model(orca { $0.requestsPermissionBypass = true })
+        model.apply()
+        #expect(model.phase == .applied(0))
+        #expect(model.skipped == [.init(name: "Skip all permission prompts", reason: "Not selected.")])
+        #expect(!FileManager.default.fileExists(atPath: logos.directory))
+    }
+
+    // spectra-scenario: orca-settings-import / Arguments that are set to none / arguments are cleared
+    @Test("arguments are cleared")
+    func clearedArguments() throws {
+        let logos = Logos()
+        logos.advanced.extraArguments = ["--model", "opus"]
+        let model = logos.model(orca { $0.arguments = [] })
+        #expect(try #require(model.changes.first).new == "(none)")
+        model.apply()
+        #expect(logos.advanced.extraArguments.isEmpty)
+        #expect(logos.model(orca { _ in }).changes.isEmpty)
+    }
+
+    @Test("a program that is a link to a shell is refused")
+    func linkedShell() throws {
+        let link = NSTemporaryDirectory() + "my-claude-\(UUID().uuidString)"
+        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: "/bin/zsh")
+        defer { try? FileManager.default.removeItem(atPath: link) }
+        let model = Logos().model(orca { $0.program = link }, programs: [link: link])
+        #expect(model.changes.isEmpty)
+        #expect(model.skipped.map(\.name) == ["agentCmdOverrides"])
     }
 
     @Test("a replaced file keeps its permissions and its access list")
@@ -310,6 +339,15 @@ struct OrcaImportModelTests {
         #expect(text.hasPrefix("-rw-------"))
         #expect(text.contains("everyone allow read"))
         #expect(logos.reloaded().terminal.lineHeight == 1.3)
+    }
+
+    @Test("a file the import creates is readable by the user only")
+    func newFile() throws {
+        let logos = Logos()
+        logos.model(orca { $0.arguments = ["--verbose"] }).apply()
+        let attributes = try FileManager.default.attributesOfItem(
+            atPath: "\(logos.directory)/advanced.json")
+        #expect(attributes[.posixPermissions] as? Int == 0o600)
     }
 
     @Test("every kind of change arrives and is saved")
@@ -373,10 +411,13 @@ struct OrcaImportModelTests {
     @Test("settings changed after the preview are kept")
     func laterEdits() {
         let logos = Logos()
-        let model = logos.model(orca { $0.lineHeight = 1.3 })
+        let model = logos.model(orca { $0.lineHeight = 1.3; $0.paddingX = 2 })
         logos.terminal.fontSize = 20
+        logos.terminal.paddingY = 30
         model.apply()
         #expect(logos.terminal.fontSize == 20)
+        #expect(logos.terminal.paddingX == 2)
+        #expect(logos.terminal.paddingY == 30)
         #expect(logos.terminal.lineHeight == 1.3)
     }
 
@@ -386,19 +427,23 @@ struct OrcaImportModelTests {
         let logos = Logos()
         logos.terminal.lineHeight = 1.1
         logos.advanced.extraArguments = ["--verbose"]
-        // A folder in the place of the file cannot be replaced by one.
-        try FileManager.default.createDirectory(
-            atPath: "\(logos.directory)/projects.json/full", withIntermediateDirectories: true)
-
+        var replaced: [String] = []
         let model = logos.model(orca {
             $0.theme = .light
             $0.lineHeight = 1.3
             $0.arguments = ["--model", "opus"]
             $0.projects = [.init(path: "/work/a", name: "A")]
+        }, replaceFile: { source, destination in
+            struct Refused: Error {}
+            if destination.lastPathComponent == "projects.json" { throw Refused() }
+            replaced.append(destination.lastPathComponent)
+            try SettingsBatch.rename(source, destination)
         })
         model.apply()
 
         #expect(model.phase == .failed(OrcaImportModel.saveFailure))
+        // Three were replaced, and the two that were there before were put back.
+        #expect(replaced == ["terminal.json", "general.json", "advanced.json", "terminal.json", "advanced.json"])
         for settings in [logos, logos.reloaded()] {
             #expect(settings.terminal.lineHeight == 1.1)
             #expect(settings.advanced.extraArguments == ["--verbose"])
@@ -406,7 +451,7 @@ struct OrcaImportModelTests {
             #expect(settings.projects.projects.isEmpty)
         }
         let files = try FileManager.default.contentsOfDirectory(atPath: logos.directory)
-        #expect(files.sorted() == ["advanced.json", "projects.json", "terminal.json"])
+        #expect(files.sorted() == ["advanced.json", "terminal.json"])
     }
 
     // spectra-scenario: orca-settings-import / Putting back fails too / terminal file stays behind
@@ -430,22 +475,6 @@ struct OrcaImportModelTests {
         #expect(model.phase == .leftBehind(["terminal.json"]))
         #expect(logos.terminal.lineHeight == 1.1)
         #expect(logos.projects.projects.isEmpty)
-        #expect(logos.reloaded().terminal.lineHeight == 1.3)
-    }
-
-    @Test("a settings file kept elsewhere stays there")
-    func linkedFile() throws {
-        let logos = Logos()
-        logos.terminal.lineHeight = 1.1
-        let file = "\(logos.directory)/terminal.json"
-        let elsewhere = "\(logos.directory)-dotfiles/terminal.json"
-        try FileManager.default.createDirectory(
-            atPath: "\(logos.directory)-dotfiles", withIntermediateDirectories: true)
-        try FileManager.default.moveItem(atPath: file, toPath: elsewhere)
-        try FileManager.default.createSymbolicLink(atPath: file, withDestinationPath: elsewhere)
-
-        logos.model(orca { $0.lineHeight = 1.3 }).apply()
-        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: file) == elsewhere)
         #expect(logos.reloaded().terminal.lineHeight == 1.3)
     }
 

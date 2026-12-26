@@ -139,6 +139,19 @@ struct AdvancedSettingsTests {
 
     // MARK: - Extra arguments (#130)
 
+    // spectra-scenario: claude-launch-arguments / Saved list that cannot be read / other settings are kept
+    @Test("other settings are kept")
+    func unreadableList() throws {
+        let directory = tempDir()
+        try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        try #"{"gatewayEnabled": false, "logLevel": "debug", "extraArguments": "--verbose"}"#
+            .write(toFile: directory + "/advanced.json", atomically: true, encoding: .utf8)
+        let settings = AdvancedSettings(persistence: SettingsPersistence(directory: directory))
+        #expect(!settings.gatewayEnabled)
+        #expect(settings.logLevel == .debug)
+        #expect(settings.extraArguments.isEmpty)
+    }
+
     // spectra-scenario: claude-launch-arguments / Extra arguments at launch / arguments with and without the bypass switch
     @Test("arguments with and without the bypass switch", arguments: [
         (bypass: false, saved: ["--model", "opus"], passed: ["--model", "opus"]),

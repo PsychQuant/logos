@@ -172,7 +172,7 @@ public final class AdvancedSettings {
         )
     }
 
-    private struct PersistedDTO: Codable {
+    fileprivate struct PersistedDTO: Codable {
         let claudePathOverride: String?
         let logLevel: LogLevel
         // Optional so a legacy advanced.json (predating this field) still decodes —
@@ -182,5 +182,20 @@ public final class AdvancedSettings {
         let gatewayEnabled: Bool?
         let gatewayCommand: [String]?
         let extraArguments: [String]?
+    }
+}
+
+private extension AdvancedSettings.PersistedDTO {
+    /// A file from before the extra arguments can hold anything under their name, which must
+    /// not reset the other settings.
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        claudePathOverride = try container.decodeIfPresent(String.self, forKey: .claudePathOverride)
+        logLevel = try container.decode(AdvancedSettings.LogLevel.self, forKey: .logLevel)
+        dangerouslySkipPermissions = try container.decodeIfPresent(
+            Bool.self, forKey: .dangerouslySkipPermissions)
+        gatewayEnabled = try container.decodeIfPresent(Bool.self, forKey: .gatewayEnabled)
+        gatewayCommand = try container.decodeIfPresent([String].self, forKey: .gatewayCommand)
+        extraArguments = try? container.decodeIfPresent([String].self, forKey: .extraArguments)
     }
 }

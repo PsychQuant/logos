@@ -38,6 +38,9 @@ enum OrcaSettingName: String, CaseIterable {
         }
     }
 
+    /// Logos has nothing for this setting and only says so, for which its value is not needed.
+    var isOnlyReported: Bool { self == .terminalFontWeightBold }
+
     /// Read on their own, because only the entry for `claude` is wanted.
     static let commands = "agentCmdOverrides"
     static let arguments = "agentDefaultArgs"
@@ -82,7 +85,8 @@ enum OrcaSettingName: String, CaseIterable {
         case .terminalFontFamily, .terminalThemeDark, .terminalThemeLight:
             (value.string?.count ?? .max) <= 1_000
         case .terminalFontSize: isNumber(value, in: 4...100)
-        case .terminalFontWeight, .terminalFontWeightBold: isNumber(value, in: 1...1_000)
+        case .terminalFontWeight: isNumber(value, in: 1...1_000)
+        case .terminalFontWeightBold: value.number != nil || value == .bool(true)
         case .terminalLineHeight: isNumber(value, in: 0.5...5)
         case .terminalCursorStyle: ["bar", "block", "underline"].contains(value.string)
         case .terminalCursorBlink, .terminalUseSeparateLightTheme, .terminalColorOverridesSplit:

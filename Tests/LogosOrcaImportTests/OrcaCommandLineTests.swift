@@ -24,12 +24,13 @@ struct OrcaCommandLineTests {
         ("claude --name 'costs $5' 'a=b'", "claude", ["--name", "costs $5", "a=b"]),
         (#"claude --name """#, "claude", ["--name", ""]),
         (#"claude --name "a\qb""#, "claude", ["--name", #"a\qb"#]),
-        ("/opt/my-agent A=1 claude", "/opt/my-agent", ["A=1", "claude"])
+        ("claude --name 'a\nb'", "claude", ["--name", "a\nb"]),
+        ("/opt/my-agent --fast", "/opt/my-agent", ["--fast"])
     ])
     func accepted(command: String, program: String, arguments: [String]) throws {
         let (settings, _) = try read(command: command)
         #expect(settings.program == program)
-        #expect(settings.arguments == arguments)
+        #expect(settings.arguments ?? [] == arguments)
         #expect(settings.notImported.isEmpty)
     }
 
@@ -38,7 +39,7 @@ struct OrcaCommandLineTests {
     func tilde() throws {
         let (settings, home) = try read(command: "~/bin/claude")
         #expect(settings.program == "\(home)/bin/claude")
-        #expect(settings.arguments.isEmpty)
+        #expect(settings.arguments == nil)
         #expect(settings.notImported.isEmpty)
     }
 
@@ -46,7 +47,7 @@ struct OrcaCommandLineTests {
     @Test("the words are those of a shell")
     func sameAsAShell() throws {
         var random = SeededGenerator(seed: 130)
-        let pieces = ["a", "b", "ab", "=", "~", "~/", "/", "-", " ", " ", "  ", "\t", "\u{a0}", "'", "'", "\"", "\"", "\\", "\\ "]
+        let pieces = ["a", "b", "ab", "=", "~", "~/", "/", "-", " ", " ", "  ", "\t", "\u{a0}", "'", "'", "\"", "\"", "\\", "\\ ", "\n", "\r", "\u{2028}"]
         var texts: [String] = []
         for _ in 0..<400 {
             texts.append((0..<Int.random(in: 1...9, using: &random)).map { _ in
@@ -59,7 +60,7 @@ struct OrcaCommandLineTests {
             let json = try JSONSerialization.data(withJSONObject: ["agentDefaultArgs": ["claude": text]])
             try writer.set("settings", String(decoding: json, as: UTF8.self))
             let settings = try fixture.read()
-            if settings.notImported.isEmpty { accepted.append((text, settings.arguments)) }
+            if settings.notImported.isEmpty { accepted.append((text, settings.arguments ?? [])) }
         }
         writer.close()
         #expect(accepted.count >= 100)
@@ -96,7 +97,12 @@ struct OrcaCommandLineTests {
         ("FOO=1 claude", .setsEnvironment),
         ("env FOO=secret claude", .startsAnotherProgram),
         ("/usr/bin/env -S 'FOO=1 claude'", .startsAnotherProgram),
-        ("nice env FOO=secret claude", .startsAnotherProgram),
+        ("setsid env FOO=secret claude", .startsAnotherProgram),
+        ("/usr/bin/ENV FOO=secret claude", .startsAnotherProgram),
+        ("setsid BASH -l claude", .startsAnotherProgram),
+        ("/opt/my-agent A=1 claude", .startsAnotherProgram),
+        ("'FOO=1' claude", .setsEnvironment),
+        ("claude -- -report", .fixedSession),
         ("claude; rm x", .needsShell),
         (#"claude "unclosed"#, .needsShell),
         ("claude --session-id 1", .fixedSession),
@@ -123,7 +129,7 @@ struct OrcaCommandLineTests {
     func refused(command: String, reason: NotImported.Reason) throws {
         let (settings, _) = try read(command: command)
         #expect(settings.program == nil)
-        #expect(settings.arguments.isEmpty)
+        #expect(settings.arguments == nil)
         #expect(settings.notImported == [.init(name: "agentCmdOverrides", reason: reason)])
     }
 
@@ -151,9 +157,12 @@ struct OrcaCommandLineTests {
         #expect(settings.requestsPermissionBypass)
     }
 
-    @Test("an empty command and empty arguments import nothing")
-    func empty() throws {
-        let (settings, _) = try read(command: "  ", arguments: "")
-        #expect(settings == OrcaSettings())
+    // spectra-scenario: orca-settings-import / Arguments that are set to none / set, unset and refused
+    @Test("set, unset and refused", arguments: [
+        (nil, nil, nil), ("  ", nil, nil), ("claude", nil, nil), (nil, "", []), ("claude", "", []),
+        (nil, "--model $X", nil), ("claude --verbose", "", ["--verbose"])
+    ] as [(String?, String?, [String]?)])
+    func empty(command: String?, arguments: String?, expected: [String]?) throws {
+        #expect(try read(command: command, arguments: arguments).0.arguments == expected)
     }
 }

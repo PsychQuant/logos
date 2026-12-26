@@ -164,11 +164,11 @@ struct OpenProjectMenu: View {
 
     var body: some View {
         Menu("Open Project") {
-            ForEach(ProjectMenuItem.items(projectList, workspace)) { item in
-                Button(item.title) {
-                    Task { await item.open() }
+            ForEach(projectList.projects) { project in
+                Button(project.name) {
+                    Task { await workspace.openWorkspaceAsync(at: project.path) }
                 }
-                .help(item.project.path)
+                .help(project.path)
             }
             Divider()
             Button("Add Current Folder") {

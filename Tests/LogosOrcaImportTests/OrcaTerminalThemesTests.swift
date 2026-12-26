@@ -27,6 +27,17 @@ struct OrcaTerminalThemesTests {
         #expect(settings.notImported == (reason.map { [.init(name: "terminalThemeDark", reason: $0)] } ?? []))
     }
 
+    // spectra-scenario: orca-settings-import / Colors without a theme / overrides that nothing can carry
+    @Test("overrides that nothing can carry", arguments: [
+        (##""terminalThemeDark": "", "terminalColorOverrides": {"red": "#010203"}"##, "terminalColorOverrides"),
+        (##""terminalColorOverridesLight": {"red": "#010203"}"##, "terminalColorOverridesLight"),
+        (##""terminalThemeLight": "Builtin Tango Light", "terminalColorOverrides": {"red": "#010203"}"##, nil)
+    ] as [(String, String?)])
+    func colorsWithoutTheme(settings json: String, reported: String?) throws {
+        let settings = try OrcaFixture().write(settings: "{\(json)}").read()
+        #expect(settings.notImported == (reported.map { [.init(name: $0, reason: .colorsWithoutTheme)] } ?? []))
+    }
+
     // spectra-scenario: orca-settings-import / Resolving a theme / built-in, custom and unknown themes
     @Test("an override that is not a color is left out and reported")
     func invalidOverride() throws {

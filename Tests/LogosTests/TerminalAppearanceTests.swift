@@ -107,7 +107,8 @@ struct TerminalAppearanceTests {
         (.automatic, "com.apple.keylayout.US", true),
         (.automatic, "com.apple.keylayout.ABC", true),
         (.automatic, "com.apple.keylayout.USInternational-PC", false),
-        (.automatic, "com.apple.keylayout.German", false)
+        (.automatic, "com.apple.keylayout.German", false),
+        (.automatic, "com.apple.inputmethod.TCIM.Zhuyin", false)
     ])
     func optionKey(_ row: (OptionKeyBehavior, String, Bool)) {
         let resolved = resolve({ $0.optionKey = row.0 }, keyboardLayout: row.1)

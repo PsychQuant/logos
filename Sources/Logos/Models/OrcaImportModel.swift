@@ -67,7 +67,6 @@ final class OrcaImportModel: Identifiable {
                 && isDirectory.boolValue
         }
 
-        var belongsToOrca: (URL) -> Bool = { OrcaSettings.isPartOfOrca($0) }
         var replaceFile: SettingsBatch.Replace = SettingsBatch.rename
 
         @MainActor
@@ -90,6 +89,10 @@ final class OrcaImportModel: Identifiable {
     }
 
     static let saveFailure = "The settings could not be saved, so nothing was changed."
+
+    static func linkFailure(_ file: String) -> String {
+        "\(file) is a link to another place. An import does not write there, so nothing was changed."
+    }
 
     private(set) var phase = Phase.loading
     private(set) var changes: [Change] = []
@@ -155,6 +158,8 @@ final class OrcaImportModel: Identifiable {
             phase = .applied(selected.count)
         } catch SettingsBatch.Failure.leftBehind(let files) {
             phase = .leftBehind(files)
+        } catch SettingsBatch.Failure.link(let file) {
+            phase = .failed(Self.linkFailure(file))
         } catch {
             phase = .failed(Self.saveFailure)
         }
@@ -175,7 +180,7 @@ final class OrcaImportModel: Identifiable {
         if after.theme != before.theme { try general.add(theme: after.theme, to: &batch) }
         if after.launch != before.launch { try advanced.add(after.launch, to: &batch) }
         if after.projects != before.projects { try projects.add(after.projects, to: &batch) }
-        try batch.write(isForeign: machine.belongsToOrca, replace: machine.replaceFile)
+        try batch.write(replace: machine.replaceFile)
 
         if after.appearance != before.appearance { terminal.adopt(after.appearance) }
         if after.theme != before.theme { general.adopt(theme: after.theme) }
@@ -282,21 +287,21 @@ final class OrcaImportModel: Identifiable {
             current: "\(old.x.formatted()) × \(old.y.formatted())",
             new: "\(new.x.formatted()) × \(new.y.formatted())"
         ) {
-            $0.appearance.paddingX = new.x
-            $0.appearance.paddingY = new.y
+            // The other direction may have been changed since the preview.
+            if let x = orca.paddingX { $0.appearance.paddingX = x }
+            if let y = orca.paddingY { $0.appearance.paddingY = y }
         }]
     }
 
     private func launchChanges(_ orca: OrcaSettings) -> [Change] {
         var changes = programChanges(orca)
         let arguments = advanced.extraArguments
-        if !orca.arguments.isEmpty, orca.arguments != arguments {
+        if let new = orca.arguments, new != arguments {
             changes.append(Change(
                 id: .claudeArguments, title: "Arguments for claude",
-                current: arguments.isEmpty ? "(none)" : Self.commandLine(arguments),
-                new: Self.commandLine(orca.arguments),
+                current: Self.commandLine(arguments), new: Self.commandLine(new),
                 note: "Used by sessions you start from now on."
-            ) { $0.launch.arguments = orca.arguments })
+            ) { $0.launch.arguments = new })
         }
         if orca.requestsPermissionBypass, !advanced.dangerouslySkipPermissions {
             changes.append(Change(
@@ -314,6 +319,13 @@ final class OrcaImportModel: Identifiable {
         guard let path = machine.locateProgram(program) else {
             skipped.append(Skipped(
                 name: "agentCmdOverrides", reason: "The program for claude is not on this Mac."))
+            return []
+        }
+        // The name can be a link to a shell.
+        guard !OrcaSettings.startsAnotherProgram(RealPath.of(path)) else {
+            skipped.append(Skipped(
+                name: "agentCmdOverrides",
+                reason: NotImported.Reason.startsAnotherProgram.description))
             return []
         }
         let old = advanced.claudePathOverride ?? machine.locateProgram("claude")
@@ -348,7 +360,7 @@ final class OrcaImportModel: Identifiable {
     /// The arguments with quotes around everything but plain words, so that it is clear where
     /// one ends.
     private static func commandLine(_ arguments: [String]) -> String {
-        arguments.map { argument in
+        arguments.isEmpty ? "(none)" : arguments.map { argument in
             argument.wholeMatch(of: /[A-Za-z0-9_@%+=:,.\/~-]+/) != nil
                 ? argument : "'" + argument.replacing("'", with: "'\\''") + "'"
         }.joined(separator: " ")

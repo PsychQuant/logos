@@ -57,9 +57,7 @@ struct TerminalSettingsTab: View {
                     step: 1)
                 NumberRow(
                     "Scrollback lines",
-                    value: Binding(
-                        get: { Double(config.scrollbackLines) },
-                        set: { config.scrollbackLines = Int($0) }),
+                    value: $config.scrollbackNumber,
                     in: Double(TerminalAppearance.scrollbackLineCounts.lowerBound)
                         ... Double(TerminalAppearance.scrollbackLineCounts.upperBound),
                     step: 500)

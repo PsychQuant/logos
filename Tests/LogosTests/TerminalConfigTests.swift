@@ -132,6 +132,17 @@ struct TerminalConfigTests {
         #expect(appearance.darkPalette?.ansi[3] == "#abcdef")
     }
 
+    // spectra-scenario: terminal-appearance / Typing a number of lines / whole numbers only
+    @Test("whole numbers only")
+    func scrollbackNumber() {
+        let config = TerminalConfig(persistence: SettingsPersistence(
+            directory: NSTemporaryDirectory() + "logos-lines-\(UUID().uuidString)"))
+        config.scrollbackNumber = 1.9
+        #expect(config.scrollbackLines == 500)
+        config.scrollbackNumber = 900
+        #expect(config.scrollbackLines == 900)
+    }
+
     private func load(_ json: String) throws -> TerminalConfig {
         let dir = tempDir()
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)

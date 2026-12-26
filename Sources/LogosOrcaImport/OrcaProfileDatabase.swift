@@ -1,4 +1,5 @@
 import Foundation
+import LogoSwitch
 import SQLite3
 
 /// Read-only access to an Orca profile database, also while Orca is running.
@@ -18,7 +19,8 @@ struct OrcaProfileDatabase {
     var fingerprint: (URL) -> Fingerprint? = Self.fingerprint(of:)
 
     init(url: URL, fingerprint: @escaping (URL) -> Fingerprint? = Self.fingerprint(of:)) {
-        self.url = url
+        // SQLite follows links and keeps its log beside the real file, so that one is watched.
+        self.url = URL(fileURLWithPath: RealPath.of(url.path))
         self.fingerprint = fingerprint
     }
 

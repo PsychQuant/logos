@@ -5,13 +5,14 @@ import Foundation
 /// would expand, redirect or chain is refused rather than passed on as a literal.
 enum OrcaCommandLine {
 
-    /// These start `claude` in one particular session, or without a terminal at all. As a
-    /// default for every launch they fail from the second one on.
+    /// These start `claude` in one particular session, with a prompt, or without a terminal
+    /// at all. They are of no use as a default for every launch, and after `--` Logos could
+    /// not add options of its own.
     private static let sessionOptions: Set<String> = [
-        "--session-id", "--resume", "--continue", "--print"
+        "--session-id", "--resume", "--continue", "--print", "--"
     ]
     /// Programs that start the one named in their arguments, some of them with other
-    /// variables or through a shell. The arguments of any other program are its own.
+    /// variables or through a shell.
     private static let starters: Set<String> = [
         "sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish", "env", "nice", "nohup", "time",
         "timeout", "caffeinate", "arch", "sudo", "doas", "xargs", "exec", "command", "eval",
@@ -24,7 +25,7 @@ enum OrcaCommandLine {
         let words = try split(text, home: home)
         var options = words[...]
         if startsWithProgram, let program = words.first {
-            try check(program: program)
+            try check(program: program, arguments: words.dropFirst())
             options = options.dropFirst()
         }
         guard !options.contains(where: holdsJSON) else {
@@ -52,11 +53,22 @@ enum OrcaCommandLine {
         }
     }
 
-    private static func check(program: String) throws(NotImported.Reason) {
-        guard program.prefixMatch(of: /[A-Za-z_][A-Za-z0-9_]*=/) == nil else { throw .setsEnvironment }
-        guard !starters.contains((program as NSString).lastPathComponent) else {
+    /// The list of starters cannot be complete. A program that is not `claude` by its name is
+    /// also refused when its arguments look like those of one.
+    private static func check(
+        program: String, arguments: ArraySlice<String>
+    ) throws(NotImported.Reason) {
+        let assigns = { (word: String) in word.prefixMatch(of: /[A-Za-z_][A-Za-z0-9_]*=/) != nil }
+        guard !assigns(program) else { throw .setsEnvironment }
+        guard !isStarter(program) else { throw .startsAnotherProgram }
+        guard !(program as NSString).lastPathComponent.lowercased().hasPrefix("claude") else { return }
+        guard !arguments.contains(where: { assigns($0) || isStarter($0) }) else {
             throw .startsAnotherProgram
         }
+    }
+
+    static func isStarter(_ program: String) -> Bool {
+        starters.contains((program as NSString).lastPathComponent.lowercased())
     }
 
     /// Works on Unicode scalars like a shell, for which a quote followed by a combining
@@ -66,7 +78,7 @@ enum OrcaCommandLine {
     ) throws(NotImported.Reason) -> [String] {
         let separators: Set<Unicode.Scalar> = [" ", "\t"]
         // `=` starts a path lookup in zsh, `#` a comment.
-        let special = Set("|&;<>(){}[]*?!$`".unicodeScalars)
+        let special = Set("|&;<>(){}[]*?!$`\n".unicodeScalars)
         let specialAtStart = Set("=#".unicodeScalars)
 
         var words: [String] = []
@@ -75,15 +87,14 @@ enum OrcaCommandLine {
         var rest = text.unicodeScalars[...]
 
         while let scalar = rest.popFirst() {
-            // A line break ends a command, and an argument with one could not be edited later.
-            guard !Character(scalar).isNewline, scalar != "\0" else { throw .needsShell }
+            guard scalar != "\0" else { throw .needsShell }
             if let open = quote {
                 if scalar == open {
                     quote = nil
                 } else if open == "'" {
                     word?.append(scalar)
                 } else if scalar == "\\" {
-                    guard let next = rest.popFirst(), !Character(next).isNewline, next != "\0" else {
+                    guard let next = rest.popFirst(), next != "\n", next != "\0" else {
                         throw .needsShell
                     }
                     // Inside double quotes a shell drops the backslash only before these.
@@ -101,7 +112,7 @@ enum OrcaCommandLine {
                 quote = scalar
                 word = word ?? .init()
             } else if scalar == "\\" {
-                guard let next = rest.popFirst(), !Character(next).isNewline, next != "\0" else {
+                guard let next = rest.popFirst(), next != "\n", next != "\0" else {
                     throw .needsShell
                 }
                 word = word ?? .init()

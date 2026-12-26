@@ -33,7 +33,9 @@ struct OrcaSettingsFile {
                 continue
             }
             let value = OrcaValue(json: json)
-            if value != .null { entries[name] = setting.accepts(value) ? value : .refused }
+            guard value != .null else { continue }
+            entries[name] = !setting.accepts(value) ? .refused
+                : setting.isOnlyReported ? .bool(true) : value
         }
     }
 
