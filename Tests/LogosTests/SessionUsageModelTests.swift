@@ -81,18 +81,24 @@ struct SessionUsageModelTests {
 
     @Test("a slow read is shown although something changed again meanwhile")
     func overtakenRead() async {
-        let gate = AsyncStream<Void>.makeStream()
-        let model = SessionUsageModel(read: { _, _ in
-            for await _ in gate.stream { break }
-            return .init(contextTokens: 5, contextMax: 200_000)
+        let slow = GatedReader(), later = GatedReader()
+        let model = SessionUsageModel(read: { configDir, sessionId in
+            // Only the first read finds this one unused.
+            await slow.calls.isEmpty
+                ? slow.read(configDir, sessionId) : later.read(configDir, sessionId)
         }, makeWatcher: { _, _, _ in Idle() })
-        model.track(configDir: "/tmp/none")
-        let slow = model.inFlightRefresh
+        model.track(configDir: "A")
+        let first = model.inFlightRefresh
+        await slow.entered("A")
         model.refresh()
-        gate.continuation.yield()
-        await slow?.value
+        let second = model.inFlightRefresh
+        await later.entered("A")
+        slow.release("A", .init(contextTokens: 5, contextMax: 200_000))
+        await first?.value
         #expect(model.contextTokens == 5)
-        gate.continuation.finish()
+        later.release("A", .init(contextTokens: 7, contextMax: 200_000))
+        await second?.value
+        #expect(model.contextTokens == 7)
     }
 
     private final class Idle: UsageWatching {
