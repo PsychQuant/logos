@@ -173,6 +173,7 @@ struct TranscriptReaderTests {
         }, makeWatcher: { _, _, _ in NoWatcher() })
         model.track(configDir: configDir)
         model.stopWatching()
+        await model.inFlightRefresh?.value
         try await Task.sleep(for: .milliseconds(200))
         #expect(reads.value == 1)
     }
