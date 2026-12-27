@@ -64,7 +64,7 @@ VS Code-like shell (activity bar + file explorer + main area with PDF live-rende
   # or, launching the binary directly (inherits cwd as a fallback):
   cd ~/Developer/logos && /Applications/Logos.app/Contents/MacOS/Logos
   ```
-  Precedence: `--workspace` arg → the saved sessions → last-opened (only for users of an earlier version) → current directory (first direct-binary launch only; system paths like `/` are refused so a normal GUI launch is unaffected) → welcome. When the locator is a `.code-workspace` file, its `folders` become the workspace roots and the hosted claude spawns in the first folder ([#96](https://github.com/PsychQuant/logos/issues/96)). An ergonomic `logos .` CLI shim is future work.
+  Precedence: `--workspace` arg → the saved sessions → last-opened (only for users of an earlier version) → current directory (as long as no project is saved; system paths like `/` are refused so a normal GUI launch is unaffected) → welcome. When the locator is a `.code-workspace` file, its `folders` become the workspace roots and the hosted claude spawns in the first folder ([#96](https://github.com/PsychQuant/logos/issues/96)). An ergonomic `logos .` CLI shim is future work.
 - **Read-only viewer**: tabbed editor pane, Highlightr xcode-theme syntax highlighting (~250 languages), Markdown rendered via AttributedString, 5MB file size cap with `Open in external editor` fallback
 - Tearing/flicker still inherited from upstream SwiftTerm — fix lives in sub-plan C.2+ (renderer rewrite)
 - claude not in `$PATH`? App shows `ClaudeNotFoundBanner` with install link
