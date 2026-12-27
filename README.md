@@ -64,11 +64,11 @@ VS Code-like shell (activity bar + file explorer + main area with PDF live-rende
   # or, launching the binary directly (inherits cwd as a fallback):
   cd ~/Developer/logos && /Applications/Logos.app/Contents/MacOS/Logos
   ```
-  Precedence: `--workspace` arg → last-opened (persisted) → current directory (direct-binary launch only; system paths like `/` are refused so a normal GUI launch is unaffected) → welcome. When the locator is a `.code-workspace` file, its `folders` become the workspace roots and the hosted claude spawns in the first folder ([#96](https://github.com/PsychQuant/logos/issues/96)). An ergonomic `logos .` CLI shim is future work.
+  Precedence: `--workspace` arg → the saved sessions → last-opened (only for users of an earlier version) → current directory (first direct-binary launch only; system paths like `/` are refused so a normal GUI launch is unaffected) → welcome. When the locator is a `.code-workspace` file, its `folders` become the workspace roots and the hosted claude spawns in the first folder ([#96](https://github.com/PsychQuant/logos/issues/96)). An ergonomic `logos .` CLI shim is future work.
 - **Read-only viewer**: tabbed editor pane, Highlightr xcode-theme syntax highlighting (~250 languages), Markdown rendered via AttributedString, 5MB file size cap with `Open in external editor` fallback
 - Tearing/flicker still inherited from upstream SwiftTerm — fix lives in sub-plan C.2+ (renderer rewrite)
 - claude not in `$PATH`? App shows `ClaudeNotFoundBanner` with install link
-- No active account? App shows `NoActiveAccountBanner` directing to status bar
+- No active account? The window says so and directs to the status bar
 
 **How to install + run:**
 
@@ -101,6 +101,34 @@ For distribution to others, `make release-signed` produces a notarized `.dmg` (r
 
 Design doc: [`docs/design/2026-05-25-logos-design.md`](docs/design/2026-05-25-logos-design.md)
 All plans: [`docs/superpowers/plans/`](docs/superpowers/plans/)
+
+## Projects, tabs and split panes
+
+An account can have many `claude` sessions at once
+([#152](https://github.com/PsychQuant/logos/issues/152)). The sidebar lists the projects with their
+sessions, and a tab can be split into panes, each with its own `claude`.
+
+- **A session goes on while it is not shown**, also when its window is closed. It ends when you close
+  it (running ones ask first) or quit Logos.
+- **After a relaunch** every tab is back. Each `claude` starts when you first look at its tab, and
+  continues its conversation, also after `/clear` or `/resume`. When that is not possible, the pane
+  says why and leaves the choice to you.
+- **A window belongs to one account.** Switching the account shows the sessions of the other one;
+  those of the first go on. `File → New Window for Account` shows two accounts side by side.
+- The arrangement is saved in `~/Library/Application Support/Logos/sessions.json`: folders, names,
+  and the id and title of each conversation, but nothing that was said in it.
+
+| Action | Shortcut |
+|---|---|
+| New tab · close pane · reopen closed tab · rename | ⌘T · ⌘W · ⇧⌘T · ⌘R |
+| Close window | ⇧⌘W |
+| Next · previous tab · tab 1 to 9 | ⇧⌘] · ⇧⌘[ · ⌃1 to ⌃9 |
+| Split right · split down | ⌘D · ⇧⌘D |
+| Next · previous pane · pane in a direction | ⌘] · ⌘[ · ⌥⌘ arrow |
+| Fill the tab with a pane | ⇧⌘↩ |
+
+If you pass your own `--settings` in Settings → Advanced, Logos leaves it alone and knows only the
+conversation it started, not one you change to later.
 
 ## Importing settings from Orca
 
