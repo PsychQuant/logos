@@ -72,7 +72,7 @@ code:
 ---
 ### Requirement: A project opens as the workspace
 
-The File menu SHALL list the saved projects, and choosing one SHALL open its folder as the workspace, the same way Open Workspace does. The workspace is shared by all windows. The menu SHALL also add the folder that is open now and remove a project from the list, without touching the folder itself.
+The File menu and the sidebar SHALL list the saved projects, and choosing one SHALL show its sessions and its folder in the front window. A project without sessions SHALL get one when it is chosen. Open Workspace SHALL add the folder or workspace file it opens to the list and choose it; both need an account, because the sessions belong to one. A project SHALL be removed from the list without touching the folder itself; when it has tabs in any account, the user SHALL agree first, and it leaves the list after their sessions have ended.
 
 #### Scenario: Opening a project from the menu
 
@@ -83,44 +83,33 @@ The File menu SHALL list the saved projects, and choosing one SHALL open its fol
 
 - **GIVEN** a workspace showing the folder of project `Alpha`, and a list of `Alpha` and `Beta`
 - **WHEN** the action of the menu item `Beta` runs
-- **THEN** the workspace shows the folder of `Beta`, and `Open Workspace` would show the same
+- **THEN** the workspace shows the folder of `Beta`, and `Beta` has one session
+
+#### Scenario: Opening a folder that is not in the list
+
+- **WHEN** a user opens a folder with Open Workspace
+- **THEN** it is added to the list and shown
+
+##### Example: a new folder
+
+- **GIVEN** a list of `Alpha`
+- **WHEN** `/work/beta` is opened, twice
+- **THEN** the list is `Alpha`, `beta`, and `beta` has one session
+
+#### Scenario: Removing a project with sessions
+
+- **WHEN** a user removes a project that has sessions and agrees
+- **THEN** its sessions end in every account, and it leaves the list
+
+##### Example: one project in two accounts
+
+- **GIVEN** project `Alpha` with a running session in account A and one in account B
+- **WHEN** it is removed
+- **THEN** both sessions end and the list no longer has `Alpha`
 
 <!-- @trace
-source: idd-130-fix1
+source: idd-152-multi-session
 updated: 2026-12-27
 code:
-  - Sources/LogoSwitch/PermissionBypass.swift
-  - Sources/Logos/App/WindowRoot.swift
-  - Sources/Logos/Models/AdvancedSettings.swift
-  - Sources/Logos/Models/ArgumentLines.swift
-  - Sources/Logos/Models/GeneralSettings.swift
-  - Sources/Logos/Models/OrcaImportModel.swift
-  - Sources/Logos/Models/ProjectList.swift
-  - Sources/Logos/Models/TerminalAppearance.swift
-  - Sources/Logos/Models/TerminalConfig.swift
-  - Sources/Logos/Services/SettingsBatch.swift
-  - Sources/Logos/Services/SettingsPersistence.swift
-  - Sources/Logos/Terminal/TerminalThemeApplier.swift
-  - Sources/Logos/Views/Settings/AdvancedSettingsTab.swift
-  - Sources/Logos/Views/Settings/OrcaImportView.swift
-  - Sources/LogosOrcaImport/OrcaCommandLine.swift
-  - Sources/LogosOrcaImport/OrcaLocations.swift
-  - Sources/LogosOrcaImport/OrcaSettingName.swift
-  - Sources/LogosOrcaImport/OrcaSettings.swift
-  - Sources/LogosOrcaImport/OrcaSettingsFile.swift
-  - Sources/LogosOrcaImport/OrcaSettingsReader.swift
-  - Sources/LogosOrcaImport/OrcaStoredSettings.swift
-  - Sources/LogosOrcaImport/OrcaTerminalThemes.swift
-  - Tests/LogosOrcaImportTests/OrcaCommandLineTests.swift
-  - Tests/LogosOrcaImportTests/OrcaFixture.swift
-  - Tests/LogosOrcaImportTests/OrcaLocationsTests.swift
-  - Tests/LogosOrcaImportTests/OrcaProfileDatabaseTests.swift
-  - Tests/LogosOrcaImportTests/OrcaSettingsTests.swift
-  - Tests/LogosOrcaImportTests/OrcaTerminalThemesTests.swift
-  - Tests/LogosTests/AdvancedSettingsTests.swift
-  - Tests/LogosTests/GeneralSettingsTests.swift
-  - Tests/LogosTests/OrcaImportModelTests.swift
-  - Tests/LogosTests/ProjectListTests.swift
-  - Tests/LogosTests/TerminalAppearanceTests.swift
-  - Tests/LogosTests/TerminalConfigTests.swift
+  - README.md
 -->

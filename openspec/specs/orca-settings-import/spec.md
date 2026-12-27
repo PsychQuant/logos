@@ -533,7 +533,7 @@ code:
 ---
 ### Requirement: Changes are previewed before anything is applied
 
-Logos SHALL show the current and the new value of every setting the import would change, and SHALL change nothing until the user applies the preview. Values equal to the current ones SHALL NOT be listed, and the two values of a listed change SHALL NOT read the same: arguments are quoted where their boundaries would be unclear, palettes of one name say how many colors differ, projects show their folder, and values that would still read the same are marked as different. A different program for `claude` restarts the open sessions once applied, and the preview SHALL say so. Every change SHALL be selected at first except permission bypass. Applying a change SHALL set only the values that the preview shows as different: other settings edited after the preview was built, also the other direction of the padding, keep their values, and a selected one gets the new value that the preview shows. A preview SHALL also be applicable with nothing selected or without any difference, which saves nothing and shows the report.
+Logos SHALL show the current and the new value of every setting the import would change, and SHALL change nothing until the user applies the preview. Values equal to the current ones SHALL NOT be listed, and the two values of a listed change SHALL NOT read the same: arguments are quoted where their boundaries would be unclear, palettes of one name say how many colors differ, projects show their folder, and values that would still read the same are marked as different. A different program for `claude` is used by the sessions that start after it was applied, and the preview SHALL say so. Every change SHALL be selected at first except permission bypass. Applying a change SHALL set only the values that the preview shows as different: other settings edited after the preview was built, also the other direction of the padding, keep their values, and a selected one gets the new value that the preview shows. A preview SHALL also be applicable with nothing selected or without any difference, which saves nothing and shows the report.
 
 #### Scenario: Building the preview
 
@@ -619,13 +619,23 @@ Logos SHALL show the current and the new value of every setting the import would
 - **WHEN** the preview is applied
 - **THEN** only the dark palette was listed, and Logos has no dark palette
 
+#### Scenario: Another program for claude
+
+- **WHEN** the preview lists another program for `claude`
+- **THEN** it says that open sessions keep the program they started with, and they do
+
+##### Example: another program
+
+- **GIVEN** a session that runs, and a preview with `/opt/claude-next` as the program
+- **WHEN** the preview is applied and another session starts
+- **THEN** the first session goes on, and the second runs `/opt/claude-next`
+
 
 <!-- @trace
-source: idd-130-fix5
+source: idd-152-multi-session
 updated: 2026-12-27
 code:
   - README.md
-  - Package.swift
 -->
 
 ---

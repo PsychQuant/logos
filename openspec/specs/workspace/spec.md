@@ -149,7 +149,7 @@ code:
 ---
 ### Requirement: The session working directory is the workspace's first folder
 
-A spawned `claude` session's working directory SHALL be the workspace's first folder. The rule SHALL be deterministic and SHALL NOT depend on the active file, selection, or session order.
+A new `claude` session's working directory SHALL be the first folder of its project's workspace. The rule SHALL be deterministic and SHALL NOT depend on the active file, selection, or session order. A session SHALL keep that folder from then on, also after a relaunch, and a pane made by a split SHALL work in the folder of the pane it was split from.
 
 #### Scenario: First folder is the session cwd
 
@@ -164,29 +164,16 @@ A spawned `claude` session's working directory SHALL be the workspace's first fo
 
 
 <!-- @trace
-source: align-workspace-with-vscode
-updated: 2026-07-13
+source: idd-152-multi-session
+updated: 2026-12-27
 code:
-  - Sources/Logos/Services/WorkspacePersistence.swift
-  - Tests/LogosTests/WorkspaceTests.swift
-  - Sources/Logos/Views/MainArea/TerminalPaneView.swift
-  - Sources/Logos/Views/Sidebar/FileTreeView.swift
-  - Sources/Logos/Views/Sidebar/SidebarHeader.swift
-  - Sources/Logos/Services/CodeWorkspaceReader.swift
-  - Sources/Logos/App/MainScene.swift
-  - Tests/LogosTests/VSCodeSettingsReaderTests.swift
-  - Tests/LogosTests/CodeWorkspaceReaderTests.swift
-  - Tests/LogosTests/WorkspaceModelTests.swift
-  - Sources/Logos/Models/WorkspaceModel.swift
-  - Sources/Logos/Services/VSCodeSettingsReader.swift
-  - Sources/Logos/Views/Sidebar/SidebarView.swift
-  - Sources/Logos/Models/Workspace.swift
+  - README.md
 -->
 
 ---
 ### Requirement: The last-opened workspace is restored across launches
 
-Logos SHALL persist a single workspace locator identifying the last-opened workspace, where the locator is either a `.code-workspace` file path or a folder path, and SHALL restore it on the next launch. On restore, a locator ending in the `.code-workspace` extension SHALL be read as a workspace file and any other locator SHALL be treated as an ad-hoc folder. A previously persisted plain-folder value SHALL restore as a one-root ad-hoc workspace without a separate migration step.
+Logos SHALL persist a single workspace locator identifying the last-opened workspace, where the locator is either a `.code-workspace` file path or a folder path. The workspace of each project SHALL be restored with its sessions; the persisted locator SHALL be used on the next launch only when no sessions are saved. On restore, a locator ending in the `.code-workspace` extension SHALL be read as a workspace file and any other locator SHALL be treated as an ad-hoc folder. A previously persisted plain-folder value SHALL restore as a one-root ad-hoc workspace without a separate migration step.
 
 #### Scenario: Workspace-file locator restores
 
@@ -198,25 +185,23 @@ Logos SHALL persist a single workspace locator identifying the last-opened works
 - **WHEN** the persisted locator is a plain folder path saved before this capability existed
 - **THEN** it restores as a one-root ad-hoc workspace
 
+#### Scenario: Sessions are saved
+
+- **WHEN** sessions are saved for the account of the window
+- **THEN** the window shows the project that was active, not the persisted locator
+
+##### Example: a project and another locator
+
+- **GIVEN** saved sessions with the active project `/work/beta`, and `/work/alpha` as the persisted locator
+- **WHEN** Logos starts
+- **THEN** the window shows `/work/beta`, and no project was added for `/work/alpha`
+
 
 <!-- @trace
-source: align-workspace-with-vscode
-updated: 2026-07-13
+source: idd-152-multi-session
+updated: 2026-12-27
 code:
-  - Sources/Logos/Services/WorkspacePersistence.swift
-  - Tests/LogosTests/WorkspaceTests.swift
-  - Sources/Logos/Views/MainArea/TerminalPaneView.swift
-  - Sources/Logos/Views/Sidebar/FileTreeView.swift
-  - Sources/Logos/Views/Sidebar/SidebarHeader.swift
-  - Sources/Logos/Services/CodeWorkspaceReader.swift
-  - Sources/Logos/App/MainScene.swift
-  - Tests/LogosTests/VSCodeSettingsReaderTests.swift
-  - Tests/LogosTests/CodeWorkspaceReaderTests.swift
-  - Tests/LogosTests/WorkspaceModelTests.swift
-  - Sources/Logos/Models/WorkspaceModel.swift
-  - Sources/Logos/Services/VSCodeSettingsReader.swift
-  - Sources/Logos/Views/Sidebar/SidebarView.swift
-  - Sources/Logos/Models/Workspace.swift
+  - README.md
 -->
 
 ---
@@ -248,4 +233,27 @@ code:
   - Sources/Logos/Services/VSCodeSettingsReader.swift
   - Sources/Logos/Views/Sidebar/SidebarView.swift
   - Sources/Logos/Models/Workspace.swift
+-->
+
+---
+### Requirement: Every project has its own file tree
+
+Each project of an account SHALL have its own file tree, open files and preview, and SHALL keep them while another project is shown.
+
+#### Scenario: Moving between projects
+
+- **WHEN** a user moves to another project and back
+- **THEN** the files that were open in the first are open again
+
+##### Example: one open file each
+
+- **GIVEN** project `Alpha` with `a.swift` open and project `Beta` with `b.swift` open
+- **WHEN** the user moves from `Alpha` to `Beta` and back
+- **THEN** the open files are `a.swift`, then `b.swift`, then `a.swift`
+
+<!-- @trace
+source: idd-152-multi-session
+updated: 2026-12-27
+code:
+  - README.md
 -->
