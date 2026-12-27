@@ -165,9 +165,20 @@ A new tab SHALL go to the end of its project and become active. When the active 
 - **WHEN** `A` is renamed to `Docs` and moved to the end, and then its name is cleared
 - **THEN** the tabs are `B`, `C`, `Docs`, and after that `B`, `C`, `Reading files`
 
+#### Scenario: Renaming a tab that is not shown
+
+- **WHEN** the user renames a tab in the sidebar
+- **THEN** only its name changes
+
+##### Example: a tab of another project
+
+- **GIVEN** `beta` is shown, and `alpha` has a tab that has not started
+- **WHEN** that tab is renamed to `Docs` in the sidebar
+- **THEN** it is called `Docs`, `beta` is still shown, and no `claude` started
+
 
 <!-- @trace
-source: idd-152-multi-session
+source: idd-152-fix4
 updated: 2026-12-27
 code:
   - README.md
