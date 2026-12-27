@@ -1,6 +1,6 @@
 import Foundation
 import LogosOrcaImport
-import LogosUsage
+@testable import LogosUsage
 import LogosAccounts
 import Testing
 @testable import Logos
@@ -192,6 +192,8 @@ final class SessionStoreTests {
                 for: AccountUsageModel(account: found, registryAccountId: id), in: store).runningSessions
         }
         #expect([a, b].map(shown) == [2, 0])
+        #expect([2, 1, 0].map { AccountHeader.activeChipText($0)?._resolveText(in: .init()) }
+            == ["使用中 ×2", "使用中 ×1", nil])
 
         let pane = try #require(store.sessions(of: a).activeProject?.tabs[0].panes[0].id)
         store.change(a) { $0.close(pane: pane) }
@@ -226,7 +228,8 @@ final class SessionStoreTests {
         store.windowClosed(second)
         #expect(store.accountOfNextWindow == b)
         bench.restart()
-        #expect(store.accountOfNextWindow == b)
+        bench.accounts.setActive(a)
+        #expect(WindowRoot.firstAccount(presented: nil, store: store, accounts: bench.accounts) == b)
         #expect(projects(a).count == 1)
     }
 
@@ -318,7 +321,26 @@ final class SessionStoreTests {
         for _ in 0..<100 where workspace.files.rootNode == nil {
             try await Task.sleep(for: .milliseconds(20))
         }
-        #expect(workspace.files.rootNode != nil)
+        #expect(workspace.files.roots.map(\.path) == [alpha])
+    }
+
+    // spectra-scenario: workspace / Starting with a folder and a saved project / another folder than the saved one
+    @Test("another folder than the saved one")
+    func launchFolderBeforeTheSavedProject() async throws {
+        let a = try bench.account("a"), alpha = try bench.folder("alpha"), beta = try bench.folder("beta")
+        store.openProject(at: alpha, in: a)
+        bench.restart()
+        let old = bench.store.session(for: try #require(bench.activePane(a)?.id), of: a)
+        bench.store.beginStartUp(in: a, arguments: ["Logos", "--workspace", beta], currentDirectory: "/")
+        old.show(in: UUID())
+        await old.settled()
+        #expect(bench.terminals.isEmpty && old.state == .idle)
+        #expect(bench.store.sessions(of: a).activeProject?.path == beta)
+        await bench.show(a)
+        #expect(bench.terminals.map(\.started?.workingDirectory) == [beta])
+        bench.store.openProject(at: alpha, in: a)
+        await bench.show(a)
+        #expect(old.state == .running)
     }
 
     // spectra-scenario: project-list / The list cannot be saved / removing a project with a session

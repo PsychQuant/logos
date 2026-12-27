@@ -44,7 +44,8 @@ final class SessionStateFile {
                 let tabs = content.accounts.values.flatMap(\.projects).flatMap(\.tabs)
                 let ids = tabs.map(\.id) + tabs.flatMap(\.panes).map(\.id)
                 // Two places for one pane would share one terminal.
-                guard Set(ids).count == ids.count else { throw CocoaError(.coderInvalidValue) }
+                guard Set(ids).count == ids.count,
+                      content.accounts.values.allSatisfy(\.isConsistent) else { throw CocoaError(.coderInvalidValue) }
                 return Loaded(accounts: content.accounts, frontAccount: content.frontAccount)
             }
             Log.session.error("saved sessions have version \(header.version, privacy: .public)")

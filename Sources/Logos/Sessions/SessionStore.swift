@@ -26,6 +26,7 @@ final class SessionStore {
     /// An earlier version saved no sessions, and what it had open was not opened yet.
     @ObservationIgnored private var isFirstLaunch: Bool
     @ObservationIgnored private var hasStartedUp = false
+    @ObservationIgnored private var startingUp: Task<Void, Never>?
     @ObservationIgnored private var isSavingFailing = false
     /// Panes that were shown.
     @ObservationIgnored private var live: [UUID: PaneSession] = [:]
@@ -279,6 +280,21 @@ final class SessionStore {
               services.accounts.accounts.contains(where: { $0.id == account })
         else { return }
         openProject(at: locator, in: account)
+    }
+
+    /// Starts up without keeping the caller, so that panes that are shown next wait for it.
+    func beginStartUp(in account: String, arguments: [String], currentDirectory: String) {
+        guard !hasStartedUp, startingUp == nil else { return }
+        startingUp = Task {
+            await startUp(in: account, arguments: arguments, currentDirectory: currentDirectory)
+            startingUp = nil
+        }
+    }
+
+    func isInFrontAfterStartUp(_ session: PaneSession) async -> Bool {
+        guard let startingUp else { return true }
+        await startingUp.value
+        return sessions(of: session.accountID).activeTab?.panes.contains { $0.id == session.id } == true
     }
 
     // MARK: Running

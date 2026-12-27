@@ -178,6 +178,37 @@ final class SessionTabClickTests {
         #expect(bench.terminals.count == 1)
     }
 
+    @Test("the keys go to the pane that focus moves to")
+    func focusInFourPanes() async throws {
+        let account = try bench.account("a")
+        selection.accountId = account
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        // In the order of the terminals: top left, bottom left, bottom right, top right.
+        bench.store.change(account) { sessions in
+            let first = sessions.activePane!.id
+            sessions.split(.down)
+            sessions.split(.right)
+            sessions.activate(pane: first)
+            sessions.split(.right)
+            sessions.activate(pane: first)
+        }
+        let window = await show(SessionArea(), size: .init(width: 800, height: 600))
+        let sessions = bench.store.sessions(of: account).panes.map {
+            bench.store.session(for: $0.id, of: account)
+        }
+        for session in sessions { await session.settled() }
+        await settle()
+        func focused() -> UUID? {
+            sessions.first { $0.terminal?.view === window.firstResponder }?.id
+        }
+        for command in [SessionCommand.focusRight, .focusDown, .focusLeft, .focusLeft] {
+            command.perform(in: bench.store, selection)
+            await settle()
+            #expect(focused() == bench.activePane(account)?.id, "\(command)")
+        }
+        window.close()
+    }
+
     @Test("the keys do not go to the old pane while a new one starts")
     func focusOfANewPane() async throws {
         let account = try bench.account("a")

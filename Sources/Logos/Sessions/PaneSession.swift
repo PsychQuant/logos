@@ -9,6 +9,9 @@ import os
 protocol PaneKeeper: AnyObject {
     /// Not while Logos quits, or while the account or the project is being removed.
     func mayStart(_ session: PaneSession) -> Bool
+    /// While Logos starts, waits until it is clear what the window shows, which can be another
+    /// project than the saved one. False when the pane is not in front then.
+    func isInFrontAfterStartUp(_ session: PaneSession) async -> Bool
     /// Also when the pane is closed but its `claude` still ends.
     func record(of session: PaneSession) -> PaneRecord?
     func update(_ session: PaneSession, _ change: (inout PaneRecord) -> Void)
@@ -88,6 +91,8 @@ final class PaneSession: Identifiable {
     /// The pane had a conversation, and there is no sign of the new one yet. Until there is, the
     /// record keeps the one before, so that nothing is lost when `claude` or Logos ends.
     @ObservationIgnored private var isProvisional = false
+    /// Of a new conversation of which there is no other sign yet.
+    @ObservationIgnored private var pendingTitle: String?
     @ObservationIgnored private var notingUse: Task<Void, Never>?
     @ObservationIgnored private var reportWatcher: (any UsageWatching)?
     /// The present attempt to start. One that was overtaken must change nothing any more.
@@ -169,6 +174,10 @@ final class PaneSession: Identifiable {
     }
 
     private func launch(_ start: Start, _ attempt: Int) async {
+        if await keeper?.isInFrontAfterStartUp(self) == false {
+            if isCurrent(attempt) { state = .idle }
+            return
+        }
         await predecessor?.value
         await notingUse?.value
         guard goesOn(attempt), let keeper, let record = keeper.record(of: self) else { return }
@@ -261,6 +270,7 @@ final class PaneSession: Identifiable {
         // A process can end while it starts, so everything it leads to must be ready.
         configDir = account.usageConfigDir
         usage.track(configDir: configDir)
+        pendingTitle = nil
         if isProvisional { follow(launch.conversation) } else { enter(launch.conversation) }
         let watcher = services.makeWatcher(services.reports.conversationFile(of: id), 0.2) {
             [weak self] in self?.readReport()
@@ -306,8 +316,9 @@ final class PaneSession: Identifiable {
         keeper?.update(self) {
             $0.conversation = conversation
             $0.isUsed = false
-            $0.title = nil
+            $0.title = pendingTitle
         }
+        pendingTitle = nil
     }
 
     /// The other pane can leave the conversation, or end.
@@ -324,14 +335,14 @@ final class PaneSession: Identifiable {
 
     /// A conversation is also used when `claude` never answered: what the user wrote is in it.
     /// - Parameter conversation: The one `claude` ended in.
-    private func noteUse(of conversation: String?, isProvisional: Bool) async {
+    private func noteUse(of conversation: String?, title: String?, isProvisional: Bool) async {
         guard let configDir, let conversation, let record = keeper?.record(of: self),
               isProvisional || (record.conversation == conversation && !record.isUsed),
               await services.hasTranscript(configDir, conversation),
               keeper?.record(of: self)?.conversation == record.conversation
         else { return }
         keeper?.update(self) {
-            if $0.conversation != conversation { $0.title = nil }
+            if $0.conversation != conversation { $0.title = title }
             $0.conversation = conversation
             $0.isUsed = true
         }
@@ -343,7 +354,8 @@ final class PaneSession: Identifiable {
         let shown = title.dropFirst(signs.count).trimmingCharacters(in: .whitespaces)
         // Until the conversation is about something, `claude` gives its own name.
         guard !shown.isEmpty, shown != "Claude Code" else { return }
-        if isProvisional { enter(conversation) }
+        // Something else can set a title before `claude` does, so it is no sign of a conversation.
+        if isProvisional { return pendingTitle = shown }
         guard let record = keeper?.record(of: self), record.title != shown else { return }
         keeper?.update(self) { $0.title = shown }
     }
@@ -357,7 +369,7 @@ final class PaneSession: Identifiable {
         isProvisional = false
         leaveProcess()
         if state == .closed { services.reports.remove(id) }
-        notingUse = Task { await noteUse(of: last, isProvisional: wasProvisional) }
+        notingUse = Task { await noteUse(of: last, title: pendingTitle, isProvisional: wasProvisional) }
         if state == .running { state = .ended }
     }
 

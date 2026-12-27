@@ -223,7 +223,8 @@ final class SessionUsageModel {
                   self.configDir == configDir,
                   self.sessionId == sessionId else { return }
             guard let snapshot else { return }
-            if let delay = snapshot.retryAfter { self.retry(after: delay) }
+            // Not for a session that ended meanwhile.
+            if let delay = snapshot.retryAfter, self.watcher != nil { self.retry(after: delay) }
             if let contextMax = snapshot.contextMax { self.contextMax = contextMax }
             guard snapshot.hasAnswer else { return }
             self.contextTokens = snapshot.contextTokens

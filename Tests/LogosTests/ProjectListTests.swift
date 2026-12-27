@@ -118,7 +118,7 @@ final class ProjectListTests {
 
         // The menu as the File menu shows it, and the action of its second item.
         _ = NSApplication.shared
-        let menu = NSHostingMenu(rootView: OpenProjectMenu(store: store) {
+        let menu = NSHostingMenu(rootView: OpenProjectMenu(store: store, canOpen: true) {
             store.openProject(at: $0.path, in: account)
         })
         menu.update()
@@ -133,6 +133,23 @@ final class ProjectListTests {
         let workspace = store.workspace(of: project.path, in: account)
         await workspace.load()
         #expect(workspace.files.rootNode?.path == beta)
+    }
+
+    @Test("without an account, a project can be removed but not opened")
+    func menuWithoutAccount() throws {
+        let bench = SessionBench()
+        defer { bench.remove() }
+        try bench.projects.add([Project(path: "/work/alpha", name: "")])
+        _ = NSApplication.shared
+        let menu = NSHostingMenu(rootView: OpenProjectMenu(store: bench.store, canOpen: false) { _ in })
+        menu.update()
+        let items = try #require(menu.items.first?.submenu)
+        items.update()
+        #expect(items.items[0].title == "alpha" && !items.items[0].isEnabled)
+        let removal = try #require(items.items.last)
+        #expect(removal.title == "Remove from List" && removal.isEnabled)
+        removal.submenu?.update()
+        #expect(removal.submenu?.items.map(\.isEnabled) == [true])
     }
 
     @Test("the same folder twice in one addition is added once")

@@ -396,6 +396,8 @@ final class PaneSessionTests {
         await session.settled()
         let new = try #require(session.conversation)
         #expect(new != old)
+        // Of a program that starts `claude`, so it says nothing about a conversation.
+        bench.terminals[1].onTitle("Starting")
         if sign == "a report" { try bench.report(new, for: session.id) }
         if sign == "a transcript" { bench.transcripts.insert(new) }
         // Logos can be gone before `claude` is, so what is saved until then counts too.
@@ -403,6 +405,7 @@ final class PaneSessionTests {
         bench.terminals[1].onExit(1)
         await session.settled()
         #expect(bench.activePane(account)?.conversation == (returns ? old : new))
+        #expect(bench.activePane(account)?.title == (returns ? "Fix login" : "Starting"))
         session.restart(.continuing)
         await session.settled()
         let record = try #require(bench.activePane(account))

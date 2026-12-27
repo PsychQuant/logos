@@ -160,6 +160,11 @@ struct AccountSessions: Codable, Equatable, Sendable {
     init() {}
 
     var activeProject: ProjectRecord? { projects.first { $0.path == activeProjectPath } }
+    /// What was read from a file can name an active project that is not there.
+    var isConsistent: Bool {
+        activeProjectPath == projects.first { $0.path == activeProjectPath }?.path
+            && (activeProjectPath != nil || projects.isEmpty)
+    }
     var activeTab: TabRecord? { activeProject?.activeTab }
     var activePane: PaneRecord? { activeTab?.activePane }
     var panes: [PaneRecord] { projects.flatMap(\.tabs).flatMap(\.panes) }

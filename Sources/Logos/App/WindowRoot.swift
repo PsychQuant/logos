@@ -63,11 +63,9 @@ struct WindowRoot: View {
         installContextWindowChannel()
         noteFrontAccount()
         guard let account else { return }
-        Task {
-            await store.startUp(
-                in: account.id, arguments: CommandLine.arguments,
-                currentDirectory: FileManager.default.currentDirectoryPath)
-        }
+        store.beginStartUp(
+            in: account.id, arguments: CommandLine.arguments,
+            currentDirectory: FileManager.default.currentDirectoryPath)
     }
 
     private func noteFrontAccount() {
@@ -98,11 +96,17 @@ struct WindowRoot: View {
     private func seedIfNeeded() {
         defer { store.windowOpened(selection.id) }
         guard selection.accountId == nil else { return }
-        selection.accountId = WindowAccountResolver.seed(
-            presented: presentedAccountID ?? store.accountOfNextWindow,
-            default: accountManager.activeAccountId,
-            accounts: accountManager.accounts
-        )
+        selection.accountId = Self.firstAccount(
+            presented: presentedAccountID, store: store, accounts: accountManager)
+    }
+
+    /// The account a new window shows.
+    static func firstAccount(
+        presented: String?, store: SessionStore, accounts: AccountManager
+    ) -> String? {
+        WindowAccountResolver.seed(
+            presented: presented ?? store.accountOfNextWindow,
+            default: accounts.activeAccountId, accounts: accounts.accounts)
     }
 }
 

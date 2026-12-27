@@ -6,6 +6,7 @@ import Testing
 struct SessionLaunchTests {
 
     private static let id = "55555555-5555-5555-5555-555555555555"
+    private static let other = "33333333-3333-3333-3333-333333333333"
 
     struct Row: Sendable {
         let conversation: String?
@@ -24,7 +25,7 @@ struct SessionLaunchTests {
         Row(conversation: nil, saved: [], added: ["--session-id", "new"], asksForReports: true, known: "new"),
         Row(conversation: "1111", saved: [], added: ["--resume", "1111"], asksForReports: true, known: "1111"),
         Row(conversation: nil, saved: ["--settings", "s.json"], added: ["--session-id", "new"], asksForReports: false, known: "new"),
-        Row(conversation: nil, saved: ["--session-id", "3333"], added: [], asksForReports: true, known: nil),
+        Row(conversation: nil, saved: ["--session-id", other], added: [], asksForReports: true, known: other),
         Row(conversation: "1111", saved: ["--continue"], added: ["--resume", "1111"], left: [], asksForReports: true, known: "1111"),
         Row(conversation: "1111", saved: ["--resume=4444"], added: ["--resume", "1111"], left: [], asksForReports: true, known: "1111"),
         Row(conversation: nil, saved: ["--continue"], added: [], asksForReports: true, known: nil),
@@ -40,7 +41,7 @@ struct SessionLaunchTests {
     }
 
     @Test("other spellings also decide the conversation", arguments: [
-        "-c", "-r", "-r4444", "--fork-session", "--session-id=3333", "--from-pr"
+        "-c", "-r", "--fork-session", "--session-id=3333", "--from-pr"
     ])
     func otherSpellings(_ argument: String) {
         let launch = SessionLaunch(continuing: nil, newID: "new", saved: ["--verbose", argument])
@@ -65,6 +66,13 @@ struct SessionLaunchTests {
         let anew = SessionLaunch(continuing: nil, newID: "new", saved: saved, isAnew: true)
         #expect(Array(anew.arguments.suffix(3)) == ["--", "-review this", "--settings"])
         #expect(!anew.arguments.contains("--continue"))
+    }
+
+    @Test("the value of another option is kept, also when it begins like -r")
+    func valueOfAnotherOption() {
+        let saved = ["--append-system-prompt", "-review this", "-r" + Self.id]
+        let launch = SessionLaunch(continuing: "1111", newID: "new", saved: saved)
+        #expect(Array(launch.arguments.suffix(2)) == ["--append-system-prompt", "-review this"])
     }
 
     @Test("a new conversation goes before the saved arguments", arguments: [

@@ -25,12 +25,11 @@ struct SessionMenus: Commands {
             }
                 .keyboardShortcut("o")
                 .disabled(window?.accountId == nil)
-            OpenProjectMenu(store: store) { project in
+            OpenProjectMenu(store: store, canOpen: window?.accountId != nil) { project in
                 guard let account = window?.accountId else { return }
                 store.openProject(at: project.path, in: account)
                 onOpen()
             }
-            .disabled(window?.accountId == nil)
             NewWindowForAccountMenu(accountManager: accounts)
         }
         CommandGroup(replacing: .saveItem) {
@@ -72,6 +71,8 @@ private struct SessionMenuItem: View {
 /// The saved projects (#130), opened the same way "Open Workspace…" opens a folder.
 struct OpenProjectMenu: View {
     let store: SessionStore
+    /// Opening needs an account, because the sessions belong to one.
+    let canOpen: Bool
     let onOpen: (Project) -> Void
 
     var body: some View {
@@ -79,6 +80,7 @@ struct OpenProjectMenu: View {
             ForEach(store.projects.projects) { project in
                 Button(project.name) { onOpen(project) }
                     .help(project.path)
+                    .disabled(!canOpen)
             }
             Divider()
             Menu("Remove from List") {

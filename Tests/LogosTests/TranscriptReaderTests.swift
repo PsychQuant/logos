@@ -87,21 +87,36 @@ struct TranscriptReaderTests {
         }
     }
 
-    @Test("no other folder is looked through once claude has reported where the transcript will be")
+    @Test("once claude has reported where the transcript will be, the other folders are looked through once")
     func reportedButNotWritten() async throws {
         defer { try? FileManager.default.removeItem(atPath: configDir) }
         try FileManager.default.createDirectory(atPath: configDir, withIntermediateDirectories: true)
         let report = configDir + "/conversation.json"
         let transcript = "\(configDir)/projects/-work/\(id).jsonl"
+        let clock = ManualClock()
         try JSONEncoder().encode(["session_id": id, "transcript_path": transcript])
             .write(to: URL(fileURLWithPath: report))
         let scans = Counter()
         let reader = TranscriptReader(
-            statusFile: nil, conversationFile: report, folder: "/no/such.folder", onScan: scans.add)
+            statusFile: nil, conversationFile: report, folder: "/no/such.folder",
+            now: { clock.now }, onScan: scans.add)
         #expect(await reader.read(configDir: configDir, sessionId: id) == nil)
+        #expect(await reader.read(configDir: configDir, sessionId: id) == nil)
+        #expect(scans.value == 1)
         try write("-work")
         #expect(await reader.read(configDir: configDir, sessionId: id)?.contextTokens == 7)
-        #expect(scans.value == 0)
+        #expect(scans.value == 1)
+    }
+
+    @Test("a transcript that is no longer where claude reported it is found")
+    func moved() async throws {
+        defer { try? FileManager.default.removeItem(atPath: configDir) }
+        try write("-moved")
+        let report = configDir + "/conversation.json"
+        try JSONEncoder().encode(["session_id": id, "transcript_path": "\(configDir)/projects/-work/\(id).jsonl"])
+            .write(to: URL(fileURLWithPath: report))
+        let reader = TranscriptReader(statusFile: nil, conversationFile: report, folder: nil)
+        #expect(await reader.read(configDir: configDir, sessionId: id)?.contextTokens == 7)
     }
 
     @MainActor @Test("the status bar looks again without a change")
@@ -117,6 +132,19 @@ struct TranscriptReaderTests {
         for _ in 0..<100 where model.contextTokens == 0 { try await Task.sleep(for: .milliseconds(20)) }
         #expect(model.contextTokens == 9)
         model.track(configDir: nil)
+    }
+
+    @MainActor @Test("a session that has ended is not looked for again")
+    func noRetryAfterTheEnd() async throws {
+        let reads = Counter()
+        let model = SessionUsageModel(read: { _, _ in
+            reads.add()
+            return .init(contextTokens: 0, contextMax: nil, hasAnswer: false, retryAfter: .milliseconds(10))
+        }, makeWatcher: { _, _, _ in NoWatcher() })
+        model.track(configDir: configDir)
+        model.stopWatching()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(reads.value == 1)
     }
 
     private final class NoWatcher: UsageWatching {

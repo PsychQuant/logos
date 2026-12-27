@@ -8,9 +8,11 @@ struct SidebarView: View {
         VStack(spacing: 0) {
             if activityBar.active == .projects {
                 ProjectSidebar()
-            } else if activityBar.active == .files {
+            } else {
                 SidebarHeader()
                 Divider()
+            }
+            if activityBar.active == .files {
                 if workspace.roots.isEmpty {
                     noWorkspaceView
                 } else {
@@ -24,7 +26,7 @@ struct SidebarView: View {
                         .padding(.vertical, 4)
                     }
                 }
-            } else {
+            } else if activityBar.active != .projects {
                 placeholderForOtherTabs
             }
         }

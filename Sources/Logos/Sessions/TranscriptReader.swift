@@ -89,11 +89,14 @@ actor TranscriptReader {
 
     private func find(_ sessionId: String, in configDir: String) -> URL? {
         let report = conversationFile.flatMap(ConversationReports.report(inFile:))
+        var isReported = false
         if let report, report.conversation == sessionId, let path = report.transcript,
            (path as NSString).lastPathComponent == "\(sessionId).jsonl",
            RealPath.of(path).hasPrefix(RealPath.of(configDir) + "/") {
-            // It is made with the first message, which the watcher sees.
-            return FileManager.default.fileExists(atPath: path) ? URL(fileURLWithPath: path) : nil
+            if FileManager.default.fileExists(atPath: path) { return URL(fileURLWithPath: path) }
+            // It is made with the first message, which the watcher sees. So one look through all
+            // folders is enough, for one that was moved.
+            isReported = true
         }
         if let folderName {
             let expected = URL(fileURLWithPath: configDir)
@@ -103,13 +106,13 @@ actor TranscriptReader {
         // `claude` can work in another folder, and shortens a long name.
         if let lastScan, lastScan.sessionId == sessionId,
            now() - lastScan.time < Self.timeBetweenScans {
-            retryAfter = Self.timeBetweenScans - (now() - lastScan.time)
+            if !isReported { retryAfter = Self.timeBetweenScans - (now() - lastScan.time) }
             return nil
         }
         lastScan = (sessionId, now())
         onScan()
         let found = ClaudeUsageReader.sessionTranscriptURL(inConfigDir: configDir, sessionId: sessionId)
-        if found == nil { retryAfter = Self.timeBetweenScans }
+        if found == nil, !isReported { retryAfter = Self.timeBetweenScans }
         return found
     }
 

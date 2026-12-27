@@ -42,7 +42,10 @@ struct SessionStateFileTests {
     }
 
     // spectra-scenario: session-restore / A file that cannot be used / files that are kept
-    @Test("files that are kept", arguments: [#"{"version": 1, "acc"#, #"{"version": 99, "accounts": {}}"#, nil])
+    @Test("files that are kept", arguments: [
+        #"{"version": 1, "acc"#, #"{"version": 99, "accounts": {}}"#,
+        #"{"version": 1, "accounts": {"a": {"projects": [], "activeProjectPath": "/gone"}}}"#, nil
+    ])
     func unusableFiles(content: String?) throws {
         defer { try? FileManager.default.removeItem(atPath: directory) }
         guard let content else {
@@ -74,6 +77,19 @@ struct SessionStateFileTests {
         #expect(text.contains(place))
         try write(text.replacingOccurrences(
             of: place, with: place.replacingOccurrences(of: id, with: UUID().uuidString)))
+        #expect(file.load().keptFile != nil)
+    }
+
+    @Test("a file whose active project is missing is not used")
+    func missingProject() throws {
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        var sessions = AccountSessions()
+        sessions.open("/work/alpha")
+        try file.save(["account": sessions], frontAccount: nil)
+        let text = try String(contentsOfFile: path, encoding: .utf8)
+        let place = #""activeProjectPath" : ""#
+        #expect(text.contains(place))
+        try write(text.replacingOccurrences(of: place, with: place + "/gone"))
         #expect(file.load().keptFile != nil)
     }
 

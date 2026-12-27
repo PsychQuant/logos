@@ -56,8 +56,8 @@ struct AccountHeader: View {
     /// first and handing it to `Text` takes the verbatim path, which no longer registers
     /// as a localizable resource — so word order, plural rules and number formatting would
     /// all become untranslatable. Keeping the literal inside `Text` preserves that.
-    private var activeChipText: Text {
-        Text("使用中 ×\(runningSessions)")
+    static func activeChipText(_ runningSessions: Int) -> Text? {
+        runningSessions > 0 ? Text("使用中 ×\(runningSessions)") : nil
     }
 
     /// Spoken form of the chip. `使用中 ×2` would otherwise be read as "使用中 乘 2" —
@@ -78,7 +78,7 @@ struct AccountHeader: View {
                     Text(label)
                         .font(.headline)
                         .fontWeight(runningSessions > 0 ? .semibold : .regular)
-                    if runningSessions > 0 {
+                    if let activeChipText = Self.activeChipText(runningSessions) {
                         activeChipText
                             .font(.caption2)
                             .padding(.horizontal, 5)

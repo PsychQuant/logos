@@ -48,9 +48,9 @@ struct SessionLaunch: Equatable {
         (withValue + withoutValue).contains { Self.names(argument, $0) } || isShortResume(argument)
     }
 
-    /// `-r4444`
+    /// `-r` with the id right after it. Other words that begin so can be the value of an option.
     private static func isShortResume(_ argument: String) -> Bool {
-        argument.hasPrefix("-r") && argument.count > 2
+        argument.hasPrefix("-r") && UUID(uuidString: String(argument.dropFirst(2))) != nil
     }
 
     private static func names(_ argument: String, _ option: String) -> Bool {
