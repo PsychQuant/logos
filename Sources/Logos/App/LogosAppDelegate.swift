@@ -1,7 +1,8 @@
 import AppKit
 import LogosGateway
 
-/// Minimal delegate whose only job is orderly gateway teardown at quit.
+/// Minimal delegate whose only job is orderly teardown at quit: first the sessions, then the
+/// gateways they use.
 ///
 /// A `Process` child is not reaped by the OS when its parent exits, so without
 /// this every gateway spawned during the session would outlive the app and keep
@@ -9,6 +10,9 @@ import LogosGateway
 /// parent must clean up explicitly.
 @MainActor
 final class LogosAppDelegate: NSObject, NSApplicationDelegate {
+
+    /// Set by `LogosApp`, which makes it before the delegate can be reached.
+    static var sessions: SessionStore?
 
     private var hasReplied = false
 
@@ -26,9 +30,11 @@ final class LogosAppDelegate: NSObject, NSApplicationDelegate {
     ) -> NSApplication.TerminateReply {
         Task { @MainActor in
             let watchdog = Task { @MainActor in
-                try? await Task.sleep(for: .seconds(5))
+                // A `claude` has five seconds to stop by itself.
+                try? await Task.sleep(for: .seconds(10))
                 self.replyOnce()
             }
+            await Self.sessions?.endAll()
             await SharedGatewayPool.shared.shutdownAll()
             watchdog.cancel()
             self.replyOnce()

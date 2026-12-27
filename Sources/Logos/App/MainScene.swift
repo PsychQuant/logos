@@ -1,7 +1,5 @@
 import SwiftUI
-import AppKit
 import os
-import UniformTypeIdentifiers
 import LogoSwitch
 import LogosUsage
 
@@ -22,16 +20,10 @@ struct MainScene: Scene {
     /// The SAME instance `LogosApp` injects into the 帳號用量 window — one registry, so
     /// the status bar and the usage window can never disagree.
     let registryUsage: RegistryUsageModel
-    /// #111: the app-level census of which accounts open windows are using. Threaded in
-    /// so each `WindowRoot` can register its own account; the 帳號用量 window reads the
-    /// SAME instance, which is the whole point — it is the only cross-window view of a
-    /// per-window (#42) value.
-    let accountWindowCensus: AccountWindowCensus
-    let workspace: WorkspaceModel
-    let pdfPreview: PDFLivePreviewModel
     let generalSettings: GeneralSettings
     let advancedSettings: AdvancedSettings
     let projectList: ProjectList
+    let sessionStore: SessionStore
 
     var body: some Scene {
         WindowGroup(for: String.self) { $presentedAccountID in
@@ -39,25 +31,17 @@ struct MainScene: Scene {
         }
         .windowResizability(.contentSize)
         .commands {
-            CommandGroup(replacing: .newItem) {
-                Button("Open Workspace…") {
-                    openWorkspaceViaDialog()
-                }
-                .keyboardShortcut("o", modifiers: .command)
-            }
-            // #42: open a new window bound to a specific account. Each window of the
-            // value-based WindowGroup carries its own account; this routes through
-            // `openWindow(value:)` so the spawned claude uses that account's config dir.
-            CommandGroup(after: .newItem) {
-                OpenProjectMenu(projectList: projectList, workspace: workspace)
-                NewWindowForAccountMenu(accountManager: accountManager)
+            SessionMenus(store: sessionStore, accounts: accountManager) {
+                // An opened project must be seen, also when the sidebar is hidden.
+                activityBar.reveal(.projects)
+                layout.revealSidebar()
             }
         }
     }
 
     /// The per-window content + all global-model injections (#42). Extracted from the
     /// `WindowGroup` closure into a named `some View` helper: the value-based
-    /// `WindowGroup(for:)` binding-closure plus the eleven `.environment` injections forms
+    /// `WindowGroup(for:)` binding-closure plus the many `.environment` injections forms
     /// one expression large enough to crash the Swift 6.2 type-checker (signal 6) when
     /// inlined — the function gives the type-checker a discrete anchor. `WindowRoot`
     /// owns the per-window account; the global models (incl. `AccountManager`) are
@@ -72,12 +56,10 @@ struct MainScene: Scene {
             .environment(autoHandleEngine)
             .environment(accountManager)
             .environment(registryUsage)
-            .environment(accountWindowCensus)
-            .environment(workspace)
-            .environment(pdfPreview)
             .environment(generalSettings)
             .environment(advancedSettings)
             .environment(projectList)
+            .environment(sessionStore)
             .frame(
                 minWidth: 900,
                 idealWidth: 1400,
@@ -86,49 +68,11 @@ struct MainScene: Scene {
             )
             .preferredColorScheme(generalSettings.theme.colorScheme)
             .onAppear {
-                Task { @MainActor in
-                    // Launch lifecycle marker (#22 follow-up): the main scene is up.
-                    // Anchors the headless smoke sequence; no payload.
-                    Log.app.notice("launch finished — main scene up")
-
-                    // Auth is claude's own job (#34): Logos no longer imports,
-                    // captures, or migrates credentials on launch. It just switches
-                    // per-account CLAUDE_CONFIG_DIR profiles and lets claude manage
-                    // login in its own terminal (`/login`).
-
-                    await autoLoadWorkspaceIfNeeded()
-                }
+                // Launch lifecycle marker (#22 follow-up): the main scene is up.
+                // Anchors the headless smoke sequence; no payload. Auth is claude's own job
+                // (#34), and `SessionStore.startUp` opens the workspace.
+                Log.app.notice("launch finished — main scene up")
             }
-    }
-
-    private func autoLoadWorkspaceIfNeeded() async {
-        guard workspace.rootNode == nil else { return }
-        // #11: use the model's persistence (one source of truth) rather than
-        // constructing a second WorkspacePersistence instance here.
-        let persistence = workspace.workspacePersistence
-        let persisted = persistence.loadLastPath()
-
-        // Resolve which workspace to auto-load at launch (#8). Precedence:
-        // explicit `--workspace <path>` arg → persisted → guarded cwd → welcome.
-        // Both arg and cwd are routed through WorkspaceLoader.isSystemPath so a
-        // system path (notably cwd=`/` on GUI launch) is refused — structurally
-        // cannot re-introduce #2's cwd=`/` walk.
-        guard let target = Self.resolveLaunchWorkspace(
-            arguments: CommandLine.arguments,
-            persisted: persisted,
-            cwd: FileManager.default.currentDirectoryPath,
-            isSystem: { WorkspaceLoader.isSystemPath(WorkspaceLoader.canonical($0)) }
-        ) else { return }
-
-        // Validate the chosen locator exists, off MainActor (#5/#9). A locator is an
-        // existing directory OR an existing .code-workspace file (#96).
-        guard await Self.locatorExistsOffMain(target) else {
-            // Only the persisted path is cleared on a stale/invalid result — an
-            // invalid arg/cwd shouldn't nuke a (different) persisted workspace.
-            if target == persisted { persistence.clear() }
-            return
-        }
-        await workspace.openWorkspaceAsync(at: target)
     }
 
     /// Pure precedence resolver for the launch workspace (#8). Injected inputs
@@ -213,21 +157,5 @@ struct MainScene: Scene {
             }.value
         }
         return await directoryExistsOffMain(locator)
-    }
-
-    private func openWorkspaceViaDialog() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = true          // #96: allow a .code-workspace file too
-        panel.allowsMultipleSelection = false
-        // Restrict file selection to `.code-workspace`; folders stay choosable.
-        if let codeWorkspace = UTType(filenameExtension: "code-workspace") {
-            panel.allowedContentTypes = [.folder, codeWorkspace]
-        }
-        if panel.runModal() == .OK, let url = panel.url {
-            Task { @MainActor in
-                await workspace.openWorkspaceAsync(at: url.path)
-            }
-        }
     }
 }

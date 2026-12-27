@@ -1,0 +1,251 @@
+import AppKit
+import Foundation
+import LogoSwitch
+import Testing
+@testable import Logos
+
+@Suite("Running sessions", .serialized)
+@MainActor
+final class PaneSessionTests {
+
+    private let bench = SessionBench()
+    deinit { try? FileManager.default.removeItem(atPath: bench.directory) }
+
+    // spectra-scenario: agent-sessions / Moving between tabs / three tabs, two visited
+    @Test("three tabs, two visited")
+    func switchingTabs() async throws {
+        let account = try bench.account("a"), alpha = try bench.folder("alpha")
+        bench.store.openProject(at: alpha, in: account)
+        let first = try #require(bench.store.sessions(of: account).activeTab?.id)
+        await bench.show(account)
+        bench.store.change(account) { $0.addTab(in: alpha) }
+        await bench.show(account)
+        bench.store.change(account) { $0.addTab(in: alpha); $0.select(tab: first) }
+        await bench.show(account)
+
+        #expect(bench.terminals.count == 2)
+        #expect(bench.terminals.allSatisfy { $0.started != nil && $0.requests.isEmpty })
+        #expect(bench.terminals[0].started?.workingDirectory == alpha)
+    }
+
+    // spectra-scenario: agent-sessions / Two windows with one account / the terminal moves
+    @Test("the terminal moves")
+    func twoWindows() async throws {
+        let account = try bench.account("a"), one = UUID(), two = UUID()
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        let session = try #require(await bench.show(account, in: one).first)
+        #expect(session.window == one)
+        await bench.show(account, in: two)
+        #expect(session.window == two)
+        // The first window goes away late; that must not take the terminal from the second.
+        session.hide(in: one)
+        #expect(session.window == two)
+        await bench.show(account, in: one)
+        #expect(session.window == one)
+        session.hide(in: one)
+        #expect(session.window == nil)
+        #expect(bench.terminals.count == 1)
+    }
+
+    // spectra-scenario: agent-sessions / Closing a running session / one of two panes
+    @Test("one of two panes")
+    func closingPanes() async throws {
+        let account = try bench.account("a")
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        let first = try #require(bench.activePane(account)?.id)
+        bench.store.change(account) { $0.split(.right) }
+        await bench.show(account)
+        #expect(bench.gatewayLog.all == ["start"])
+
+        bench.store.change(account) { $0.close(pane: first) }
+        await bench.store.settled()
+        #expect(bench.terminals.map(\.requests) == [["stop"], []])
+        #expect(bench.gatewayLog.all == ["start"])
+
+        let tab = try #require(bench.store.sessions(of: account).activeTab?.id)
+        bench.store.change(account) { $0.close(tab: tab) }
+        await bench.store.settled()
+        #expect(bench.terminals.map(\.requests) == [["stop"], ["stop"]])
+        #expect(bench.gatewayLog.all == ["start", "stop"])
+    }
+
+    // spectra-scenario: agent-sessions / Closing a running session / when closing asks
+    @Test("when closing asks", arguments: [
+        (["running"], true), (["not started"], false), (["ended"], false), (["ended", "running"], true)
+    ])
+    func closingAsks(states: [String], asks: Bool) async throws {
+        let account = try bench.account("a")
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        if states.count == 2 { bench.store.change(account) { $0.split(.right) } }
+        if states != ["not started"] { await bench.show(account) }
+        for (terminal, state) in zip(bench.terminals, states) where state == "ended" { terminal.onExit(0) }
+
+        let panes = try #require(bench.store.sessions(of: account).activeTab?.layout.paneIDs)
+        #expect(bench.store.isRunning(anyOf: panes) == asks)
+    }
+
+    /// A terminal around a process that does not react when it is asked to stop.
+    private final class Stubborn: PaneTerminal {
+        var onChunk: ([UInt8]) -> Void = { _ in }
+        var onExit: (Int32?) -> Void = { _ in }
+        var onTitle: (String) -> Void = { _ in }
+        var onFocus: () -> Void = {}
+        let view: NSView? = nil
+        let process = Process()
+
+        func start(_ config: ClaudeProcessConfig) {
+            let ready = Pipe()
+            process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            process.arguments = ["-c", "trap '' TERM; echo ready; while :; do sleep 0.1; done"]
+            process.standardOutput = ready
+            process.terminationHandler = { [weak self] _ in
+                Task { @MainActor in self?.onExit(nil) }
+            }
+            try? process.run()
+            _ = ready.fileHandleForReading.availableData
+        }
+
+        func send(_ bytes: [UInt8]) {}
+        func focus() {}
+        func show(_ appearance: ResolvedTerminalAppearance) {}
+        func askToStop() { kill(process.processIdentifier, SIGTERM) }
+        func forceStop() { kill(process.processIdentifier, SIGKILL) }
+    }
+
+    // spectra-scenario: agent-sessions / claude does not react / a process that ignores the request
+    @Test("a process that ignores the request")
+    func forcedStop() async throws {
+        let stubborn = Stubborn()
+        bench.makeTerminal = { stubborn }
+        bench.grace = .milliseconds(300)
+        let account = try bench.account("a")
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        await bench.show(account)
+        #expect(stubborn.process.isRunning)
+
+        let start = ContinuousClock.now
+        bench.store.change(account) { $0.close(tab: $0.activeTab!.id) }
+        await bench.store.settled()
+        #expect(!stubborn.process.isRunning)
+        #expect(ContinuousClock.now - start >= .milliseconds(300))
+    }
+
+    // spectra-scenario: session-restore / Panes after a relaunch / what happens to a saved pane
+    @Test("what happens to a saved pane")
+    func savedPanes() async throws {
+        let account = try bench.account("a"), alpha = try bench.folder("alpha")
+        let gone = try bench.folder("gone")
+        bench.store.openProject(at: alpha, in: account)
+        let saved = { (id: String, used: Bool) in
+            self.bench.store.change(account) { sessions in
+                let tab = sessions.addTab(in: alpha, folder: id == "gone" ? gone : nil)
+                sessions.select(tab: tab)
+                sessions.update(pane: sessions.activePane!.id) {
+                    $0.conversation = id == "again" ? "continues" : id
+                    $0.isUsed = used
+                }
+            }
+        }
+        saved("continues", true)
+        saved("unused", false)
+        saved("lost", true)
+        saved("again", true)
+        saved("gone", true)
+        try FileManager.default.removeItem(atPath: gone)
+        bench.transcripts = ["continues", "gone"]
+        bench.restart()
+
+        var outcomes: [String] = []
+        for tab in bench.store.sessions(of: account).activeProject!.tabs.dropFirst() {
+            bench.store.change(account) { $0.select(tab: tab.id) }
+            let count = bench.terminals.count
+            let session = try #require(await bench.show(account).first)
+            switch session.state {
+            case .running:
+                #expect(bench.terminals.count == count + 1)
+                let terminal = bench.terminals.last!
+                outcomes.append(terminal.argument("--resume") ?? (
+                    terminal.argument("--session-id") == bench.activePane(account)?.conversation
+                        ? "new" : "?"))
+            case .stopped(let problem):
+                #expect(bench.terminals.count == count)
+                outcomes.append("\(problem)")
+            default:
+                outcomes.append("\(session.state)")
+            }
+        }
+        #expect(outcomes == [
+            "continues", "new", "conversationIsGone", "conversationIsOpen", "folderIsGone"
+        ])
+        #expect(bench.store.sessions(of: account).activeProject?.tabs.count == 6)
+    }
+
+    // spectra-scenario: session-restore / claude has ended / continuing after exit
+    @Test("continuing after exit")
+    func afterExit() async throws {
+        let account = try bench.account("a")
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        bench.store.change(account) { $0.split(.right) }
+        let sessions = await bench.show(account)
+        let old = bench.terminals.map { $0.argument("--session-id") }
+        bench.transcripts = Set(old.compactMap(\.self))
+        bench.terminals.forEach { $0.onExit(0) }
+        #expect(sessions.map(\.state) == [.ended, .ended])
+
+        sessions[0].restart(.continuing)
+        await sessions[0].settled()
+        sessions[1].restart(.anew)
+        await sessions[1].settled()
+        #expect(bench.terminals[2].argument("--resume") == old[0])
+        let new = try #require(bench.terminals[3].argument("--session-id"))
+        #expect(new != old[1])
+        #expect(bench.store.sessions(of: account).pane(sessions[1].id)?.conversation == new)
+    }
+
+    @Test("a tab closed while it starts gives its gateway back and starts nothing")
+    func closedWhileStarting() async throws {
+        let account = try bench.account("a")
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        let pane = try #require(bench.activePane(account)?.id)
+        bench.store.session(for: pane, of: account).show(in: UUID())
+        bench.store.change(account) { $0.close(pane: pane) }
+        await bench.store.settled()
+        #expect(bench.terminals.allSatisfy { $0.started == nil })
+        #expect(await bench.gateways.activeAccountIDs.isEmpty)
+    }
+
+    @Test("a reopened tab continues its conversation once the old claude is gone")
+    func reopening() async throws {
+        let account = try bench.account("a")
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        let pane = try #require(await bench.show(account).first?.id)
+        let id = try #require(bench.terminals[0].argument("--session-id"))
+        bench.transcripts = [id]
+        bench.store.change(account) { $0.close(pane: pane) }
+        bench.store.change(account) { $0.reopenTab() }
+        await bench.show(account)
+        #expect(bench.terminals[0].requests == ["stop"])
+        #expect(bench.terminals[1].argument("--resume") == id)
+    }
+
+    @Test("a conversation counts as used once claude has answered")
+    func used() async throws {
+        let account = try bench.account("a")
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        let session = try #require(await bench.show(account).first)
+        #expect(bench.activePane(account)?.isUsed == false)
+        session.usage.onAnswer()
+        #expect(bench.activePane(account)?.isUsed == true)
+    }
+
+    @Test("the title loses its moving sign", arguments: [
+        ("✳ Fix login", "Fix login"), ("⠂ Fix login", "Fix login"), ("Fix login", "Fix login"), ("✳ ", nil)
+    ] as [(String, String?)])
+    func titles(raw: String, shown: String?) async throws {
+        let account = try bench.account("a")
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        let session = try #require(await bench.show(account).first)
+        bench.terminals[0].onTitle(raw)
+        #expect(session.title == shown)
+    }
+}

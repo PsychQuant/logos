@@ -34,6 +34,7 @@ private final class StepRecorder: @unchecked Sendable {
 
         let removed = await AccountRemoval.perform(
             accountID: "ACC-1",
+            endSessions: { _ in },
             stopGateway: { _ in recorder.record("stop") },
             removeFromRegistry: { _ in
                 recorder.record("remove")
@@ -48,6 +49,7 @@ private final class StepRecorder: @unchecked Sendable {
     @Test func propagatesTheRegistryResult() async {
         let failed = await AccountRemoval.perform(
             accountID: "ACC-1",
+            endSessions: { _ in },
             stopGateway: { _ in },
             removeFromRegistry: { _ in false }
         )
@@ -62,6 +64,7 @@ private final class StepRecorder: @unchecked Sendable {
 
         _ = await AccountRemoval.perform(
             accountID: "ACC-1",
+            endSessions: { _ in },
             stopGateway: { id in recorder.record("stop:\(id)") },
             removeFromRegistry: { _ in false }
         )
@@ -69,13 +72,14 @@ private final class StepRecorder: @unchecked Sendable {
         #expect(recorder.steps == ["stop:ACC-1"])
     }
 
-    /// The account id must reach both steps unchanged — a mismatch would stop one
+    /// The account id must reach every step unchanged — a mismatch would stop one
     /// account's gateway while removing another's.
-    @Test func passesTheSameIdToBothSteps() async {
+    @Test func passesTheSameIdToEveryStep() async {
         let recorder = StepRecorder()
 
         _ = await AccountRemoval.perform(
             accountID: "ACC-XYZ",
+            endSessions: { id in recorder.record("end:\(id)") },
             stopGateway: { id in recorder.record("stop:\(id)") },
             removeFromRegistry: { id in
                 recorder.record("remove:\(id)")
@@ -83,6 +87,39 @@ private final class StepRecorder: @unchecked Sendable {
             }
         )
 
-        #expect(recorder.steps == ["stop:ACC-XYZ", "remove:ACC-XYZ"])
+        #expect(recorder.steps == ["end:ACC-XYZ", "stop:ACC-XYZ", "remove:ACC-XYZ"])
+    }
+
+    // spectra-scenario: agent-sessions / An account with running sessions / order of the steps
+    @Test("order of the steps")
+    func orderOfTheSteps() async throws {
+        let bench = SessionBench()
+        defer { bench.remove() }
+        let recorder = StepRecorder(), store = bench.store!
+        let account = try bench.account("a")
+        store.openProject(at: try bench.folder("alpha"), in: account)
+        store.change(account) { $0.split(.right) }
+        let sessions = await bench.show(account)
+
+        let removed = await AccountRemoval.perform(
+            accountID: account,
+            endSessions: {
+                await store.endSessions(of: $0)
+                recorder.record("end \(sessions.count { $0.state == .ended })")
+            },
+            stopGateway: {
+                await bench.gateways.shutdown(accountID: $0)
+                recorder.record("stop gateway")
+            },
+            removeFromRegistry: {
+                recorder.record("remove")
+                return bench.accounts.remove(accountId: $0)
+            })
+        #expect(removed)
+        #expect(recorder.steps == ["end 2", "stop gateway", "remove"])
+        // Had it not been removed, the tabs would still be there.
+        #expect(store.sessions(of: account).panes.count == 2)
+        store.forget(account)
+        #expect(store.sessions(of: account).panes.isEmpty)
     }
 }

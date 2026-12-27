@@ -166,22 +166,21 @@ struct AdvancedSettingsTests {
         #expect(s.claudeExtraArgs == row.passed)
 
         // The next launch, up to the call that starts the process.
-        let coordinator = SwiftTermView.Coordinator(
-            processConfig: AdvancedSettings(persistence: p).processConfig(
-                executablePath: "/bin/claude", account: nil, workingDirectory: nil,
+        let terminal = FakeTerminal()
+        let process = PaneProcess(
+            config: AdvancedSettings(persistence: p).processConfig(
+                executablePath: "/bin/claude", account: nil,
+                sessionArguments: ["--session-id", "1"], workingDirectory: nil,
                 baseEnvironment: [:], gatewayBaseURL: nil),
+            terminal: terminal,
             engine: AutoHandleEngine(rules: [], persistence: nil),
-            accountManager: AccountManager(
+            accounts: AccountManager(
                 registry: AccountRegistry(indexFileURL: URL(fileURLWithPath: tempDir() + "/index.json")),
                 store: InMemoryActiveAccountStore()),
             sessionState: TerminalSessionState(),
-            onSessionSpawned: { _ in })
-        var started: [String]?
-        coordinator.spawnProcess = { started = $0 }
-        coordinator.isHostedUnitTesting = false
-        coordinator.attemptStart()
-        #expect(started?.dropLast(2) == row.passed[...])
-        #expect(started?.suffix(2).first == "--session-id")
+            isHostedUnitTesting: false)
+        #expect(process.start() == .started)
+        #expect(terminal.started?.arguments == ["--session-id", "1"] + row.passed)
     }
 
     // spectra-scenario: claude-launch-arguments / Arguments shown in Settings / lines and arguments

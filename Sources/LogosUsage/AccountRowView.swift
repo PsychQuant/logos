@@ -9,22 +9,16 @@ import SwiftUI
 /// template it efficiently.
 public struct UsageAccountRow: View {
     public let account: AccountUsageModel
-    /// #111: how many open windows are currently using this account — 0 means no chip.
+    /// How many sessions of this account run now, in any window or in none — 0 means no chip.
     ///
-    /// A COUNT, not a flag. The account is per-window (#42) while 帳號用量 is a single
-    /// window, so "使用中" is only meaningful as a cross-window aggregate; the user's
-    /// 2026-08-04 ruling is to mark every in-use account with its window count, because
-    /// the rate-limit-rotation case needs "which accounts am I burning at once" rather
-    /// than one marker that jumps around.
-    ///
-    /// Replaces the pre-#111 `isActive`, which compared against
-    /// `AccountManager.activeAccountId` — a value #42 demoted to a new-window seed that
-    /// an in-window switch never writes, so the chip could never move.
-    public let activeWindowCount: Int
+    /// A COUNT, not a flag (#111): the rate-limit-rotation case needs "which accounts am I
+    /// burning at once". Sessions rather than windows, because a session runs on without a
+    /// window and a window can have several (#152).
+    public let runningSessions: Int
 
-    public init(account: AccountUsageModel, activeWindowCount: Int = 0) {
+    public init(account: AccountUsageModel, runningSessions: Int = 0) {
         self.account = account
-        self.activeWindowCount = activeWindowCount
+        self.runningSessions = runningSessions
     }
 
     public var body: some View {
@@ -34,7 +28,7 @@ public struct UsageAccountRow: View {
                 email: account.email,
                 tier: account.tier,
                 isDefault: account.isDefault,
-                activeWindowCount: activeWindowCount)
+                runningSessions: runningSessions)
             AccountUsageSection(state: account.state)
         }
         .padding(.vertical, 4)
@@ -47,35 +41,34 @@ struct AccountHeader: View {
     let email: String?
     let tier: String?
     let isDefault: Bool
-    /// #111: open windows currently using this account (0 = none, so no 使用中 chip).
-    var activeWindowCount: Int = 0
+    /// Running sessions of this account (0 = none, so no 使用中 chip).
+    var runningSessions: Int = 0
 
     /// The 使用中 chip's text — the count is shown at EVERY positive value, including 1.
     ///
-    /// An earlier round dropped the `×1` on the theory that one window "reads plainly".
+    /// An earlier round dropped the `×1` on the theory that one "reads plainly".
     /// Two round-2 reviewers pushed back for the same reason, and the acceptance argument
     /// is the decisive one: the reporter hit this bug with a SINGLE window open, so at
     /// count 1 a bare 使用中 renders pixel-identical to the broken pre-#111 chip — the very
-    /// state they would be checking. `使用中 ×1` makes the fix self-evidencing, and matches
-    /// the ruling's own wording ("並顯示視窗數", with no exception for one).
+    /// state they would be checking. `使用中 ×1` makes the fix self-evidencing.
     ///
     /// Returns `Text`, not `String` (#111 verify, codex MEDIUM): building a plain `String`
     /// first and handing it to `Text` takes the verbatim path, which no longer registers
     /// as a localizable resource — so word order, plural rules and number formatting would
     /// all become untranslatable. Keeping the literal inside `Text` preserves that.
     private var activeChipText: Text {
-        Text("使用中 ×\(activeWindowCount)")
+        Text("使用中 ×\(runningSessions)")
     }
 
     /// Spoken form of the chip. `使用中 ×2` would otherwise be read as "使用中 乘 2" —
-    /// a multiplication, not a window count (#111 diagnosis Residue).
+    /// a multiplication, not a count (#111 diagnosis Residue).
     ///
     /// The count is spoken at EVERY positive value, including 1 (#111 verify, codex
     /// MEDIUM). The visual chip can drop it at 1 because there is no `×` to misread, but
-    /// a VoiceOver user gets no other way to hear how many windows hold the account, and
+    /// a VoiceOver user gets no other way to hear how many sessions run, and
     /// "why does one read differently" is a worse inconsistency than one extra word.
     private var activeChipAccessibilityLabel: Text {
-        Text("使用中，\(activeWindowCount) 個視窗")
+        Text("使用中，\(runningSessions) 個 session")
     }
 
     var body: some View {
@@ -84,8 +77,8 @@ struct AccountHeader: View {
                 HStack(spacing: 6) {
                     Text(label)
                         .font(.headline)
-                        .fontWeight(activeWindowCount > 0 ? .semibold : .regular)
-                    if activeWindowCount > 0 {
+                        .fontWeight(runningSessions > 0 ? .semibold : .regular)
+                    if runningSessions > 0 {
                         activeChipText
                             .font(.caption2)
                             .padding(.horizontal, 5)

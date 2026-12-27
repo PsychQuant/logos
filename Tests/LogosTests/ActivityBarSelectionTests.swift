@@ -5,10 +5,10 @@ import Testing
 @MainActor
 struct ActivityBarSelectionTests {
 
-    @Test("default selection is files")
-    func defaultIsFiles() {
+    @Test("default selection is projects")
+    func defaultIsProjects() {
         let s = ActivityBarSelection()
-        #expect(s.active == .files)
+        #expect(s.active == .projects)
         #expect(s.isVisible == true)
     }
 
@@ -23,22 +23,22 @@ struct ActivityBarSelectionTests {
     @Test("clicking active tab toggles visibility off")
     func toggleHide() {
         let s = ActivityBarSelection()
-        s.select(.files)  // already files
+        s.select(.projects)  // already projects
         #expect(s.isVisible == false)
     }
 
     @Test("clicking active tab again toggles visibility on")
     func toggleShow() {
         let s = ActivityBarSelection()
-        s.select(.files)  // hides
-        s.select(.files)  // shows again
+        s.select(.projects)  // hides
+        s.select(.projects)  // shows again
         #expect(s.isVisible == true)
     }
 
     @Test("reveal sets active tab and visibility without ever toggling (#100)")
     func revealNeverToggles() {
         let s = ActivityBarSelection()
-        s.select(.files)          // toggle off (hidden)
+        s.select(.projects)       // toggle off (hidden)
         s.reveal(.files)          // reveal — must SHOW, not toggle
         #expect(s.isVisible == true)
         #expect(s.active == .files)

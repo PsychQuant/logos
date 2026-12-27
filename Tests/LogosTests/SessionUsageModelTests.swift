@@ -8,9 +8,9 @@ import Foundation
 /// the reader so the read is bound to the exact session rather than newest-mtime (Part 2).
 /// These tests inject a gated reader so the refresh ordering is deterministic rather than
 /// timing-dependent.
-@Suite("WindowUsageModel", .serialized)
+@Suite("SessionUsageModel", .serialized)
 @MainActor
-struct WindowUsageModelTests {
+struct SessionUsageModelTests {
 
     /// One recorded reader invocation — lets a test assert exactly which `(configDir, sessionId)`
     /// pair a refresh dispatched (Part 2 threads the session id through this seam).
@@ -35,13 +35,13 @@ struct WindowUsageModelTests {
     @MainActor
     final class GatedReader {
         private(set) var calls: [Call] = []
-        private var pending: [String: CheckedContinuation<WindowUsageModel.Snapshot?, Never>] = [:]
+        private var pending: [String: CheckedContinuation<SessionUsageModel.Snapshot?, Never>] = [:]
         private var enteredWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
 
         /// The injected read: records the call, stores its continuation under `configDir`
         /// (setting `pending` BEFORE waking any `entered` waiter so the waiter observes a live
         /// continuation), then suspends until the test `release`s it.
-        func read(_ configDir: String, _ sessionId: String?) async -> WindowUsageModel.Snapshot? {
+        func read(_ configDir: String, _ sessionId: String?) async -> SessionUsageModel.Snapshot? {
             calls.append(Call(configDir: configDir, sessionId: sessionId))
             return await withCheckedContinuation { cont in
                 pending[configDir] = cont
@@ -57,7 +57,7 @@ struct WindowUsageModelTests {
             await withCheckedContinuation { enteredWaiters[configDir, default: []].append($0) }
         }
 
-        func release(_ configDir: String, _ snapshot: WindowUsageModel.Snapshot?) {
+        func release(_ configDir: String, _ snapshot: SessionUsageModel.Snapshot?) {
             pending.removeValue(forKey: configDir)?.resume(returning: snapshot)
         }
     }
@@ -67,12 +67,12 @@ struct WindowUsageModelTests {
     @Test("a current refresh applies its snapshot off-main")
     func currentRefreshApplies() async {
         let gate = GatedReader()
-        let model = WindowUsageModel(read: { configDir, sessionId in await gate.read(configDir, sessionId) })
+        let model = SessionUsageModel(read: { configDir, sessionId in await gate.read(configDir, sessionId) })
 
         model.track(configDir: "A")
         let task = model.inFlightRefresh
         await gate.entered("A")                 // let the refresh Task register before releasing
-        gate.release("A", WindowUsageModel.Snapshot(contextTokens: 500, contextMax: 200_000))
+        gate.release("A", SessionUsageModel.Snapshot(contextTokens: 500, contextMax: 200_000))
         await task?.value
 
         #expect(model.contextTokens == 500)
@@ -82,7 +82,7 @@ struct WindowUsageModelTests {
     @Test("a stale in-flight refresh does not clobber a newer account switch")
     func staleRefreshDropped() async {
         let gate = GatedReader()
-        let model = WindowUsageModel(read: { configDir, sessionId in await gate.read(configDir, sessionId) })
+        let model = SessionUsageModel(read: { configDir, sessionId in await gate.read(configDir, sessionId) })
 
         model.track(configDir: "A")            // gen 1 — parked in the gated reader
         let taskA = model.inFlightRefresh
@@ -93,7 +93,7 @@ struct WindowUsageModelTests {
 
         // The OLD (account A) read completes LATE with a large token count. Because its
         // generation is stale, it must be discarded rather than overwrite account B.
-        gate.release("A", WindowUsageModel.Snapshot(contextTokens: 999_999, contextMax: 1_000_000))
+        gate.release("A", SessionUsageModel.Snapshot(contextTokens: 999_999, contextMax: 1_000_000))
         await taskA?.value
         gate.release("B", nil)                 // B has no transcript yet → stays at the reset default
         await taskB?.value
@@ -107,7 +107,7 @@ struct WindowUsageModelTests {
     @Test("setSessionId threads the bound id into the reader")
     func setSessionIdThreadsId() async {
         let gate = GatedReader()
-        let model = WindowUsageModel(read: { configDir, sessionId in await gate.read(configDir, sessionId) })
+        let model = SessionUsageModel(read: { configDir, sessionId in await gate.read(configDir, sessionId) })
 
         // First read (from track) is unbound — no session id yet.
         model.track(configDir: "A")
@@ -118,7 +118,7 @@ struct WindowUsageModelTests {
         // Binding the session id triggers a fresh refresh that carries it to the reader.
         model.setSessionId("session-1")
         await gate.entered("A")
-        gate.release("A", WindowUsageModel.Snapshot(contextTokens: 42, contextMax: 200_000))
+        gate.release("A", SessionUsageModel.Snapshot(contextTokens: 42, contextMax: 200_000))
         await model.inFlightRefresh?.value
 
         #expect(gate.calls == [
@@ -131,7 +131,7 @@ struct WindowUsageModelTests {
     @Test("track(configDir:) clears a previously-bound session id")
     func trackClearsSessionId() async {
         let gate = GatedReader()
-        let model = WindowUsageModel(read: { configDir, sessionId in await gate.read(configDir, sessionId) })
+        let model = SessionUsageModel(read: { configDir, sessionId in await gate.read(configDir, sessionId) })
 
         model.track(configDir: "A")
         await gate.entered("A")
@@ -158,12 +158,12 @@ struct WindowUsageModelTests {
     @Test("a nil read (real I/O failure) retains the prior good snapshot, never zeroes it")
     func nilReadRetainsLastGood() async {
         let gate = GatedReader()
-        let model = WindowUsageModel(read: { configDir, sessionId in await gate.read(configDir, sessionId) })
+        let model = SessionUsageModel(read: { configDir, sessionId in await gate.read(configDir, sessionId) })
 
         // A first refresh applies a good snapshot.
         model.track(configDir: "A")
         await gate.entered("A")
-        gate.release("A", WindowUsageModel.Snapshot(
+        gate.release("A", SessionUsageModel.Snapshot(
             contextTokens: 1234, contextMax: 1_000_000,
             sessionCostUSD: Decimal(string: "7.50")!, hasUnpricedModel: false))
         await model.inFlightRefresh?.value
@@ -171,7 +171,7 @@ struct WindowUsageModelTests {
         #expect(model.sessionCostUSD == Decimal(string: "7.50"))
 
         // A LATER refresh on the SAME account (a re-bind / file-watch fire, NOT a switch) whose
-        // read returns nil — the #83 case: `defaultRead` maps a genuine transcript I/O failure
+        // read returns nil — the #83 case: `TranscriptReader` maps a genuine transcript I/O failure
         // to nil. The model MUST retain the prior good values, never zero them. This pins the
         // `guard let snapshot else { return }` retain-last-good invariant: it goes RED against a
         // careless refactor to `snapshot?.contextTokens ?? 0`, which would blank live usage on a
@@ -191,7 +191,7 @@ struct WindowUsageModelTests {
 
     @Test("a fresh session (bound id with no transcript) shows 0, not a foreign transcript's tokens")
     func freshSessionShowsEmptyNotForeignTranscript() async throws {
-        // Drives the PRODUCTION `defaultRead` end to end: the injectable gate returns a canned
+        // Drives the PRODUCTION `TranscriptReader` end to end: the injectable gate returns a canned
         // snapshot and never exercises `transcriptURL`, so proving the fresh-session-shows-empty
         // contract needs the real reader against a real config dir that ALREADY holds a
         // previous/other session's transcript (a decoy with real usage).
@@ -202,7 +202,7 @@ struct WindowUsageModelTests {
         let decoy = #"{"type":"assistant","message":{"model":"claude-opus-4-8","usage":{"input_tokens":777,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":1}}}"# + "\n"
         try Data(decoy.utf8).write(to: proj.appendingPathComponent("decoy-other-session.jsonl"))
 
-        let model = WindowUsageModel()             // production defaultRead
+        let model = SessionUsageModel(statusFile: nil)   // the production reader
         model.track(configDir: root.path)          // unbound refresh — pre-#89 would read the decoy
         await model.inFlightRefresh?.value
         model.setSessionId("fresh-uuid-with-no-file")   // bound to an id whose .jsonl doesn't exist
@@ -238,7 +238,7 @@ struct WindowUsageModelTests {
         }
         let spy = SpyWatcher()
 
-        var model: WindowUsageModel? = WindowUsageModel(
+        var model: SessionUsageModel? = SessionUsageModel(
             read: { _, _ in nil },
             makeWatcher: { _, _, _ in spy })
         model?.track(configDir: "/tmp/logos-91-watch")   // creates + starts the spy watcher
@@ -262,7 +262,7 @@ struct WindowUsageModelTests {
             .write(to: root.appendingPathComponent("settings.json"))
         defer { try? fm.removeItem(at: root) }
 
-        let model = WindowUsageModel()          // production defaultRead
+        let model = SessionUsageModel(statusFile: nil)   // the production reader
         model.track(configDir: root.path)       // no transcript, but settings.json selects [1m]
         await model.inFlightRefresh?.value
 
@@ -277,11 +277,11 @@ struct WindowUsageModelTests {
     @Test("a refresh applies the snapshot's session cost and formats it")
     func sessionCostApplied() async {
         let gate = GatedReader()
-        let model = WindowUsageModel(read: { configDir, sessionId in await gate.read(configDir, sessionId) })
+        let model = SessionUsageModel(read: { configDir, sessionId in await gate.read(configDir, sessionId) })
 
         model.track(configDir: "A")
         await gate.entered("A")
-        gate.release("A", WindowUsageModel.Snapshot(
+        gate.release("A", SessionUsageModel.Snapshot(
             contextTokens: 500, contextMax: 200_000,
             sessionCostUSD: Decimal(string: "12.34")!, hasUnpricedModel: false))
         await model.inFlightRefresh?.value
@@ -293,11 +293,11 @@ struct WindowUsageModelTests {
     @Test("an unpriced-model snapshot marks the formatted cost a lower bound")
     func sessionCostUnpricedMarker() async {
         let gate = GatedReader()
-        let model = WindowUsageModel(read: { configDir, sessionId in await gate.read(configDir, sessionId) })
+        let model = SessionUsageModel(read: { configDir, sessionId in await gate.read(configDir, sessionId) })
 
         model.track(configDir: "A")
         await gate.entered("A")
-        gate.release("A", WindowUsageModel.Snapshot(
+        gate.release("A", SessionUsageModel.Snapshot(
             contextTokens: 500, contextMax: 200_000,
             sessionCostUSD: Decimal(string: "5.00")!, hasUnpricedModel: true))
         await model.inFlightRefresh?.value
@@ -308,11 +308,11 @@ struct WindowUsageModelTests {
     @Test("track(configDir:) resets session cost to zero on switch")
     func trackResetsSessionCost() async {
         let gate = GatedReader()
-        let model = WindowUsageModel(read: { configDir, sessionId in await gate.read(configDir, sessionId) })
+        let model = SessionUsageModel(read: { configDir, sessionId in await gate.read(configDir, sessionId) })
 
         model.track(configDir: "A")
         await gate.entered("A")
-        gate.release("A", WindowUsageModel.Snapshot(
+        gate.release("A", SessionUsageModel.Snapshot(
             contextTokens: 500, contextMax: 200_000,
             sessionCostUSD: Decimal(string: "9.99")!, hasUnpricedModel: false))
         await model.inFlightRefresh?.value

@@ -12,14 +12,8 @@ import LogoSwitch
 /// usage (#47): this is the plan/rate-limit quota per account.
 struct AccountUsageWindow: View {
     @Environment(RegistryUsageModel.self) private var model
-    /// #111: which accounts open windows are ACTUALLY using, and how many each.
-    ///
-    /// The 使用中 chip used to compare against `accountManager.activeAccountId`, which
-    /// #42 demoted to *the seed for newly-opened windows*: an in-window switch writes
-    /// `WindowAccountSelection` and deliberately never touches the global id, so the chip
-    /// was bound to a field the switch could not write and never moved. The census is the
-    /// only cross-window view of that per-window value.
-    @Environment(AccountWindowCensus.self) private var census
+    /// Which accounts have running sessions, and how many each (#111, #152).
+    @Environment(SessionStore.self) private var sessions
     /// #112: the persisted row order. Lives on `GeneralSettings` rather than a new
     /// app-level model — see the note there.
     @Environment(GeneralSettings.self) private var generalSettings
@@ -89,7 +83,7 @@ struct AccountUsageWindow: View {
             List(orderedAccounts) { account in
                 UsageAccountRow(
                     account: account,
-                    activeWindowCount: census.windowCount(for: account.registryAccountId))
+                    runningSessions: sessions.runningCount(of: account.registryAccountId))
             }
         }
     }

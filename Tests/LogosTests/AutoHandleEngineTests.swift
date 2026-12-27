@@ -61,4 +61,17 @@ struct AutoHandleEngineTests {
         }
         #expect(engine.currentStatus == .disabled)
     }
+
+    @Test("sessions do not count against each other")
+    func sessionsAreApart() {
+        let engine = AutoHandleEngine(rules: [
+            AutoHandleRule(id: "x", name: "x", pattern: "trigger", response: "ok\n", cooldown: 1.0)
+        ], persistence: nil)
+        let sessions = (0..<4).map { _ in UUID() }
+        for session in sessions {
+            #expect(engine.processChunk("trigger", in: session) != nil)
+        }
+        #expect(engine.processChunk("trigger", in: sessions[0]) == nil)
+        #expect(engine.disabledRuleIDs.isEmpty)
+    }
 }

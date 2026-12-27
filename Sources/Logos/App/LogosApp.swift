@@ -20,18 +20,37 @@ struct LogosApp: App {
     @State private var layout = WindowLayoutState()
     @State private var activityBar = ActivityBarSelection()
     @State private var statusBar = StatusBarViewModel()
-    @State private var terminalConfig = TerminalConfig(persistence: LogosApp.settingsPersistence)
-    @State private var projectList = ProjectList(persistence: LogosApp.settingsPersistence)
-    @State private var autoHandleEngine = AutoHandleEngine()
-    @State private var accountManager = LogosApp.makeAccountManager()
     @State private var registryUsage = RegistryUsageModel(registry: LogosApp.sharedRegistry)
-    /// #111: which accounts open windows are actually using. App-level so the single
-    /// 帳號用量 window can see across every terminal window's per-window account (#42).
-    @State private var accountWindowCensus = AccountWindowCensus()
-    @State private var workspace = WorkspaceModel()
-    @State private var pdfPreview = PDFLivePreviewModel()
     @State private var generalSettings = GeneralSettings(persistence: LogosApp.settingsPersistence)
-    @State private var advancedSettings = AdvancedSettings(persistence: LogosApp.settingsPersistence)
+    // The session store needs the other models, so they are made in `init`.
+    @State private var terminalConfig: TerminalConfig
+    @State private var projectList: ProjectList
+    @State private var autoHandleEngine: AutoHandleEngine
+    @State private var accountManager: AccountManager
+    @State private var advancedSettings: AdvancedSettings
+    @State private var sessionStore: SessionStore
+
+    init() {
+        let persistence = Self.settingsPersistence
+        let terminalConfig = TerminalConfig(persistence: persistence)
+        let projectList = ProjectList(persistence: persistence)
+        let autoHandleEngine = AutoHandleEngine(persistence: persistence)
+        let accountManager = Self.makeAccountManager()
+        let advancedSettings = AdvancedSettings(persistence: persistence)
+        let sessionStore = SessionStore(
+            persistence: persistence, projects: projectList,
+            lastWorkspace: SettingsDirectory.lastWorkspace(),
+            services: PaneServices(
+                accounts: accountManager, engine: autoHandleEngine, settings: advancedSettings,
+                terminalConfig: terminalConfig, gateways: SharedGatewayPool.shared))
+        _terminalConfig = State(initialValue: terminalConfig)
+        _projectList = State(initialValue: projectList)
+        _autoHandleEngine = State(initialValue: autoHandleEngine)
+        _accountManager = State(initialValue: accountManager)
+        _advancedSettings = State(initialValue: advancedSettings)
+        _sessionStore = State(initialValue: sessionStore)
+        LogosAppDelegate.sessions = sessionStore
+    }
 
     /// #104: ONE launch-time registry decision for both `sharedRegistry` and
     /// `makeAccountManager` (pure logic in `AccountBootstrap`). Volatile under
@@ -44,7 +63,7 @@ struct LogosApp: App {
         isHostedUnitTesting: HostedTestEnvironment.isHostedUnitTesting())
 
     /// #67: the per-launch volatile accounts-index URL. Hoisted to a shared
-    /// static (mirrors `uiTestingSettingsDirectory`) so both `sharedRegistry` —
+    /// static (mirrors `SettingsDirectory.ofThisRun`) so both `sharedRegistry` —
     /// which writes `index.json` beneath it — and `makeAccountManager` — which
     /// under `--seed-remove-fails` chmods this file's parent dir read-only to arm
     /// the registry's designed persist-failure path — agree on ONE path. nil in
@@ -126,21 +145,8 @@ struct LogosApp: App {
         return mgr
     }
 
-    /// #27: under `--ui-testing`, settings persist to a per-launch temp directory
-    /// instead of `~/Library/Application Support/Logos/`, so a UI test (e.g. the
-    /// dangerous-mode toggle flow) NEVER mutates the user's real `advanced.json`
-    /// (a crash mid-flow could otherwise leave `dangerouslySkipPermissions = true`
-    /// in production). nil → production default dir. Computed once per launch.
-    private static let uiTestingSettingsDirectory: String? = {
-        guard CommandLine.arguments.contains("--ui-testing") else { return nil }
-        let dir = NSTemporaryDirectory()
-            + "logos-uitesting-settings-\(ProcessInfo.processInfo.processIdentifier)"
-        try? FileManager.default.removeItem(atPath: dir)  // clean slate each launch
-        return dir
-    }()
-
     /// Where every settings model of the app saves.
-    private static let settingsPersistence = uiTestingSettingsDirectory
+    private static let settingsPersistence = SettingsDirectory.ofThisRun
         .map { SettingsPersistence(directory: $0) } ?? SettingsPersistence()
 
     var body: some Scene {
@@ -152,12 +158,10 @@ struct LogosApp: App {
             autoHandleEngine: autoHandleEngine,
             accountManager: accountManager,
             registryUsage: registryUsage,
-            accountWindowCensus: accountWindowCensus,
-            workspace: workspace,
-            pdfPreview: pdfPreview,
             generalSettings: generalSettings,
             advancedSettings: advancedSettings,
-            projectList: projectList
+            projectList: projectList,
+            sessionStore: sessionStore
         )
 
         // merge-multistats-into-logos: display-only per-account plan-usage
@@ -174,10 +178,8 @@ struct LogosApp: App {
                 // silently re-introduce the #20 trap — the same reason the Settings scene
                 // below injects the full set rather than only what it currently reads.
                 .environment(accountManager)
-                // #111: the 使用中 chip reads THIS — the live per-window census — not
-                // `accountManager.activeAccountId`, which #42 demoted to a new-window
-                // seed that an in-window switch never writes (so the chip never moved).
-                .environment(accountWindowCensus)
+                // The 使用中 chip counts the running sessions (#111, #152).
+                .environment(sessionStore)
                 // #112: the toolbar's sort Picker reads/writes `usageSortOrder` here.
                 // A REAL read, unlike the accountManager injection above — omitting it
                 // traps this window on open (#20).
@@ -186,7 +188,7 @@ struct LogosApp: App {
         .defaultSize(width: 480, height: 480)
 
         Settings {
-            SettingsWindow()
+            FrontProject { SettingsWindow() }
                 // Inject the SAME instances the WindowGroup uses. Full set (not just
                 // the 5 the tabs currently read) so adding an @Environment to any tab
                 // later can't silently re-introduce the #20 crash.
@@ -196,18 +198,25 @@ struct LogosApp: App {
                 .environment(terminalConfig)
                 .environment(autoHandleEngine)
                 .environment(accountManager)
-                .environment(workspace)
-                .environment(pdfPreview)
                 .environment(generalSettings)
                 .environment(advancedSettings)
                 .environment(projectList)
-                // #111: a new app-level model must be injected here too, or a later
-                // `@Environment(AccountWindowCensus.self)` read in any tab traps (#20).
-                //
-                // This does NOT make the list above complete: `registryUsage` has been
-                // absent since #90 and is still absent. That pre-existing drift — and the
-                // fact that two hand-maintained lists is the actual defect — is #118.
-                .environment(accountWindowCensus)
+                // `FrontProject` needs it, and the account list to end the sessions of an account.
+                // `registryUsage` is still absent here (#118).
+                .environment(sessionStore)
         }
+    }
+}
+
+/// Gives the Settings window the files of the project that was in front.
+private struct FrontProject<Content: View>: View {
+    @ViewBuilder let content: Content
+    @Environment(SessionStore.self) private var store
+
+    var body: some View {
+        let workspace = store.frontWorkspace
+        content
+            .environment(workspace.files)
+            .environment(workspace.preview)
     }
 }

@@ -1,0 +1,100 @@
+import LogoSwitch
+import SwiftUI
+
+/// The projects, with the sessions this account has in them.
+struct ProjectSidebar: View {
+    @Environment(SessionStore.self) private var store
+    @Environment(WindowAccountSelection.self) private var window
+
+    var body: some View {
+        if let account = window.accountId {
+            let sessions = store.sessions(of: account)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(store.shownProjects(of: account)) { project in
+                        ProjectSection(
+                            project: project,
+                            tabs: sessions.projects.first { $0.path == project.path }?.tabs ?? [],
+                            activeTab: sessions.activeTab?.id,
+                            isActive: sessions.activeProject?.path == project.path,
+                            account: account)
+                    }
+                    Button("Add Project…", systemImage: "plus") {
+                        OpenPanel.chooseProject(for: account, in: store)
+                    }
+                    .buttonStyle(.plain)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                    .accessibilityIdentifier("logos.sidebar.addProject")
+                }
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else {
+            Spacer()
+        }
+    }
+}
+
+private struct ProjectSection: View {
+    let project: Project
+    let tabs: [TabRecord]
+    let activeTab: UUID?
+    let isActive: Bool
+    let account: String
+
+    @Environment(SessionStore.self) private var store
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 4) {
+                Button {
+                    store.openProject(at: project.path, in: account)
+                } label: {
+                    Label(project.name, systemImage: "folder")
+                        .font(.caption)
+                        .fontWeight(isActive ? .bold : .semibold)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .help(project.path)
+                Button("New Session", systemImage: "plus", action: addSession)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .help("New session in \(project.name)")
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .contextMenu {
+                Button("New Session", action: addSession)
+                Button("Remove from List") { SessionClosing.remove(project: project, in: store) }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("logos.sidebar.project")
+
+            ForEach(tabs) { tab in
+                SessionLabel(tab: tab, account: account)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 26)
+                    .padding(.trailing, 8)
+                    .padding(.vertical, 3)
+                    .background(Color.accentColor.opacity(isActive && tab.id == activeTab ? 0.2 : 0))
+                    .contentShape(.rect)
+                    .modifier(SessionActions(tab: tab, account: account))
+                    .accessibilityIdentifier("logos.sidebar.session")
+            }
+        }
+    }
+
+    /// Opening a project without a session makes one already.
+    private func addSession() {
+        let isEmpty = tabs.isEmpty
+        store.openProject(at: project.path, in: account)
+        if !isEmpty { store.addTab(in: account) }
+    }
+}

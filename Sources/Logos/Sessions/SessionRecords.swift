@@ -298,6 +298,8 @@ struct AccountSessions: Codable, Equatable, Sendable {
 
     // MARK: Lookup
 
+    var canReopenTab: Bool { activeProject?.closedTabs.isEmpty == false }
+
     func tab(of pane: UUID) -> TabRecord? {
         projects.lazy.flatMap(\.tabs).first { $0.panes.contains { $0.id == pane } }
     }

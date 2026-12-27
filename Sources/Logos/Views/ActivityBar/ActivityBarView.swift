@@ -8,7 +8,7 @@ struct ActivityBarView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Browsable panels (Files / Search / Sessions) select a tab and
+            // Browsable panels (Projects / Files / Search) select a tab and
             // toggle the sidebar. `Tab` holds only these, so iterate allCases.
             ForEach(ActivityBarSelection.Tab.allCases) { tab in
                 ActivityBarIcon(

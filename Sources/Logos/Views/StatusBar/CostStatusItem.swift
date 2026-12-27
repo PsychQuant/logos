@@ -3,7 +3,7 @@ import SwiftUI
 struct CostStatusItem: View {
     // #48: real per-window session cost, derived from THIS window's account session transcript
     // (token counts x per-model pricing), same source as ContextUsageStatusItem.
-    @Environment(WindowUsageModel.self) private var usage
+    @Environment(SessionUsageModel.self) private var usage
 
     var body: some View {
         // #90: split icon + value (icon `.secondary`) so the segment matches the HUD's

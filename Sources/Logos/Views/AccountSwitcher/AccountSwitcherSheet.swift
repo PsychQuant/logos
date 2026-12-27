@@ -8,6 +8,7 @@ struct AccountSwitcherSheet: View {
     /// spec 2026-07-31: deleting an account must stop its gateway BEFORE the
     /// registry removal reaps the data directory — see `AccountRemoval`.
     @Environment(\.gatewayPool) private var gatewayPool
+    @Environment(SessionStore.self) private var sessions: SessionStore?
 
     /// #42: when non-nil, the switcher selects/highlights THIS window's per-window
     /// account (status-bar context). nil → it falls back to the global
@@ -400,6 +401,7 @@ struct AccountSwitcherSheet: View {
         Task {
             let removed = await AccountRemoval.perform(
                 accountID: accountId,
+                endSessions: { await sessions?.endSessions(of: $0) },
                 stopGateway: { await gatewayPool.shutdown(accountID: $0) },
                 removeFromRegistry: { mgr.remove(accountId: $0) }
             )
@@ -410,6 +412,7 @@ struct AccountSwitcherSheet: View {
                 setDeleteError("Couldn't remove the account — the change didn't save. Try again.")
                 return
             }
+            sessions?.forget(accountId)
             if editingAccountId == accountId {
                 editingAccountId = nil
             }

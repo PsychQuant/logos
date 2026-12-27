@@ -6,8 +6,14 @@ import Observation
 public final class AutoHandleEngine {
 
     @ObservationIgnored private let rules: [AutoHandleRule]
-    @ObservationIgnored private var lastFiredAt: [String: Date] = [:]
-    @ObservationIgnored private var fireHistory: [String: [Date]] = [:]
+    /// The cooldown and the runaway check are about one prompt that comes again, so sessions
+    /// that show the same prompt at the same time do not count against each other (#152).
+    private struct Source: Hashable {
+        let rule: String
+        let session: UUID?
+    }
+
+    @ObservationIgnored private var fireHistory: [Source: [Date]] = [:]
     @ObservationIgnored private let persistence: SettingsPersistence?
     private static let filename = "autohandle.json"
 
@@ -26,23 +32,26 @@ public final class AutoHandleEngine {
         }
     }
 
-    /// Process a new chunk of PTY output. Returns bytes to inject back
-    /// into the PTY stdin (or nil if no rule fires).
-    public func processChunk(_ text: String) -> [UInt8]? {
+    /// Process a new chunk of PTY output of one session. Returns bytes to inject back
+    /// into its PTY stdin (or nil if no rule fires).
+    public func processChunk(_ text: String, in session: UUID? = nil) -> [UInt8]? {
         let now = Date()
         for rule in rules where !disabledRuleIDs.contains(rule.id) {
             guard rule.matches(text) else { continue }
+            let source = Source(rule: rule.id, session: session)
+            let earlier = fireHistory[source] ?? []
             // Cooldown check
-            if let last = lastFiredAt[rule.id], now.timeIntervalSince(last) < rule.cooldown {
+            if let last = earlier.last, now.timeIntervalSince(last) < rule.cooldown {
                 continue
             }
-            // Record fire
-            lastFiredAt[rule.id] = now
-            fireHistory[rule.id, default: []].append(now)
-            // Prune fire history older than 30s
-            fireHistory[rule.id] = fireHistory[rule.id]?.filter { now.timeIntervalSince($0) < 30 }
+            // Record fire; forget what is older than 30s, also of sessions that are gone
+            fireHistory[source] = earlier + [now]
+            fireHistory = fireHistory
+                .mapValues { $0.filter { now.timeIntervalSince($0) < max(30, rule.cooldown) } }
+                .filter { !$0.value.isEmpty }
             // Runaway check: 3+ fires within 30s → transient disable (NOT persisted)
-            if (fireHistory[rule.id]?.count ?? 0) >= 3 {
+            let recent = fireHistory[source, default: []].filter { now.timeIntervalSince($0) < 30 }
+            if recent.count >= 3 {
                 disabledRuleIDs.insert(rule.id)
                 // Intentionally no save here — runaway disables reset on relaunch
             }

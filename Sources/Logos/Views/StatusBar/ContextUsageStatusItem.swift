@@ -2,11 +2,11 @@ import SwiftUI
 
 /// #90: the context-window HUD segment — a green→yellow→red fill bar for how full
 /// this window's claude session context is, plus the `680k / 1M`-style label. Data
-/// is the same per-window `WindowUsageModel` the old `TokenUsageStatusItem` text read
+/// is the same per-window `SessionUsageModel` the old `TokenUsageStatusItem` text read
 /// (#47/#49); a fresh session reads 0 (#89), so the bar renders empty rather than full.
 struct ContextUsageStatusItem: View {
     // #47: real per-window usage, driven from THIS window's account session transcript.
-    @Environment(WindowUsageModel.self) private var usage
+    @Environment(SessionUsageModel.self) private var usage
 
     /// Consumed fraction of the context window (0…1). Guards a zero/negative max so a
     /// malformed reading can never divide-by-zero — the bar collapses to empty (#89).

@@ -101,6 +101,48 @@ struct StatusLineChannelTests {
         #expect(raw == "{ this is not json", "a malformed file must survive verbatim")
     }
 
+    @Test("the script of an earlier Logos is replaced")
+    func replacesAnOlderScript() throws {
+        let dir = try tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        _ = StatusLineChannel.install(inConfigDir: dir.path)
+        let helper = StatusLineChannel.helperPath(inConfigDir: dir.path)
+        let current = try String(contentsOfFile: helper, encoding: .utf8)
+        // Writing into the file keeps its permissions.
+        let file = try #require(FileHandle(forWritingAtPath: helper))
+        try file.truncate(atOffset: 0)
+        try file.write(contentsOf: Data("#!/bin/sh\nexit 0\n".utf8))
+
+        #expect(StatusLineChannel.install(inConfigDir: dir.path) == .installed)
+        #expect(try String(contentsOfFile: helper, encoding: .utf8) == current)
+        #expect(StatusLineChannel.install(inConfigDir: dir.path) == .alreadyInstalled)
+    }
+
+    // spectra-scenario: agent-sessions / Two sessions of one account / 200,000 and 1,000,000
+    @Test("200,000 and 1,000,000")
+    func reportOfEachSession() throws {
+        let dir = try tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        _ = StatusLineChannel.install(inConfigDir: dir.path)
+        let reports = ConversationReports(directory: dir.path + "/reports")
+        let panes = [(UUID(), 200_000), (UUID(), 1_000_000)]
+        for (pane, size) in panes {
+            try reports.prepare(pane)
+            let process = Process(), input = Pipe()
+            process.executableURL = URL(
+                fileURLWithPath: StatusLineChannel.helperPath(inConfigDir: dir.path))
+            process.environment = reports.environment(for: pane)
+            process.standardInput = input
+            try process.run()
+            input.fileHandleForWriting.write(
+                Data(#"{"context_window": {"context_window_size": \#(size)}}"#.utf8))
+            try input.fileHandleForWriting.close()
+            process.waitUntilExit()
+        }
+        #expect(panes.map { StatusLineChannel.reportedContextWindow(inFile: reports.statusFile(of: $0.0)) }
+            == panes.map(\.1))
+    }
+
     // MARK: - Uninstalling
 
     @Test("uninstalling removes only our command and leaves the rest of the file")
@@ -140,7 +182,7 @@ struct StatusLineChannelTests {
             to: URL(fileURLWithPath: StatusLineChannel.reportPath(inConfigDir: dir.path)),
             atomically: true, encoding: .utf8)
 
-        #expect(StatusLineChannel.reportedContextWindow(inConfigDir: dir.path) == 1_000_000)
+        #expect(StatusLineChannel.reportedContextWindow(inFile: StatusLineChannel.reportPath(inConfigDir: dir.path)) == 1_000_000)
     }
 
     @Test("a missing, empty, malformed or zero report reads as no signal")
@@ -149,12 +191,12 @@ struct StatusLineChannelTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let path = URL(fileURLWithPath: StatusLineChannel.reportPath(inConfigDir: dir.path))
 
-        #expect(StatusLineChannel.reportedContextWindow(inConfigDir: dir.path) == nil, "missing")
+        #expect(StatusLineChannel.reportedContextWindow(inFile: StatusLineChannel.reportPath(inConfigDir: dir.path)) == nil, "missing")
 
         for junk in ["", "not json", "{}", #"{"context_window":{}}"#, #"{"context_window":{"context_window_size":0}}"#] {
             try junk.write(to: path, atomically: true, encoding: .utf8)
             #expect(
-                StatusLineChannel.reportedContextWindow(inConfigDir: dir.path) == nil,
+                StatusLineChannel.reportedContextWindow(inFile: StatusLineChannel.reportPath(inConfigDir: dir.path)) == nil,
                 "junk payload \(junk.prefix(20)) should read as no signal")
         }
     }

@@ -6,9 +6,11 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SidebarHeader()
-            Divider()
-            if activityBar.active == .files {
+            if activityBar.active == .projects {
+                ProjectSidebar()
+            } else if activityBar.active == .files {
+                SidebarHeader()
+                Divider()
                 if workspace.roots.isEmpty {
                     noWorkspaceView
                 } else {

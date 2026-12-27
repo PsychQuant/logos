@@ -1,0 +1,216 @@
+import Foundation
+import Testing
+@testable import Logos
+
+@Suite("Projects, accounts and windows", .serialized)
+@MainActor
+final class SessionStoreTests {
+
+    private let bench = SessionBench()
+    private var store: SessionStore { bench.store }
+    deinit { try? FileManager.default.removeItem(atPath: bench.directory) }
+
+    private func projects(_ account: String) -> [String] {
+        store.sessions(of: account).projects.map(\.path)
+    }
+
+    private func shown(_ account: String) -> String? {
+        store.sessions(of: account).activeProject?.path
+    }
+
+    // spectra-scenario: agent-sessions / A window changes its account / two accounts with one tab each
+    @Test("two accounts with one tab each")
+    func switchingAccounts() async throws {
+        let a = try bench.account("a"), b = try bench.account("b")
+        for (account, folder, name) in [(a, "alpha", "Fix login"), (b, "beta", "Section 2")] {
+            store.openProject(at: try bench.folder(folder), in: account)
+            store.change(account) { $0.rename(tab: $0.activeTab!.id, to: name) }
+            await bench.show(account)
+        }
+        let names = [a, b, a].map { store.sessions(of: $0).activeProject?.tabs.map(\.name) }
+        #expect(names == [["Fix login"], ["Section 2"], ["Fix login"]])
+        await bench.show(b)
+        await bench.show(a)
+        #expect(bench.terminals.count == 2)
+        #expect(bench.terminals.allSatisfy { $0.requests.isEmpty })
+    }
+
+    // spectra-scenario: project-list / Opening a folder that is not in the list / a new folder
+    @Test("a new folder")
+    func openingAnUnlistedFolder() throws {
+        let account = try bench.account("a")
+        let alpha = try bench.folder("alpha"), beta = try bench.folder("beta")
+        try bench.projects.add([Project(path: alpha, name: "Alpha")])
+        store.openProject(at: beta, in: account)
+        store.openProject(at: beta + "/", in: account)
+        #expect(bench.projects.projects.map(\.name) == ["Alpha", "beta"])
+        #expect(store.sessions(of: account).projects.map(\.tabs.count) == [1])
+    }
+
+    // spectra-scenario: project-list / Removing a project with sessions / one project in two accounts
+    @Test("one project in two accounts")
+    func removingAProject() async throws {
+        let a = try bench.account("a"), b = try bench.account("b"), alpha = try bench.folder("alpha")
+        for account in [a, b] {
+            store.openProject(at: alpha, in: account)
+            await bench.show(account)
+        }
+        store.removeProject(at: alpha)
+        await store.settled()
+        #expect(bench.terminals.map(\.requests) == [["stop"], ["stop"]])
+        #expect(bench.projects.projects.isEmpty)
+        #expect(projects(a).isEmpty && projects(b).isEmpty)
+        #expect(FileManager.default.fileExists(atPath: alpha))
+    }
+
+    // spectra-scenario: session-restore / First launch after the update / one saved workspace
+    @Test("one saved workspace")
+    func firstLaunch() async throws {
+        let account = try bench.account("a"), alpha = try bench.folder("alpha")
+        bench.workspaceDefaults.saveLastPath(alpha)
+        await store.startUp(in: account, arguments: ["Logos"], currentDirectory: "/")
+        let sessions = store.sessions(of: account)
+        #expect(sessions.projects.map(\.path) == [alpha])
+        #expect(sessions.projects[0].tabs.map(\.panes.count) == [1])
+        #expect(sessions.activePane?.folder == alpha)
+    }
+
+    // spectra-scenario: workspace / Sessions are saved / a project and another locator
+    @Test("a project and another locator")
+    func savedSessionsWin() async throws {
+        let account = try bench.account("a")
+        let alpha = try bench.folder("alpha"), beta = try bench.folder("beta")
+        store.openProject(at: beta, in: account)
+        bench.restart()
+        bench.workspaceDefaults.saveLastPath(alpha)
+        await store.startUp(in: account, arguments: ["Logos"], currentDirectory: alpha)
+        #expect(shown(account) == beta)
+        #expect(projects(account) == [beta])
+
+        // A folder that is asked for is opened all the same.
+        bench.restart()
+        await store.startUp(
+            in: account, arguments: ["Logos", "--workspace", alpha], currentDirectory: "/")
+        #expect(shown(account) == alpha)
+        // Only the first window starts anything.
+        store.openProject(at: beta, in: account)
+        await store.startUp(
+            in: account, arguments: ["Logos", "--workspace", alpha], currentDirectory: "/")
+        #expect(shown(account) == beta)
+    }
+
+    // spectra-scenario: workspace / Moving between projects / one open file each
+    @Test("one open file each")
+    func filesOfEachProject() throws {
+        let account = try bench.account("a")
+        let alpha = try bench.folder("alpha"), beta = try bench.folder("beta")
+        var open: [String?] = []
+        for (path, file) in [(alpha, "a.swift"), (beta, "b.swift"), (alpha, nil)] {
+            store.openProject(at: path, in: account)
+            let files = store.workspace(of: shown(account)!, in: account).files
+            if let file { files.openFile(at: "\(path)/\(file)") }
+            #expect(files.openTabs.count == 1)
+            open.append(files.activeTab.map { ($0.path as NSString).lastPathComponent })
+        }
+        #expect(open == ["a.swift", "b.swift", "a.swift"])
+    }
+
+    // spectra-scenario: workspace / First folder is the session cwd / cwd for the resolved multi-root workspace
+    @Test("cwd for the resolved multi-root workspace")
+    func workspaceFile() async throws {
+        let account = try bench.account("a")
+        let app = try bench.folder("myproj/app"), shared = try bench.folder("shared-lib")
+        let file = "\(bench.directory)/work/myproj/all.code-workspace"
+        try Data(#"{"folders": [{"path": "app"}, {"path": "../shared-lib"}]}"#.utf8)
+            .write(to: URL(fileURLWithPath: file))
+        store.openProject(at: file, in: account)
+        store.change(account) { $0.split(.right) }
+        await bench.show(account)
+        #expect(bench.terminals.map { $0.started?.workingDirectory } == [app, app])
+        #expect(app != shared)
+
+        store.addTab(in: account)
+        #expect(bench.activePane(account)?.folder == app)
+    }
+
+    // spectra-scenario: session-restore / The arrangement cannot be saved / a folder that cannot be written
+    @Test("a folder that cannot be written")
+    func savingFails() throws {
+        let account = try bench.account("a"), alpha = try bench.folder("alpha")
+        store.openProject(at: alpha, in: account)
+        let settings = bench.directory + "/settings"
+        func setPermissions(_ mode: Int) throws {
+            try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: settings)
+        }
+        try setPermissions(0o500)
+        store.addTab(in: account)
+        store.addTab(in: account)
+        #expect(store.sessions(of: account).activeProject?.tabs.count == 3)
+        #expect(store.notices.count == 1)
+
+        // Once it works again, the next failure is worth telling.
+        try setPermissions(0o700)
+        store.addTab(in: account)
+        store.dismissNotice()
+        #expect(store.notices.isEmpty)
+        try setPermissions(0o500)
+        store.addTab(in: account)
+        #expect(store.notices.count == 1)
+        try setPermissions(0o700)
+    }
+
+    @Test("a file that could not be used is named")
+    func unusableFile() throws {
+        let path = bench.directory + "/settings/sessions.json"
+        try Data("half".utf8).write(to: URL(fileURLWithPath: path))
+        bench.restart()
+        let kept = try FileManager.default
+            .contentsOfDirectory(atPath: bench.directory + "/settings")
+            .first { $0.hasPrefix("sessions-") }
+        let name = try #require(kept), notice = try #require(store.notices.first)
+        #expect(notice.contains(name))
+    }
+
+    // spectra-scenario: agent-sessions / Accounts in use / counting
+    @Test("counting")
+    func countingRunningSessions() async throws {
+        let a = try bench.account("a"), b = try bench.account("b"), alpha = try bench.folder("alpha")
+        store.openProject(at: alpha, in: a)
+        store.change(a) { $0.split(.right) }
+        await bench.show(a)
+        store.addTab(in: a)
+        store.openProject(at: alpha, in: b)
+        await bench.show(b)
+        bench.terminals[2].onExit(0)
+        #expect(store.runningCount(of: a) == 2)
+        #expect(store.runningCount(of: b) == 0)
+
+        let pane = try #require(store.sessions(of: a).activeProject?.tabs[0].panes[0].id)
+        store.change(a) { $0.close(pane: pane) }
+        #expect(store.runningCount(of: a) == 1)
+    }
+
+    @Test("quitting ends every session and keeps the arrangement")
+    func quitting() async throws {
+        let a = try bench.account("a"), b = try bench.account("b"), alpha = try bench.folder("alpha")
+        for account in [a, b] {
+            store.openProject(at: alpha, in: account)
+            await bench.show(account)
+        }
+        let before = store.sessions(of: a)
+        await store.endAll()
+        #expect(bench.terminals.map(\.requests) == [["stop"], ["stop"]])
+        #expect(await bench.gateways.activeAccountIDs.isEmpty)
+        bench.restart()
+        #expect(store.sessions(of: a) == before)
+    }
+
+    @Test("nothing starts while Logos quits")
+    func startingWhileQuitting() async throws {
+        let account = try bench.account("a")
+        store.openProject(at: try bench.folder("alpha"), in: account)
+        await store.endAll()
+        await bench.show(account)
+        #expect(bench.terminals.allSatisfy { $0.started == nil })
+    }
+}

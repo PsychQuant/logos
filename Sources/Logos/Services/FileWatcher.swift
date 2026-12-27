@@ -80,7 +80,7 @@ public final class FileWatcher {
     /// `isolated deinit` (SE-0371, Swift 6.1+) runs on this `@MainActor` type's actor, so `stop()`
     /// — which invalidates + releases the stream — is reachable. `stop()` is idempotent, so an
     /// owner that already called it on unbind/teardown (`PDFLivePreviewModel.unbind`,
-    /// `WindowUsageModel`) is unaffected; this guarantees cleanup even when they don't.
+    /// `SessionUsageModel`) is unaffected; this guarantees cleanup even when they don't.
     isolated deinit {
         stop()
     }

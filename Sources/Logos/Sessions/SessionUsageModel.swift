@@ -13,16 +13,14 @@ protocol UsageWatching: AnyObject {
 
 extension FileWatcher: UsageWatching {}
 
-/// Per-window live token / context-window usage for the status bar (#47).
+/// Live token / context-window usage of one session, for the status bar (#47).
 ///
-/// Each window (value-based `WindowGroup`, #42) shows its OWN account's claude session usage,
-/// so this is window-scoped — `WindowRoot` owns one and points it at the window's account
-/// config dir. It file-watches that account's session transcript and recomputes on append via
-/// the pure `ClaudeUsageReader`. Read-only over claude's transcript; never touches credentials
-/// (#34). Cost is intentionally NOT here — deferred to #48.
+/// Every pane has one (#152), pointed at the config dir of its account and at its conversation.
+/// It file-watches the transcript and recomputes on append via the pure `ClaudeUsageReader`.
+/// Read-only over claude's transcript; never touches credentials (#34).
 @Observable
 @MainActor
-final class WindowUsageModel {
+final class SessionUsageModel {
     var contextTokens: Int = 0
     var contextMax: Int = 200_000
 
@@ -53,8 +51,8 @@ final class WindowUsageModel {
     @ObservationIgnored private var configDir: String?
     @ObservationIgnored private var watcher: UsageWatching?
 
-    /// #49 Part 2: the id of the claude session this window spawned (via `--session-id`),
-    /// or nil before the terminal reports one / for a session started without an id. The
+    /// #49 Part 2: the id of the conversation the pane is in, or nil while Logos does not
+    /// know it. The
     /// reader binds to `<sessionId>.jsonl` directly when set; when nil (or before that file
     /// exists) the read resolves to no transcript, so the status bar shows empty rather than a
     /// FOREIGN session's tokens (#89 — the newest-mtime fallback that cross-read them is gone).
@@ -97,85 +95,34 @@ final class WindowUsageModel {
 
     @ObservationIgnored private let read: Reader
 
+    /// Called whenever an answer of `claude` was read from the transcript.
+    @ObservationIgnored var onAnswer: () -> Void = {}
+
     /// #91: builds the `FileWatcher` for an account dir. Injected so a test can substitute a spy
     /// and assert `stop()` fires on teardown/deinit; defaults to a real `FileWatcher`.
     typealias MakeWatcher = @MainActor (_ path: String, _ debounce: TimeInterval, _ onChange: @escaping () -> Void) -> UsageWatching
 
     @ObservationIgnored private let makeWatcher: MakeWatcher
 
-    init(read: @escaping Reader = WindowUsageModel.defaultRead,
+    /// - Parameter statusFile: Where the session reports its context window.
+    convenience init(statusFile: String?) {
+        let reader = TranscriptReader(statusFile: statusFile)
+        self.init(read: { await reader.read(configDir: $0, sessionId: $1) })
+    }
+
+    init(read: @escaping Reader,
          makeWatcher: @escaping MakeWatcher = { FileWatcher(path: $0, debounce: $1, callback: $2) }) {
         self.read = read
         self.makeWatcher = makeWatcher
     }
 
-    /// #91: backstop teardown. `WindowRoot.onDisappear` stops the watcher promptly on window
-    /// close, but if it never fires (SwiftUI teardown ordering, or any non-window owner) the
+    /// #91: backstop teardown. The session stops the watcher when it closes, but without that the
     /// `FileWatcher`'s FSEventStream would keep firing into a freed watcher — it derefs an
     /// UNRETAINED `self` (`passUnretained`), a use-after-free. `isolated deinit` (SE-0371, Swift
     /// 6.1+) runs on the main actor, so this `@MainActor` model CAN stop the `@MainActor` watcher
-    /// on dealloc — the blocker the old `FileWatcher` / `WindowRoot` comments described is gone.
+    /// on dealloc — so nothing keeps firing.
     isolated deinit {
         watcher?.stop()
-    }
-
-    /// #83: nonisolated so `defaultRead`'s detached read can log from off the main actor. A
-    /// `Logger` is `Sendable`, and the CI-strict rule that a static on a `@MainActor` type
-    /// inherits `@MainActor` isolation would otherwise make it main-actor-only (see the
-    /// `swift6-mainactor-static-inheritance-ci-skew` note) — `nonisolated` keeps it reachable
-    /// from the detached task.
-    nonisolated private static let log = Logger(subsystem: "app.getlogos.logos", category: "window-usage")
-
-    /// Production reader: resolve the session's transcript (id-addressed when a session id is
-    /// bound, else no transcript → nil; #89) and parse it entirely off the main actor (FS
-    /// enumerate + full-file read + per-line JSON parse). Read-only over claude's own transcript
-    /// tree — never credentials / keychain (#34).
-    nonisolated static let defaultRead: Reader = { configDir, sessionId in
-        await Task.detached(priority: .userInitiated) {
-            guard let url = ClaudeUsageReader.transcriptURL(inConfigDir: configDir, sessionId: sessionId)
-            else { return nil as Snapshot? }
-            // #83: a plain `try?` collapsed "transcript not written yet" (benign, the common case
-            // on every fresh window) with a genuine I/O fault (permission denied, disk error) into
-            // one silent `nil`, so a real failure froze the status-bar usage with no `log show`
-            // trail. Split them: file-absent stays silent, any OTHER error is logged. The contract
-            // is unchanged — every failure still returns `nil`, so the caller retains last-known-good.
-            let contents: String
-            do {
-                contents = try String(contentsOf: url, encoding: .utf8)
-            } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-                return nil as Snapshot?   // not written yet — expected, not a fault
-            } catch {
-                // The transcript path can carry an account identifier, and `localizedDescription`
-                // embeds the file name, so the interpolated error is `.private` (#22 / #34).
-                WindowUsageModel.log.error("transcript read failed: \(error.localizedDescription, privacy: .private)")
-                return nil as Snapshot?
-            }
-            guard let usage = ClaudeUsageReader.parse(transcriptContents: contents)
-            else { return nil as Snapshot? }
-            // #48: cost is summed over the SAME transcript contents already in hand, so the read
-            // stays one FS hit — context is the latest turn's occupancy, cost is every turn.
-            let cost = ClaudeUsageReader.sessionCost(transcriptContents: contents)
-            return Snapshot(
-                contextTokens: usage.contextTokens,
-                // #95: derive the window from the model, not a hardcoded default. The transcript's
-                // `usage.model` gives the family; the account's settings.json (read off-main here)
-                // carries the `[1m]` beta the transcript omits.
-                contextMax: ClaudeUsageReader.contextWindow(
-                    sessionModel: usage.model,
-                    selectedModel: ClaudeUsageReader.selectedModel(inConfigDir: configDir),
-                    observedTokens: usage.contextTokens,
-                    // #113: what the session itself reported, when the channel is installed
-                    // for this account. nil for the system-default account (Logos does not
-                    // write there) — that one keeps the inference ladder below.
-                    reportedWindow: StatusLineChannel.reportedContextWindow(inConfigDir: configDir)),
-                sessionCostUSD: cost.usd,
-                hasUnpricedModel: cost.hasUnpricedModel,
-                modelID: usage.model,
-                effort: usage.effort,
-                cliVersion: usage.version,
-                gitBranch: usage.gitBranch
-            )
-        }.value
     }
 
     /// Display string `<used> / <max>` with k-compaction (mirrors the old StatusBarViewModel format).
@@ -195,12 +142,27 @@ final class WindowUsageModel {
         watcher?.stop()
         watcher = nil
         self.configDir = configDir
-        // #49 Part 2: a switch will spawn a NEW claude session; clear the previous account's
-        // bound session id so the next read resolves to no transcript (#89 — empty, not the old
-        // account's numbers) until the terminal re-binds via setSessionId for the new session.
+        // #49 Part 2: the next read resolves to no transcript (#89 — empty, not another
+        // session's numbers) until `setSessionId` names the conversation.
         self.sessionId = nil
-        // #47 verify (Codex F1): reset to defaults on EVERY switch so a target account with
-        // no transcript / no usage yet never lingers on the PREVIOUS account's tokens.
+        reset()
+        guard let configDir else { return }
+        refresh()
+        // #47 verify (Codex F5): watch the account's `.claude` dir itself — it always exists
+        // (materialized before spawn), unlike `projects/` which claude creates lazily on the
+        // first session. FSEvents is recursive, so this still catches `projects/**/*.jsonl`
+        // appends AND the first-ever transcript.
+        // FileWatcher only WATCHES the parent of the given path — it never creates the
+        // sentinel, so the #34 read-only contract holds.
+        let sentinel = configDir + "/.logos-usage-watch"
+        let w = makeWatcher(sentinel, 0.5) { [weak self] in self?.refresh() }
+        w.start()
+        watcher = w
+    }
+
+    /// Back to a conversation without an answer, so that the numbers of the one before never
+    /// linger (#47 verify, Codex F1).
+    private func reset() {
         contextTokens = 0
         // #95: seed the window from the account's SELECTED model (settings.json `[1m]`) so a fresh
         // 1M account reads 0 / 1M up front, not the hardcoded 200k. settings.json is tiny so this
@@ -212,31 +174,22 @@ final class WindowUsageModel {
         // #48: same reset-on-switch contract for cost — never linger on the previous session's $.
         sessionCostUSD = 0
         hasUnpricedModel = false
-        guard let configDir else { return }
-        refresh()
-        // #47 verify (Codex F5): watch the account's `.claude` dir itself — it always exists
-        // (materialized before spawn), unlike `projects/` which claude creates lazily on the
-        // first session. FSEvents is recursive, so this still catches `projects/**/*.jsonl`
-        // appends AND the first-ever transcript; `refresh()` re-resolves the newest each fire.
-        // FileWatcher only WATCHES the parent of the given path — it never creates the
-        // sentinel, so the #34 read-only contract holds.
-        let sentinel = configDir + "/.logos-usage-watch"
-        let w = makeWatcher(sentinel, 0.5) { [weak self] in self?.refresh() }
-        w.start()
-        watcher = w
+        modelID = nil
+        effort = nil
+        cliVersion = nil
+        gitBranch = nil
     }
 
-    /// #49 Part 2: bind this window's usage to the exact claude session the terminal just
-    /// spawned (reported via `--session-id`). The reader then reads `<sessionId>.jsonl`
-    /// directly instead of guessing newest-mtime. Re-resolvable — safe to call again if the
-    /// window re-spawns claude with a new id.
-    func setSessionId(_ sessionId: String) {
+    /// #49 Part 2: the conversation the pane is in now. The reader then reads `<sessionId>.jsonl`
+    /// directly instead of guessing newest-mtime.
+    func setSessionId(_ sessionId: String?) {
+        if self.sessionId != nil, self.sessionId != sessionId { reset() }
         self.sessionId = sessionId
         guard configDir != nil else { return }
         refresh()
     }
 
-    private func refresh() {
+    func refresh() {
         guard let configDir else { return }
         // Claim the newest generation before the off-main hop. Every terminal assignment
         // below is gated on still owning it, so an older overlapping refresh discarded.
@@ -264,6 +217,7 @@ final class WindowUsageModel {
             self.gitBranch = snapshot.gitBranch
             self.sessionCostUSD = snapshot.sessionCostUSD
             self.hasUnpricedModel = snapshot.hasUnpricedModel
+            self.onAnswer()
         }
     }
 

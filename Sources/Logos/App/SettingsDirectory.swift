@@ -1,0 +1,34 @@
+import Foundation
+
+/// Where Logos keeps its settings when a test starts it, so that the test neither uses nor
+/// changes those of the user.
+enum SettingsDirectory {
+
+    /// The folder after `--settings-directory`.
+    static func requested(by arguments: [String]) -> String? {
+        guard let index = arguments.firstIndex(of: "--settings-directory"),
+              arguments.indices.contains(index + 1), arguments[index + 1].hasPrefix("/")
+        else { return nil }
+        return arguments[index + 1]
+    }
+
+    /// #27: a UI test (`--ui-testing`) gets a new folder for each launch, so that a crash halfway
+    /// cannot leave its settings to the user either. `nil` is the folder of the user.
+    static let ofThisRun: String? = {
+        if let requested = requested(by: CommandLine.arguments) { return requested }
+        guard CommandLine.arguments.contains("--ui-testing") else { return nil }
+        let directory = NSTemporaryDirectory()
+            + "logos-uitesting-settings-\(ProcessInfo.processInfo.processIdentifier)"
+        try? FileManager.default.removeItem(atPath: directory)  // clean slate each launch
+        return directory
+    }()
+
+    /// The last workspace is a user default and not a file, so a test gets defaults of its own.
+    static func lastWorkspace() -> WorkspacePersistence {
+        guard ofThisRun != nil else { return WorkspacePersistence() }
+        let name = "app.getlogos.logos.testing"
+        guard let defaults = UserDefaults(suiteName: name) else { return WorkspacePersistence() }
+        defaults.removePersistentDomain(forName: name)
+        return WorkspacePersistence(defaults: defaults)
+    }
+}

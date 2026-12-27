@@ -11,7 +11,7 @@ import SwiftUI
 /// Both halves come from the transcript the context read already parses, so this segment
 /// costs no additional filesystem work.
 struct ModelStatusItem: View {
-    @Environment(WindowUsageModel.self) private var usage
+    @Environment(SessionUsageModel.self) private var usage
 
     var body: some View {
         if let name = usage.modelDisplayName {
@@ -65,7 +65,7 @@ struct ModelStatusItem: View {
 /// Keeping them apart is what the ruling asked for and also stops a long branch name from
 /// pushing the model off the bar.
 struct SessionEnvironmentStatusItem: View {
-    @Environment(WindowUsageModel.self) private var usage
+    @Environment(SessionUsageModel.self) private var usage
 
     var body: some View {
         if usage.cliVersion != nil || usage.gitBranch != nil {

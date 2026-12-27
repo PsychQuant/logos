@@ -109,36 +109,30 @@ final class ProjectListTests {
     // spectra-scenario: project-list / Opening a project from the menu / the second of two projects
     @Test("the second of two projects")
     func opening() async throws {
-        let base = NSTemporaryDirectory() + "logos-open-\(UUID().uuidString)"
-        defer { try? FileManager.default.removeItem(atPath: base) }
-        let list = ProjectList(persistence: makePersistence())
-        for name in ["Alpha", "Beta"] {
-            try FileManager.default.createDirectory(
-                atPath: "\(base)/\(name)", withIntermediateDirectories: true)
-            try list.add([Project(path: "\(base)/\(name)", name: name)])
-        }
-        func makeWorkspace() -> WorkspaceModel {
-            WorkspaceModel(persistence: WorkspacePersistence(defaults: tracker.make(prefix: "logos.projects")))
-        }
-        let workspace = makeWorkspace()
-        await workspace.openWorkspaceAsync(at: "\(base)/Alpha")
+        let bench = SessionBench()
+        defer { bench.remove() }
+        let account = try bench.account("a"), store = bench.store!
+        let alpha = try bench.folder("alpha"), beta = try bench.folder("beta")
+        try bench.projects.add([Project(path: alpha, name: "Alpha"), Project(path: beta, name: "Beta")])
+        store.openProject(at: alpha, in: account)
 
         // The menu as the File menu shows it, and the action of its second item.
         _ = NSApplication.shared
-        let menu = NSHostingMenu(rootView: OpenProjectMenu(projectList: list, workspace: workspace))
+        let menu = NSHostingMenu(rootView: OpenProjectMenu(store: store) {
+            store.openProject(at: $0.path, in: account)
+        })
         menu.update()
         let items = try #require(menu.items.first?.submenu)
         items.update()
         #expect(items.items.prefix(2).map(\.title) == ["Alpha", "Beta"])
         items.performActionForItem(at: 1)
-        for _ in 0..<100 where workspace.rootNode?.path != list.projects[1].path {
-            try await Task.sleep(for: .milliseconds(20))
-        }
 
-        let viaOpenWorkspace = makeWorkspace()
-        await viaOpenWorkspace.openWorkspaceAsync(at: "\(base)/Beta")
-        #expect(workspace.rootNode?.path == list.projects[1].path)
-        #expect(workspace.rootNode?.path == viaOpenWorkspace.rootNode?.path)
+        let project = try #require(store.sessions(of: account).activeProject)
+        #expect(project.path == beta)
+        #expect(project.tabs.count == 1)
+        let workspace = store.workspace(of: project.path, in: account)
+        await workspace.load()
+        #expect(workspace.files.rootNode?.path == beta)
     }
 
     @Test("the same folder twice in one addition is added once")

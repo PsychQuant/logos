@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import SwiftTerm
 import os
 
@@ -48,6 +48,13 @@ public final class TeedLocalProcessTerminalView: LocalProcessTerminalView {
     /// intentional state, never a frozen pane.
     public var onProcessTerminated: ((Int32?) -> Void)?
 
+    /// Called when the user clicks into the terminal, which gives it the focus.
+    var onClick: (() -> Void)?
+
+    /// Whether the terminal gets the focus together with the Metal renderer. A pane does not
+    /// want that: several terminals can appear at once, and only the active one has the focus.
+    var takesFocusWithMetal = true
+
     /// Injectable Metal-enable action (test seam, renderer-c2-metal-adoption).
     /// Defaults to the SwiftTerm fork's real `setUseMetal(true)`. A test can
     /// substitute a throwing closure to exercise the CoreGraphics fallback (D4)
@@ -55,7 +62,7 @@ public final class TeedLocalProcessTerminalView: LocalProcessTerminalView {
     /// it; never set in production.
     var metalEnabler: (TeedLocalProcessTerminalView) throws -> Void = { try $0.setUseMetal(true) }
 
-    /// #78: set true by the production `SwiftTermView.makeNSView` creation site
+    /// #78: set true by the production creation site, `SwiftTermPaneTerminal`,
     /// when the host process is running in-process unit tests (see
     /// `HostedTestEnvironment`), so a production terminal view brought up by the
     /// app UI inside an app-hosted `xcodebuild test` skips the real GPU Metal
@@ -89,6 +96,11 @@ public final class TeedLocalProcessTerminalView: LocalProcessTerminalView {
         onProcessTerminated?(exitCode)
     }
 
+    public override func mouseDown(with event: NSEvent) {
+        onClick?()
+        super.mouseDown(with: event)
+    }
+
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         enableMetalIfAvailableOnce()
@@ -109,7 +121,7 @@ public final class TeedLocalProcessTerminalView: LocalProcessTerminalView {
         // #78: also short-circuit when a production view is brought up inside a
         // host process running in-process unit tests — the real `setUseMetal(true)`
         // engagement is a bystander crasher there. `isHostedUnitTesting` is set by
-        // the production `makeNSView` seam only, so a directly-constructed test
+        // the production creation site only, so a directly-constructed test
         // view (RendererAdoptionTests) stays false and still drives this path.
         if ProcessInfo.processInfo.environment["LOGOS_DISABLE_METAL"] != nil
             || isHostedUnitTesting {
@@ -128,7 +140,7 @@ public final class TeedLocalProcessTerminalView: LocalProcessTerminalView {
             // navigation has no target. Restore key focus to the terminal so
             // keyboard input and the caret work on the Metal path
             // (renderer-c2-metal-adoption, task 3.1 regression fix).
-            window?.makeFirstResponder(self)
+            if takesFocusWithMetal { window?.makeFirstResponder(self) }
             // Diagnostic for interactive validation: confirms the GPU path
             // engaged rather than silently falling back to CoreGraphics.
             Log.renderer.notice("terminal Metal renderer engaged")

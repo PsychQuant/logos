@@ -1,0 +1,49 @@
+import Foundation
+import Testing
+@testable import Logos
+
+@Suite("Arguments for a conversation")
+struct SessionLaunchTests {
+
+    struct Row: Sendable {
+        let conversation: String?
+        let saved: [String]
+        let added: [String]
+        let asksForReports: Bool
+        let known: String?
+    }
+
+    // spectra-scenario: session-restore / Arguments at launch / arguments by situation
+    @Test("arguments by situation", arguments: [
+        Row(conversation: nil, saved: [], added: ["--session-id", "new"], asksForReports: true, known: "new"),
+        Row(conversation: "1111", saved: [], added: ["--resume", "1111"], asksForReports: true, known: "1111"),
+        Row(conversation: nil, saved: ["--settings", "s.json"], added: ["--session-id", "new"], asksForReports: false, known: "new"),
+        Row(conversation: nil, saved: ["--session-id", "3333"], added: [], asksForReports: true, known: nil),
+        Row(conversation: "1111", saved: ["--continue"], added: [], asksForReports: true, known: nil),
+        Row(conversation: "1111", saved: ["--resume=4444"], added: [], asksForReports: true, known: nil)
+    ])
+    func argumentsBySituation(_ row: Row) {
+        let launch = SessionLaunch(continuing: row.conversation, newID: "new", saved: row.saved)
+        let reports = row.asksForReports ? ["--settings", ConversationReports.settings] : []
+        #expect(launch.arguments == row.added + reports)
+        #expect(launch.conversation == row.known)
+        #expect(launch.asksForReports == row.asksForReports)
+    }
+
+    @Test("other spellings also decide the conversation", arguments: [
+        "-c", "-r", "-r4444", "--fork-session", "--session-id=3333", "--from-pr"
+    ])
+    func otherSpellings(_ argument: String) {
+        let launch = SessionLaunch(continuing: "1111", newID: "new", saved: ["--verbose", argument])
+        #expect(launch.conversation == nil)
+        #expect(!launch.arguments.contains("--resume"))
+    }
+
+    @Test("an argument that only starts the same decides nothing")
+    func similarArguments() {
+        let launch = SessionLaunch(
+            continuing: nil, newID: "new", saved: ["--setting-sources", "user", "--resumes"])
+        #expect(launch.conversation == "new")
+        #expect(launch.asksForReports)
+    }
+}

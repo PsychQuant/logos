@@ -59,6 +59,10 @@ enum StatusLineChannel {
         "\(configDir)/\(reportFilename)"
     }
 
+    /// Names the file for one pane, because sessions of one account share the config dir and
+    /// would overwrite each other's report (#152). Without it the report goes to `reportPath`.
+    static let reportVariable = "LOGOS_STATUS_REPORT"
+
     static func helperPath(inConfigDir configDir: String) -> String {
         "\(configDir)/\(helperFilename)"
     }
@@ -74,7 +78,9 @@ enum StatusLineChannel {
         # session. Prints nothing on purpose: Logos renders the readout in its own status
         # bar, so emitting text here would add an unrequested row to the terminal.
         # Remove the "statusLine" key from this account's settings.json to disable.
-        cat > '\(reportPath).tmp' 2>/dev/null && mv -f '\(reportPath).tmp' '\(reportPath)' 2>/dev/null
+        report="$\(reportVariable)"
+        [ -n "$report" ] || report='\(reportPath)'
+        cat > "$report.$$" 2>/dev/null && mv -f "$report.$$" "$report" 2>/dev/null
         exit 0
         """
     }
@@ -100,8 +106,12 @@ enum StatusLineChannel {
                 guard existing["_owner"] as? String == ownerMarker else {
                     return .declinedForeignStatusLine
                 }
-                if existing["command"] as? String == helperPath(inConfigDir: configDir),
-                   FileManager.default.isExecutableFile(atPath: helperPath(inConfigDir: configDir)) {
+                let helper = helperPath(inConfigDir: configDir)
+                // An earlier Logos wrote another script.
+                let script = helperScript(reportPath: reportPath(inConfigDir: configDir))
+                if existing["command"] as? String == helper,
+                   FileManager.default.isExecutableFile(atPath: helper),
+                   (try? String(contentsOfFile: helper, encoding: .utf8)) == script {
                     return .alreadyInstalled
                 }
             }
@@ -151,13 +161,13 @@ enum StatusLineChannel {
         try? FileManager.default.removeItem(atPath: reportPath(inConfigDir: configDir))
     }
 
-    /// The context window the session most recently reported, or `nil` when it has not reported
+    /// The context window a session most recently reported into this file, or `nil` when it has not reported
     /// one yet (fresh session, channel not installed, or a payload we could not read).
     ///
     /// A non-positive size is treated as no signal rather than displayed — the same refusal to
     /// render a nonsensical number that #110 established for the usage bars.
-    static func reportedContextWindow(inConfigDir configDir: String) -> Int? {
-        guard let data = try? Data(contentsOf: URL(fileURLWithPath: reportPath(inConfigDir: configDir))),
+    static func reportedContextWindow(inFile path: String) -> Int? {
+        guard let data = FileManager.default.contents(atPath: path),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let window = obj["context_window"] as? [String: Any],
               let size = window["context_window_size"] as? Int,

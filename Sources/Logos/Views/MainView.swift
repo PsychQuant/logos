@@ -1,15 +1,29 @@
 import SwiftUI
 
+/// The content of a window: the project its account has open, with the files of that project.
 struct MainView: View {
+    @Environment(SessionStore.self) private var store
+    @Environment(WindowAccountSelection.self) private var window
+
+    var body: some View {
+        let account = window.accountId ?? ""
+        let workspace = store.workspace(
+            of: store.sessions(of: account).activeProject?.path, in: account)
+        ProjectView(project: workspace.path)
+            .environment(workspace.files)
+            .environment(workspace.preview)
+            .task(id: ObjectIdentifier(workspace)) { await workspace.load() }
+    }
+}
+
+private struct ProjectView: View {
+    let project: String?
 
     @Environment(WindowLayoutState.self) private var layout
     @Environment(ActivityBarSelection.self) private var activityBar
-    @Environment(StatusBarViewModel.self) private var statusBar
     @Environment(WorkspaceModel.self) private var workspace
 
     var body: some View {
-        @Bindable var layout = layout
-
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 ActivityBarView()
@@ -23,7 +37,7 @@ struct MainView: View {
                     }
                 }
 
-                MainAreaView()
+                MainAreaView(project: project)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .frame(maxHeight: .infinity)
@@ -39,26 +53,21 @@ struct MainView: View {
             }
 
             Divider()
-            StatusBarView()
+            SessionStatusBar()
         }
         .overlay(alignment: .top) {
-            // #9: surface load failures instead of a silent blank state.
-            if let error = workspace.lastError {
-                errorBanner(error.message)
+            VStack(spacing: 0) {
+                SessionNoticeBanner()
+                // #9: surface load failures instead of a silent blank state.
+                if let error = workspace.lastError {
+                    errorBanner(error.message)
+                }
             }
         }
-        // #100: every successful workspace open reveals the file explorer (VS Code
-        // parity, user-confirmed policy). Observes the monotonic loadCount — not
-        // `roots` — so a same-path reopen also fires, and it heals the broken
-        // persisted sub-threshold width at launch (auto-load → reveal).
-        // Known limits (#100 verify): workspace/layout/activityBar are app-global
-        // (N:1 window model, #98), so this fires in every open window at once; and
-        // it force-switches the active tab to Files — harmless while Search/Sessions
-        // are placeholders, revisit when a real Search panel carries state.
-        .onChange(of: workspace.loadCount) {
-            activityBar.reveal(.files)
-            layout.revealSidebar()
-        }
+        // #100: a workspace that opens brings back a sidebar that was dragged shut, which nothing
+        // else would at launch. It observes the monotonic loadCount — not `roots` — so a
+        // same-path reopen also fires. The panel stays the one the user chose (#152).
+        .onChange(of: workspace.loadCount) { layout.revealSidebar() }
     }
 
     @ViewBuilder

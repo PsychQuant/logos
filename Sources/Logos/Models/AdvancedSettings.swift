@@ -17,8 +17,8 @@ public final class AdvancedSettings {
     private static let filename = "advanced.json"
 
     @ObservationIgnored private var _claudePathOverride: String?
-    /// Setting this notifies no view: the settings field sets it at every keystroke, and the
-    /// terminal restarts `claude` when the path changes. `adopt(_:)` does notify.
+    /// Setting this notifies no view: the settings field sets it at every keystroke. `adopt(_:)`
+    /// does notify. Sessions that run keep the program they started with (#152).
     public var claudePathOverride: String? {
         get {
             _ = adoptedLaunches
@@ -105,12 +105,15 @@ public final class AdvancedSettings {
     }
 
     /// What a terminal starts with these settings.
+    /// - Parameter sessionArguments: See `SessionLaunch`.
     func processConfig(
-        executablePath: String, account: Account?, workingDirectory: String?,
+        executablePath: String, account: Account?, sessionArguments: [String] = [],
+        workingDirectory: String?,
         baseEnvironment: [String: String], gatewayBaseURL: URL?
     ) -> ClaudeProcessConfig {
         ClaudeProcessConfig(
-            executablePath: executablePath, account: account, extraArgs: claudeExtraArgs,
+            executablePath: executablePath, account: account,
+            extraArgs: sessionArguments + claudeExtraArgs,
             workingDirectory: workingDirectory, baseEnvironment: baseEnvironment,
             gatewayBaseURL: gatewayBaseURL)
     }

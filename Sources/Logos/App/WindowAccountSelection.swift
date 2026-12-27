@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 
 /// Per-window account binding (#42). Each window of the value-based `WindowGroup`
@@ -16,6 +17,11 @@ final class WindowAccountSelection {
     /// whenever the account list changes — e.g. this window's account was deleted — so a
     /// window is never stranded on a dead id (#42 verify, DA-1).
     var accountId: String?
+
+    /// Tells the windows apart: a terminal is in one of them only (#152).
+    let id = UUID()
+    /// The tab whose name is being edited in this window.
+    var renamingTab: UUID?
 
     init(accountId: String? = nil) {
         self.accountId = accountId
