@@ -43,7 +43,7 @@ private struct SessionTab: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            SessionLabel(tab: tab, account: account)
+            SessionLabel(tab: tab, account: account, isActive: isActive)
                 .frame(maxWidth: 220, alignment: .leading)
                 .fixedSize(horizontal: true, vertical: false)
             Button("Close", systemImage: "xmark") {
@@ -90,10 +90,7 @@ struct SessionActions: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onTapGesture {
-                store.change(account) { $0.select(tab: tab.id) }
-                store.session(for: tab.activePaneID, of: account).requestFocus()
-            }
+            .onTapGesture { store.select(tab, of: account) }
             .contextMenu {
                 Button("Rename…") {
                     store.change(account) { $0.select(tab: tab.id) }
@@ -101,7 +98,6 @@ struct SessionActions: ViewModifier {
                 }
                 Button("Close") { SessionClosing.close(tab: tab, of: account, in: store) }
             }
-            .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -109,33 +105,50 @@ struct SessionActions: ViewModifier {
 struct SessionLabel: View {
     let tab: TabRecord
     let account: String
+    let isActive: Bool
 
     @Environment(SessionStore.self) private var store
     @Environment(WindowAccountSelection.self) private var window
 
     var body: some View {
-        let session = store.session(for: tab.activePaneID, of: account)
-        let title = tab.title
         let runs = store.isRunning(anyOf: tab.layout.paneIDs)
-        HStack(spacing: 6) {
-            Image(systemName: runs ? "circle.fill" : "circle")
-                .font(.system(size: 7))
-                .foregroundStyle(runs ? .green : .secondary)
-                .accessibilityLabel(runs ? Text("Running") : Text("Not running"))
-            if window.renamingTab == tab.id {
-                SessionNameField(name: title) { name in
-                    // An unchanged title of the terminal does not become a name.
-                    if let name, name != title { store.change(account) { $0.rename(tab: tab.id, to: name) } }
-                    window.renamingTab = nil
-                    session.requestFocus()
-                }
-            } else {
-                Text(title)
+        if window.renamingTab == tab.id {
+            HStack(spacing: 6) {
+                RunningSign(runs: runs)
+                SessionNameField(name: tab.title, onEnd: endRenaming)
+            }
+        } else {
+            HStack(spacing: 6) {
+                RunningSign(runs: runs)
+                Text(tab.title)
                     .font(.caption)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
+            // A tap is nothing that VoiceOver could do, so it needs an element with actions.
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { store.select(tab, of: account) }
+            .accessibilityAction(named: "Rename") { window.renamingTab = tab.id }
         }
+    }
+
+    private func endRenaming(_ name: String?) {
+        // An unchanged title of the terminal does not become a name.
+        if let name, name != tab.title { store.change(account) { $0.rename(tab: tab.id, to: name) } }
+        window.renamingTab = nil
+        store.session(for: tab.activePaneID, of: account).requestFocus()
+    }
+}
+
+private struct RunningSign: View {
+    let runs: Bool
+
+    var body: some View {
+        Image(systemName: runs ? "circle.fill" : "circle")
+            .font(.system(size: 7))
+            .foregroundStyle(runs ? .green : .secondary)
+            .accessibilityLabel(runs ? Text("Running") : Text("Not running"))
     }
 }
 

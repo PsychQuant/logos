@@ -14,6 +14,8 @@ final class SessionStore {
     private var accounts: [String: AccountSessions]
     /// The account of every pane whose `claude` runs.
     private var running: [UUID: String] = [:]
+    /// Keeps macOS from slowing Logos down while a session runs.
+    @ObservationIgnored private(set) var activity: (any NSObjectProtocol)?
     /// What the user has to know, oldest first.
     private(set) var notices: [String] = []
 
@@ -94,6 +96,12 @@ final class SessionStore {
             }
             isSavingFailing = true
         }
+    }
+
+    /// Shows the tab and lets the user type in it.
+    func select(_ tab: TabRecord, of account: String) {
+        change(account) { $0.select(tab: tab.id) }
+        session(for: tab.activePaneID, of: account).requestFocus()
     }
 
     func dismissNotice() {
@@ -266,6 +274,15 @@ extension SessionStore: PaneKeeper {
 
     func runningChanged(_ session: PaneSession) {
         running[session.id] = session.isRunning ? session.accountID : nil
+        if running.isEmpty {
+            activity.map(ProcessInfo.processInfo.endActivity)
+            activity = nil
+        } else if activity == nil {
+            // Without a window in front, macOS slows an app until its terminals hardly read
+            // what `claude` prints. The Mac may still sleep.
+            activity = ProcessInfo.processInfo.beginActivity(
+                options: .userInitiatedAllowingIdleSystemSleep, reason: "claude is running")
+        }
     }
 
     func focused(_ session: PaneSession) {

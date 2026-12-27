@@ -26,7 +26,7 @@ Every account SHALL have its own projects, tabs and panes, and a window SHALL sh
 
 ### Requirement: A session runs whether or not it is shown
 
-A pane SHALL start its `claude` when it is shown for the first time, and SHALL keep the same `claude` and the same terminal from then on, also while its tab, its project or its window is not shown. When a window that shows the pane again has the same size, the terminal SHALL show what arrived in the meantime.
+A pane SHALL start its `claude` when it is shown for the first time, and SHALL keep the same `claude` and the same terminal from then on, also while its tab, its project or its window is not shown. When a window that shows the pane again has the same size, the terminal SHALL show what arrived in the meantime. While a session runs, Logos SHALL ask macOS not to slow it down in the background, and SHALL NOT keep the Mac from sleeping.
 
 #### Scenario: Moving between tabs
 
@@ -38,6 +38,17 @@ A pane SHALL start its `claude` when it is shown for the first time, and SHALL k
 - **GIVEN** three tabs of which only the first was shown
 - **WHEN** the second is shown, then the first again
 - **THEN** one `claude` was started for the first and one for the second, none for the third, and none was ended
+
+#### Scenario: Sessions in the background
+
+- **WHEN** another app is in front, or no window is open
+- **THEN** Logos goes on at full speed for as long as a session runs
+
+##### Example: one session
+
+- **GIVEN** one session
+- **WHEN** its `claude` starts, and later ends
+- **THEN** Logos asks not to be slowed down between the two, and at no other time
 
 #### Scenario: Two windows with one account
 

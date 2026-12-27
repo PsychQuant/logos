@@ -78,7 +78,8 @@ private struct ProjectSection: View {
             .accessibilityIdentifier("logos.sidebar.project")
 
             ForEach(tabs) { tab in
-                SessionLabel(tab: tab, account: account)
+                SessionLabel(
+                    tab: tab, account: account, isActive: isActive && tab.id == activeTab)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, 26)
                     .padding(.trailing, 8)

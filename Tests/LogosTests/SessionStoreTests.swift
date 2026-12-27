@@ -220,6 +220,18 @@ final class SessionStoreTests {
         #expect(projects(a).count == 1)
     }
 
+    // spectra-scenario: agent-sessions / Sessions in the background / one session
+    @Test("one session")
+    func background() async throws {
+        let a = try bench.account("a")
+        store.openProject(at: try bench.folder("alpha"), in: a)
+        #expect(store.activity == nil)
+        await bench.show(a)
+        #expect(store.activity != nil)
+        bench.terminals[0].onExit(0)
+        #expect(store.activity == nil)
+    }
+
     @Test("quitting ends every session and keeps the arrangement")
     func quitting() async throws {
         let a = try bench.account("a"), b = try bench.account("b"), alpha = try bench.folder("alpha")
