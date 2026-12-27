@@ -190,6 +190,30 @@ final class SessionStoreTests {
         #expect(store.runningCount(of: a) == 1)
     }
 
+    @Test("the usage of a pane is read for the folder in which its claude works")
+    func usageFolder() async throws {
+        let a = try bench.account("a"), alpha = try bench.folder("alpha")
+        store.openProject(at: alpha, in: a)
+        await bench.show(a)
+        #expect(bench.usageFolders == [alpha])
+    }
+
+    // spectra-scenario: session-restore / The account of the first window / the account used last
+    @Test("the account used last")
+    func launchAccount() async throws {
+        let a = try bench.account("a"), b = try bench.account("b")
+        store.openProject(at: try bench.folder("alpha"), in: a)
+        #expect(store.launchAccount == nil)
+        store.frontAccount = a
+        store.frontAccount = b
+        bench.restart()
+        #expect(store.launchAccount == b)
+        #expect(projects(a).count == 1)
+        // A window that is opened later shows the default account.
+        await store.startUp(in: b, arguments: [], currentDirectory: "/")
+        #expect(store.launchAccount == nil)
+    }
+
     @Test("quitting ends every session and keeps the arrangement")
     func quitting() async throws {
         let a = try bench.account("a"), b = try bench.account("b"), alpha = try bench.folder("alpha")

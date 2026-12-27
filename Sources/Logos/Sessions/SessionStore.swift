@@ -31,7 +31,11 @@ final class SessionStore {
     @ObservationIgnored private var workspaces: [WorkspaceKey: ProjectWorkspace] = [:]
     @ObservationIgnored private(set) var isQuitting = false
     /// The account of the window used last, whose project the Settings window is about.
-    var frontAccount: String?
+    var frontAccount: String? {
+        didSet { if frontAccount != oldValue { save() } }
+    }
+    /// The account of the first window, unless that window is open already.
+    var launchAccount: String? { hasStartedUp ? nil : frontAccount }
 
     private struct WorkspaceKey: Hashable {
         let account: String
@@ -48,6 +52,7 @@ final class SessionStore {
         file = SessionStateFile(persistence: persistence)
         let saved = file.load()
         accounts = saved.accounts
+        frontAccount = saved.frontAccount
         isFirstLaunch = saved.isFirstLaunch
         if let name = saved.keptFile {
             notices.append(
@@ -73,7 +78,7 @@ final class SessionStore {
 
     private func save() {
         do {
-            try file.save(accounts)
+            try file.save(accounts, frontAccount: frontAccount)
             isSavingFailing = false
         } catch {
             Log.session.error("sessions could not be saved: \(String(describing: error))")
@@ -180,7 +185,8 @@ final class SessionStore {
     func session(for pane: UUID, of account: String) -> PaneSession {
         if let known = live[pane] { return known }
         let session = PaneSession(
-            id: pane, accountID: account, services: services, keeper: self,
+            id: pane, accountID: account, folder: sessions(of: account).pane(pane)?.folder,
+            services: services, keeper: self,
             predecessor: ending[pane])
         live[pane] = session
         return session

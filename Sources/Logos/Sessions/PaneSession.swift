@@ -82,9 +82,12 @@ final class PaneSession: Identifiable {
     @ObservationIgnored private var holdsGateway = false
     @ObservationIgnored private var returningGateway: Task<Void, Never>?
 
-    /// - Parameter predecessor: What still ends the session that was in this pane before.
+    /// - Parameters:
+    ///   - folder: Where `claude` works.
+    ///   - predecessor: What still ends the session that was in this pane before.
     init(
-        id: UUID, accountID: String, services: PaneServices, keeper: any PaneKeeper,
+        id: UUID, accountID: String, folder: String?, services: PaneServices,
+        keeper: any PaneKeeper,
         predecessor: Task<Void, Never>? = nil
     ) {
         self.id = id
@@ -92,7 +95,7 @@ final class PaneSession: Identifiable {
         self.services = services
         self.keeper = keeper
         self.predecessor = predecessor
-        usage = services.makeUsage(id, keeper.record(of: id)?.folder)
+        usage = services.makeUsage(id, folder)
         usage.onAnswer = { [weak self] in self?.markUsed() }
     }
 

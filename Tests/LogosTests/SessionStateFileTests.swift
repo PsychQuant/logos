@@ -37,8 +37,8 @@ struct SessionStateFileTests {
         sessions.open("/work/beta")
         sessions.open("/work/alpha")
 
-        try file.save(["account": sessions])
-        #expect(file.load() == .init(accounts: ["account": sessions], isFirstLaunch: false))
+        try file.save(["account": sessions], frontAccount: "account")
+        #expect(file.load() == .init(accounts: ["account": sessions], frontAccount: "account"))
     }
 
     // spectra-scenario: session-restore / A file that cannot be used / files that are kept
@@ -67,7 +67,7 @@ struct SessionStateFileTests {
         var sessions = AccountSessions()
         sessions.open("/work/alpha")
         sessions.addTab(in: "/work/alpha")
-        try file.save(["account": sessions])
+        try file.save(["account": sessions], frontAccount: nil)
         let text = try String(contentsOfFile: path, encoding: .utf8)
         let id = try #require(sessions.activePane?.id.uuidString)
         // The id in one place no longer names a pane of the tab.

@@ -19,6 +19,17 @@ Logos SHALL save the projects, tabs, panes, sizes, names, active tab and pane, f
 - **WHEN** the arrangement is saved and read back
 - **THEN** it is equal to the one that was saved
 
+#### Scenario: The account of the first window
+
+- **WHEN** Logos starts again
+- **THEN** the window that opens shows the account of the window that was used last, and a window opened later shows the default account
+
+##### Example: the account used last
+
+- **GIVEN** accounts A and B, and a window of B that was used after a window of A
+- **WHEN** Logos quits and starts again
+- **THEN** the first window shows B, and the sessions of A are kept
+
 #### Scenario: A file that cannot be used
 
 - **WHEN** `sessions.json` is damaged or was written by a newer Logos

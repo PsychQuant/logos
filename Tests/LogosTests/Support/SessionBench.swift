@@ -65,7 +65,11 @@ final class SessionBench {
         var transcripts: Set<String> = []
         var makeTerminal: @MainActor () -> any PaneTerminal = { FakeTerminal() }
         var grace = Duration.seconds(5)
+        var usageFolders: [String?] = []
     }
+
+    /// Where the transcripts of the sessions are expected.
+    var usageFolders: [String?] { knobs.usageFolders }
 
     /// In the order they were made, since the store was.
     var terminals: [FakeTerminal] { knobs.terminals }
@@ -131,7 +135,11 @@ final class SessionBench {
                     return terminal
                 },
                 hasTranscript: { [knobs] _, id in knobs.transcripts.contains(id) },
-                makeUsage: { _, _ in SessionUsageModel(read: { _, _ in nil }, makeWatcher: { _, _, _ in NoWatcher() }) },
+                makeUsage: { [knobs] _, folder in
+                    knobs.usageFolders.append(folder)
+                    return SessionUsageModel(
+                        read: { _, _ in nil }, makeWatcher: { _, _, _ in NoWatcher() })
+                },
                 makeWatcher: { _, _, _ in NoWatcher() },
                 grace: { [knobs] in knobs.grace }))
     }

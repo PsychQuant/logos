@@ -68,7 +68,9 @@ struct WindowRoot: View {
     }
 
     private func noteFrontAccount() {
-        if activeState == .key || store.frontAccount == nil { store.frontAccount = selection.accountId }
+        let isKnown = WindowAccountResolver.resolve(
+            selected: store.frontAccount, accounts: accountManager.accounts) != nil
+        if activeState == .key || !isKnown { store.frontAccount = selection.accountId }
     }
 
     /// #113: make sure this window's account reports its own context window.
@@ -93,7 +95,7 @@ struct WindowRoot: View {
     private func seedIfNeeded() {
         guard selection.accountId == nil else { return }
         selection.accountId = WindowAccountResolver.seed(
-            presented: presentedAccountID,
+            presented: presentedAccountID ?? store.launchAccount,
             default: accountManager.activeAccountId,
             accounts: accountManager.accounts
         )
