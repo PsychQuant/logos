@@ -88,7 +88,7 @@ code:
 ---
 ### Requirement: A project opens as the workspace
 
-The File menu and the sidebar SHALL list the saved projects, and choosing one SHALL show its sessions and its folder in the front window. A project without sessions SHALL get one when it is chosen. Open Workspace SHALL add the folder or workspace file it opens to the list and choose it; both need an account, because the sessions belong to one. When the list cannot be saved, the folder SHALL open all the same, with a notice, and the sidebar SHALL show it for as long as it has tabs. There is no command to add the open folder, because opening adds it. Picking what is open already, in the panel or in the File menu, SHALL read it again, also when it could not be read before, and picking nothing SHALL change nothing. Logos SHALL start with the projects in the sidebar, and a project opened from the menu SHALL be seen there, which then shows the projects; all windows share what the sidebar shows, and the files stay one click away. Without a project, a window SHALL offer to open a folder and SHALL NOT start `claude`, which would work in the folder of the system Logos was started in. A project SHALL be removed from the list without touching the folder itself, also when there is no account; when it has tabs in any account, the user SHALL agree first, and it leaves the list after their sessions have ended. A saved tab whose project is not in the list, as after saving only one of the two files, SHALL still be shown with its project, so that no conversation is lost.
+The File menu and the sidebar SHALL list the saved projects, and choosing one SHALL show its sessions and its folder in the front window. A project without sessions SHALL get one when it is chosen. Open Workspace SHALL add the folder or workspace file it opens to the list and choose it; both need an account, because the sessions belong to one. When the list cannot be saved, the folder SHALL open all the same, with a notice, and the sidebar SHALL show it for as long as it has tabs. A folder opened at launch SHALL be added too, so there is no command to add the open folder. Without an account, the sidebar SHALL list the projects without opening them. Picking what is open already, in the panel or in the File menu, SHALL read it again, also when it could not be read before, and picking nothing SHALL change nothing. Logos SHALL start with the projects in the sidebar, and a project opened from the menu SHALL be seen there, which then shows the projects; all windows share what the sidebar shows, and the files stay one click away. Without a project, a window SHALL offer to open a folder and SHALL NOT start `claude`, which would work in the folder of the system Logos was started in. A project SHALL be removed from the list without touching the folder itself, also when there is no account; when it has tabs in any account, the user SHALL agree first, and it leaves the list after their sessions have ended. A saved tab whose project is not in the list, as after saving only one of the two files, SHALL still be shown with its project, so that no conversation is lost.
 
 #### Scenario: Opening a project from the menu
 
@@ -135,7 +135,7 @@ The File menu and the sidebar SHALL list the saved projects, and choosing one SH
 - **THEN** the folder is shown
 
 <!-- @trace
-source: idd-152-fix4
+source: idd-152-fix5
 updated: 2026-12-27
 code:
   - README.md

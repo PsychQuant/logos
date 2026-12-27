@@ -37,7 +37,7 @@ code:
 ---
 ### Requirement: A session runs whether or not it is shown
 
-A pane SHALL start its `claude` when it is shown for the first time, and SHALL keep the same `claude` and the same terminal from then on, also while its tab, its project or its window is not shown. When a window that shows the pane again has the same size, the terminal SHALL show what arrived in the meantime. While a session runs, Logos SHALL ask macOS not to slow it down in the background, and SHALL NOT keep the Mac from sleeping.
+A pane SHALL start its `claude` when it is shown for the first time, or, when none was found then, once imported settings say where it is, and SHALL keep the same `claude` and the same terminal from then on, also while its tab, its project or its window is not shown. When a window that shows the pane again has the same size, the terminal SHALL show what arrived in the meantime. While a session runs, Logos SHALL ask macOS not to slow it down in the background, and SHALL NOT keep the Mac from sleeping.
 
 #### Scenario: Moving between tabs
 
@@ -74,7 +74,7 @@ A pane SHALL start its `claude` when it is shown for the first time, and SHALL k
 
 
 <!-- @trace
-source: idd-152-multi-session
+source: idd-152-fix5
 updated: 2026-12-27
 code:
   - README.md
@@ -292,7 +292,7 @@ code:
 ---
 ### Requirement: The status bar and usage window describe the sessions
 
-The model, context and cost in the status bar SHALL be those of the active pane. Sessions of one account SHALL NOT overwrite each other's context size. The usage window SHALL mark an account as in use with the number of its running sessions, and SHALL NOT mark one without any.
+The model, context and cost in the status bar SHALL be those of the active pane. Sessions of one account SHALL NOT overwrite each other's context size. The usage window SHALL mark an account as in use with the number of its running sessions, and SHALL NOT mark one without any. The script that reports the size of the context window belongs to Logos, which SHALL bring it up to date when it differs; the user changes the status line in the settings of `claude`, which Logos leaves alone when it finds one.
 
 #### Scenario: Two sessions of one account
 
@@ -318,7 +318,7 @@ The model, context and cost in the status bar SHALL be those of the active pane.
 
 
 <!-- @trace
-source: idd-152-multi-session
+source: idd-152-fix5
 updated: 2026-12-27
 code:
   - README.md
