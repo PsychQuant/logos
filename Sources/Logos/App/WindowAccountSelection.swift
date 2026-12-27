@@ -20,8 +20,19 @@ final class WindowAccountSelection {
 
     /// Tells the windows apart: a terminal is in one of them only (#152).
     let id = UUID()
-    /// The tab whose name is being edited in this window.
-    var renamingTab: UUID?
+    /// The tab whose name is being edited in this window, and where. Two fields would take the
+    /// focus from each other.
+    var renaming: Renaming?
+
+    struct Renaming: Equatable {
+        let tab: UUID
+        let place: Place
+    }
+
+    /// Where the window shows the tabs.
+    enum Place {
+        case tabBar, sidebar
+    }
 
     init(accountId: String? = nil) {
         self.accountId = accountId

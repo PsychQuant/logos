@@ -102,7 +102,7 @@ enum SessionCommand: Hashable {
         case .newTab: store.addTab(in: account)
         case .closePane: SessionClosing.close(pane: tab.activePaneID, of: account, in: store)
         case .reopenTab: store.change(account) { $0.reopenTab() }
-        case .renameTab: window.renamingTab = tab.id
+        case .renameTab: window.renaming = .init(tab: tab.id, place: .tabBar)
         case .nextTab: store.change(account) { $0.selectTab(offset: 1) }
         case .previousTab: store.change(account) { $0.selectTab(offset: -1) }
         case .tab(let number): store.change(account) { $0.selectTab(number: number) }

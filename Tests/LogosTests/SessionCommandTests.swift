@@ -62,7 +62,7 @@ final class SessionCommandTests {
         #expect(store.sessions(of: account).activeTab?.id == tabs()[0].id)
         perform(.nextTab)
         perform(.renameTab)
-        #expect(window.renamingTab == tabs()[1].id)
+        #expect(window.renaming == .init(tab: tabs()[1].id, place: .tabBar))
         perform(.closePane)
         #expect(tabs().count == 1)
         perform(.reopenTab)

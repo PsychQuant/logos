@@ -78,16 +78,8 @@ private struct ProjectSection: View {
             .accessibilityIdentifier("logos.sidebar.project")
 
             ForEach(tabs) { tab in
-                SessionLabel(
+                SidebarSession(
                     tab: tab, account: account, isActive: isActive && tab.id == activeTab)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, 26)
-                    .padding(.trailing, 8)
-                    .padding(.vertical, 3)
-                    .background(Color.accentColor.opacity(isActive && tab.id == activeTab ? 0.2 : 0))
-                    .contentShape(.rect)
-                    .modifier(SessionActions(tab: tab, account: account))
-                    .accessibilityIdentifier("logos.sidebar.session")
             }
         }
     }
@@ -97,5 +89,49 @@ private struct ProjectSection: View {
         let isEmpty = tabs.isEmpty
         store.openProject(at: project.path, in: account)
         if !isEmpty { store.addTab(in: account) }
+    }
+}
+
+private struct SidebarSession: View {
+    let tab: TabRecord
+    let account: String
+    let isActive: Bool
+
+    @Environment(SessionStore.self) private var store
+    @Environment(WindowAccountSelection.self) private var window
+
+    var body: some View {
+        if window.renaming == .init(tab: tab.id, place: .sidebar) {
+            SessionNameEditor(tab: tab, account: account)
+                .modifier(SidebarRow(isActive: isActive))
+        } else {
+            Button {
+                store.select(tab, of: account)
+            } label: {
+                SessionLabel(tab: tab)
+                    .modifier(SidebarRow(isActive: isActive))
+            }
+            .buttonStyle(.plain)
+            .modifier(SessionActions(tab: tab, account: account, place: .sidebar))
+            .accessibilityAddTraits(isActive ? .isSelected : [])
+            .accessibilityAction(named: "Rename") {
+                window.renaming = .init(tab: tab.id, place: .sidebar)
+            }
+            .accessibilityIdentifier("logos.sidebar.session")
+        }
+    }
+}
+
+private struct SidebarRow: ViewModifier {
+    let isActive: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 26)
+            .padding(.trailing, 8)
+            .padding(.vertical, 3)
+            .background(Color.accentColor.opacity(isActive ? 0.2 : 0))
+            .contentShape(.rect)
     }
 }
