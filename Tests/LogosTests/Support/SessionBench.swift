@@ -144,6 +144,13 @@ final class SessionBench {
                 grace: { [knobs] in knobs.grace }))
     }
 
+    /// Leaves a report as the hook of `claude` does.
+    func report(_ conversation: String, for pane: UUID) throws {
+        let reports = ConversationReports(directory: directory + "/reports")
+        try #"{"session_id":"\#(conversation)"}"#.write(
+            toFile: reports.conversationFile(of: pane), atomically: true, encoding: .utf8)
+    }
+
     private final class NoWatcher: UsageWatching {
         func start() {}
         func stop() {}

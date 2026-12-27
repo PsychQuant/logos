@@ -7,6 +7,8 @@ struct PaneRecord: Codable, Equatable, Identifiable, Sendable {
     var conversation: String?
     /// `claude` has answered in this conversation, so there is something to continue.
     var isUsed = false
+    /// What `claude` calls the conversation. Tells the tabs apart that did not start yet.
+    var title: String?
 
     init(id: UUID = UUID(), folder: String) {
         self.id = id
@@ -35,8 +37,8 @@ struct TabRecord: Codable, Equatable, Identifiable, Sendable {
     var activePane: PaneRecord { panes.first { $0.id == activePaneID }! }
     var shownPaneIDs: [UUID] { filledPaneID.map { [$0] } ?? layout.paneIDs }
 
-    func title(fromTerminal title: String?) -> String {
-        name ?? title?.trimmed ?? URL(fileURLWithPath: activePane.folder).lastPathComponent
+    var title: String {
+        name ?? activePane.title ?? URL(fileURLWithPath: activePane.folder).lastPathComponent
     }
 
     mutating func split(_ side: PaneLayout.Side) {

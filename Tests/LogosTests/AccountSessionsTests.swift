@@ -43,11 +43,9 @@ struct AccountSessionsTests {
     @Test("name and position")
     func renamingAndMoving() {
         var (sessions, tabs) = threeTabs()
-        func shown() -> [String] {
-            sessions.activeProject!.tabs.map {
-                $0.title(fromTerminal: $0.id == tabs[0] ? "Reading files" : nil)
-            }
-        }
+        func shown() -> [String] { sessions.activeProject!.tabs.map(\.title) }
+        let pane = sessions.activeProject!.tabs[0].activePaneID
+        sessions.update(pane: pane) { $0.title = "Reading files" }
         sessions.rename(tab: tabs[0], to: "Docs")
         sessions.move(tab: tabs[0], to: 2)
         #expect(shown() == ["B", "C", "Docs"])
@@ -60,7 +58,7 @@ struct AccountSessionsTests {
         var sessions = AccountSessions()
         sessions.open("/work/alpha")
         sessions.addTab(in: "/work/alpha")
-        #expect(sessions.activeTab?.title(fromTerminal: "  ") == "alpha")
+        #expect(sessions.activeTab?.title == "alpha")
     }
 
     @Test("tabs are chosen by number and in turn")

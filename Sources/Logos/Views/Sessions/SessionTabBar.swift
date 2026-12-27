@@ -115,7 +115,7 @@ struct SessionLabel: View {
 
     var body: some View {
         let session = store.session(for: tab.activePaneID, of: account)
-        let title = tab.title(fromTerminal: session.title)
+        let title = tab.title
         let runs = store.isRunning(anyOf: tab.layout.paneIDs)
         HStack(spacing: 6) {
             Image(systemName: runs ? "circle.fill" : "circle")

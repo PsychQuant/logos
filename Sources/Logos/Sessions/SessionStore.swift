@@ -34,8 +34,10 @@ final class SessionStore {
     var frontAccount: String? {
         didSet { if frontAccount != oldValue { save() } }
     }
-    /// The account of the first window, unless that window is open already.
-    var launchAccount: String? { hasStartedUp ? nil : frontAccount }
+    @ObservationIgnored private var windows: Set<UUID> = []
+    /// The account for a window that is not opened for a certain one. While another window is open,
+    /// that is up to the settings.
+    var accountOfNextWindow: String? { windows.isEmpty ? frontAccount : nil }
 
     private struct WorkspaceKey: Hashable {
         let account: String
@@ -59,6 +61,9 @@ final class SessionStore {
                 "The saved tabs could not be read, so Logos starts without them. They are kept as \(name) in the settings folder.")
         }
     }
+
+    func windowOpened(_ window: UUID) { windows.insert(window) }
+    func windowClosed(_ window: UUID) { windows.remove(window) }
 
     // MARK: Records
 

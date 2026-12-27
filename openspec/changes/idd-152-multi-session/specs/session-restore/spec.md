@@ -6,7 +6,7 @@ Defines what Logos saves about the sessions and how each `claude` continues afte
 
 ### Requirement: The arrangement of sessions is saved
 
-Logos SHALL save the projects, tabs, panes, sizes, names, active tab and pane, folders and conversations of every account in `sessions.json` after each change, and SHALL show the same arrangement after a relaunch. The file SHALL be replaced as a whole. It SHALL NOT hold anything that was said in a conversation.
+Logos SHALL save the projects, tabs, panes, sizes, names, active tab and pane, folders and conversations of every account in `sessions.json` after each change, and SHALL show the same arrangement after a relaunch. The file SHALL be replaced as a whole. Of a conversation it SHALL hold its id and the title `claude` gave it, and nothing that was said in it.
 
 #### Scenario: Relaunch
 
@@ -19,16 +19,27 @@ Logos SHALL save the projects, tabs, panes, sizes, names, active tab and pane, f
 - **WHEN** the arrangement is saved and read back
 - **THEN** it is equal to the one that was saved
 
-#### Scenario: The account of the first window
+#### Scenario: The account of the only window
 
-- **WHEN** Logos starts again
-- **THEN** the window that opens shows the account of the window that was used last, and a window opened later shows the default account
+- **WHEN** a window opens while no other window is open, at launch or later
+- **THEN** it shows the account of the window that was used last, and a window that opens beside another one shows the default account
 
 ##### Example: the account used last
 
 - **GIVEN** accounts A and B, and a window of B that was used after a window of A
 - **WHEN** Logos quits and starts again
 - **THEN** the first window shows B, and the sessions of A are kept
+
+#### Scenario: Tabs that did not start yet
+
+- **WHEN** Logos starts again
+- **THEN** a tab shows the title its conversation had, although its `claude` was not started
+
+##### Example: a title read back
+
+- **GIVEN** a tab whose `claude` called the conversation `Fix login`
+- **WHEN** Logos starts again, and later the pane goes to another conversation
+- **THEN** the tab is called `Fix login` before anything starts, and after the change no longer
 
 #### Scenario: A file that cannot be used
 

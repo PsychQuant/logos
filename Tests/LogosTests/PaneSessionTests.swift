@@ -239,13 +239,33 @@ final class PaneSessionTests {
     }
 
     @Test("the title loses its moving sign", arguments: [
-        ("✳ Fix login", "Fix login"), ("⠂ Fix login", "Fix login"), ("Fix login", "Fix login"), ("✳ ", nil)
-    ] as [(String, String?)])
-    func titles(raw: String, shown: String?) async throws {
+        ("✳ Fix login", "Fix login"), ("⠂ Fix login", "Fix login"), ("Fix login", "Fix login"),
+        // Neither says what the session is about.
+        ("✳ ", "alpha"), ("✳ Claude Code", "alpha")
+    ])
+    func titles(raw: String, shown: String) async throws {
+        let account = try bench.account("a")
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        await bench.show(account)
+        bench.terminals[0].onTitle(raw)
+        #expect(bench.store.sessions(of: account).activeTab?.title == shown)
+    }
+
+    // spectra-scenario: session-restore / Tabs that did not start yet / a title read back
+    @Test("a title read back")
+    func titleAfterRelaunch() async throws {
         let account = try bench.account("a")
         bench.store.openProject(at: try bench.folder("alpha"), in: account)
         let session = try #require(await bench.show(account).first)
-        bench.terminals[0].onTitle(raw)
-        #expect(session.title == shown)
+        bench.terminals[0].onTitle("✳ Fix login")
+        bench.restart()
+        #expect(bench.store.sessions(of: account).activeTab?.title == "Fix login")
+        #expect(bench.terminals.isEmpty)
+
+        // Another conversation is about something else.
+        await bench.show(account)
+        try bench.report("22222222-2222-2222-2222-222222222222", for: session.id)
+        bench.store.session(for: session.id, of: account).readReport()
+        #expect(bench.store.sessions(of: account).activeTab?.title == "alpha")
     }
 }

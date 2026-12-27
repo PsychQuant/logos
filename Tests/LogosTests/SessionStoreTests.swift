@@ -198,20 +198,26 @@ final class SessionStoreTests {
         #expect(bench.usageFolders == [alpha])
     }
 
-    // spectra-scenario: session-restore / The account of the first window / the account used last
+    // spectra-scenario: session-restore / The account of the only window / the account used last
     @Test("the account used last")
-    func launchAccount() async throws {
+    func accountOfOnlyWindow() throws {
         let a = try bench.account("a"), b = try bench.account("b")
         store.openProject(at: try bench.folder("alpha"), in: a)
-        #expect(store.launchAccount == nil)
+        #expect(store.accountOfNextWindow == nil)
+        let first = UUID(), second = UUID()
+        store.windowOpened(first)
         store.frontAccount = a
+        store.windowOpened(second)
         store.frontAccount = b
+        // Another window shows the default account.
+        #expect(store.accountOfNextWindow == nil)
+        store.windowClosed(first)
+        #expect(store.accountOfNextWindow == nil)
+        store.windowClosed(second)
+        #expect(store.accountOfNextWindow == b)
         bench.restart()
-        #expect(store.launchAccount == b)
+        #expect(store.accountOfNextWindow == b)
         #expect(projects(a).count == 1)
-        // A window that is opened later shows the default account.
-        await store.startUp(in: b, arguments: [], currentDirectory: "/")
-        #expect(store.launchAccount == nil)
     }
 
     @Test("quitting ends every session and keeps the arrangement")

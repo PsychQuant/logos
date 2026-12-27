@@ -58,8 +58,6 @@ final class PaneSession: Identifiable {
     private(set) var state = State.idle {
         didSet { if (oldValue == .running) != isRunning { keeper?.runningChanged(self) } }
     }
-    /// The title `claude` gave its terminal, without the sign that moves while it works.
-    private(set) var title: String?
     private(set) var terminal: (any PaneTerminal)?
     /// The window that shows the terminal, which can be in one place only.
     private(set) var window: UUID?
@@ -211,7 +209,6 @@ final class PaneSession: Identifiable {
             accounts: services.accounts, sessionState: sessionState)
         self.terminal = terminal
         self.process = process
-        title = nil
 
         // A process can end while it starts, so everything it leads to must be ready.
         usage.track(configDir: account.usageConfigDir)
@@ -251,6 +248,7 @@ final class PaneSession: Identifiable {
         keeper?.update(id) {
             $0.conversation = conversation
             $0.isUsed = false
+            $0.title = nil
         }
     }
 
@@ -259,11 +257,14 @@ final class PaneSession: Identifiable {
         keeper?.update(id) { $0.isUsed = true }
     }
 
+    /// Keeps the title of the terminal, without the sign that moves while `claude` works.
     private func handleTitle(_ title: String) {
         let signs = title.prefix { "✳✶✻✽✢·*".contains($0) || ("\u{2800}"..."\u{28FF}").contains($0) }
         let shown = title.dropFirst(signs.count).trimmingCharacters(in: .whitespaces)
-        let new = shown.isEmpty ? nil : shown
-        if self.title != new { self.title = new }
+        // Until the conversation is about something, `claude` gives its own name.
+        guard !shown.isEmpty, shown != "Claude Code" else { return }
+        guard let record = keeper?.record(of: id), record.title != shown else { return }
+        keeper?.update(id) { $0.title = shown }
     }
 
     private func handleExit(_ code: Int32?) {

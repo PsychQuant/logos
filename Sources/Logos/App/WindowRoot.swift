@@ -24,13 +24,16 @@ struct WindowRoot: View {
             .focusedSceneValue(\.sessionWindow, selection)
             .navigationTitle(windowTitle)
             .onAppear(perform: seedIfNeeded)
+            .onDisappear { store.windowClosed(selection.id) }
             // Mirror the window-local selection back to the presented value so that IF
             // the OS restores the window it can reopen on the same account. Scene
             // restoration is not yet opted-in (#43), so this may currently be inert —
             // it is harmless either way. Setting `presentedAccountID` never feeds back
             // into `selection.accountId`, so there is no cycle.
-            .onChange(of: selection.accountId) { _, newValue in
+            .onChange(of: selection.accountId) { oldValue, newValue in
                 presentedAccountID = newValue
+                // The window used last can change its account while another app is in front.
+                if store.frontAccount == oldValue { store.frontAccount = newValue }
                 prepareAccount()
             }
             .onChange(of: activeState) { noteFrontAccount() }
@@ -93,9 +96,10 @@ struct WindowRoot: View {
     /// Seed once per window. Guards on `nil` so a SwiftUI re-render (or a window the
     /// user already switched) never re-seeds over the live selection.
     private func seedIfNeeded() {
+        defer { store.windowOpened(selection.id) }
         guard selection.accountId == nil else { return }
         selection.accountId = WindowAccountResolver.seed(
-            presented: presentedAccountID ?? store.launchAccount,
+            presented: presentedAccountID ?? store.accountOfNextWindow,
             default: accountManager.activeAccountId,
             accounts: accountManager.accounts
         )
