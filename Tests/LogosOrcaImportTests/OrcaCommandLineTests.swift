@@ -102,7 +102,7 @@ struct OrcaCommandLineTests {
         ("setsid BASH -l claude", .startsAnotherProgram),
         ("/opt/my-agent A=1 claude", .startsAnotherProgram),
         ("'FOO=1' claude", .setsEnvironment),
-        ("claude -- -report", .fixedSession),
+        ("claude -- -report", .endsOptions),
         ("claude; rm x", .needsShell),
         (#"claude "unclosed"#, .needsShell),
         ("claude --session-id 1", .fixedSession),
@@ -163,6 +163,21 @@ struct OrcaCommandLineTests {
         (nil, "--model $X", nil), ("claude --verbose", "", ["--verbose"])
     ] as [(String?, String?, [String]?)])
     func empty(command: String?, arguments: String?, expected: [String]?) throws {
-        #expect(try read(command: command, arguments: arguments).0.arguments == expected)
+        let settings = try read(command: command, arguments: arguments).0
+        #expect(settings.arguments == expected)
+        #expect(settings.notImported == (arguments == "--model $X"
+            ? [.init(name: "agentDefaultArgs", reason: .needsShell)] : []))
+    }
+
+    @Test("a command that is dropped takes its own arguments with it")
+    func dropped() throws {
+        var (settings, _) = try read(
+            command: "claude --verbose --dangerously-skip-permissions", arguments: "--model opus")
+        #expect(settings.arguments == ["--verbose", "--model", "opus"])
+        #expect(settings.requestsPermissionBypass)
+        settings.dropCommand()
+        #expect(settings.program == nil)
+        #expect(settings.arguments == ["--model", "opus"])
+        #expect(!settings.requestsPermissionBypass)
     }
 }

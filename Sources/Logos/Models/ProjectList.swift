@@ -59,7 +59,7 @@ public final class ProjectList {
     }
 
     private func save(_ proposed: [Project]) throws {
-        try persistence.save(proposed, to: Self.filename)
+        try persistence.save(proposed, to: Self.filename, isReplacing: true)
         projects = proposed
     }
 

@@ -5,11 +5,10 @@ import Foundation
 /// would expand, redirect or chain is refused rather than passed on as a literal.
 enum OrcaCommandLine {
 
-    /// These start `claude` in one particular session, with a prompt, or without a terminal
-    /// at all. They are of no use as a default for every launch, and after `--` Logos could
-    /// not add options of its own.
+    /// These start `claude` in one particular session, or without a terminal at all. They are
+    /// of no use as a default for every launch.
     private static let sessionOptions: Set<String> = [
-        "--session-id", "--resume", "--continue", "--print", "--"
+        "--session-id", "--resume", "--continue", "--print"
     ]
     /// Programs that start the one named in their arguments, some of them with other
     /// variables or through a shell.
@@ -30,6 +29,9 @@ enum OrcaCommandLine {
         }
         guard !options.contains(where: holdsJSON) else {
             throw .inlineSettings
+        }
+        guard !options.contains("--") else {
+            throw .endsOptions
         }
         guard !options.contains(where: choosesSession) else {
             throw .fixedSession

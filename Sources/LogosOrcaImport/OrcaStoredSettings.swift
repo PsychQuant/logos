@@ -20,7 +20,8 @@ struct OrcaStoredSettings {
     var arguments: OrcaValue?
     var projects: [Project] = []
 
-    init(_ connection: OrcaDatabaseConnection) throws {
+    /// - Parameter file: The settings file, which can choose a theme that is stored here.
+    init(_ connection: OrcaDatabaseConnection, file: OrcaSettingsFile = .init()) throws {
         guard case .integer(let version) = try connection.rows("PRAGMA user_version").first?.first
         else { throw OrcaImportError.notADatabase }
         guard version == OrcaProfileDatabase.supportedVersion else {
@@ -47,13 +48,17 @@ struct OrcaStoredSettings {
             }
             let value: OrcaValue = switch type {
             case "object": .object(try Self.colors(at: "$.\(setting.rawValue)", connection))
-            case "array": .list(try Self.themes(at: "$.\(setting.rawValue)", connection))
+            case "array":
+                .list(try Self.themes(
+                    [.terminalThemeDark, .terminalThemeLight].compactMap {
+                        (file.value(of: $0) ?? values[$0.rawValue])?.string
+                    }, at: "$.\(setting.rawValue)", connection))
             case "true": .bool(true)
             case "false": .bool(false)
             case _ where setting.isOnlyReported: .bool(true)
             default: Self.value(row[1])
             }
-            values[setting.rawValue] = setting.accepts(value) ? value : .refused
+            values[setting.rawValue] = setting.isOnlyReported || setting.accepts(value) ? value : .refused
         }
         command = try Self.claudeEntry(of: OrcaSettingName.commands, connection)
         arguments = try Self.claudeEntry(of: OrcaSettingName.arguments, connection)
@@ -76,15 +81,27 @@ struct OrcaStoredSettings {
         try texts(OrcaPalette.colorNames, at: path, connection)
     }
 
-    /// The user's own themes, with nothing but their names and colors.
+    /// The user's own themes that a slot uses, with nothing but their names and colors.
     private static func themes(
-        at path: String, _ connection: OrcaDatabaseConnection
+        _ used: [String], at path: String, _ connection: OrcaDatabaseConnection
     ) throws -> [OrcaValue] {
-        let count = try connection.rows("""
-            SELECT json_array_length(payload, ?) FROM profile_state_documents WHERE domain = 'settings'
-            """, [path]).first?.first
-        guard case .integer(let count) = count else { return [] }
-        return try (0..<count).map { index in
+        let text = { (field: String) in
+            "CASE json_type(value, '$.\(field)') WHEN 'text' THEN json_extract(value, '$.\(field)') END"
+        }
+        // The name of a theme in a slot, as `OrcaTerminalThemes.custom` makes it.
+        let list = Array(repeating: "?", count: used.count).joined(separator: ", ")
+        let rows = try connection.rows("""
+            SELECT position FROM (
+                SELECT CAST(key AS INTEGER) AS position, \(text("id")) AS id,
+                       ifnull(\(text("source")), 'manual') AS source
+                FROM profile_state_documents, json_each(payload, ?)
+                WHERE domain = 'settings' AND type = 'object')
+            WHERE 'custom:' || CASE WHEN instr(id, ':') THEN id ELSE source || ':' || id END IN (\(list))
+            ORDER BY position
+            """, [path] + used)
+        return try rows.compactMap { row -> Int? in
+            if case .integer(let index) = row[0] { index } else { nil }
+        }.map { index in
             var theme = try texts(["id", "name", "source"], at: "\(path)[\(index)]", connection)
             theme["terminal"] = .object(try colors(at: "\(path)[\(index)].terminal", connection))
             return .object(theme)

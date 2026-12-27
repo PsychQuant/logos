@@ -1,4 +1,5 @@
 import Foundation
+import LogoSwitch
 
 public struct SettingsPersistence {
 
@@ -15,13 +16,22 @@ public struct SettingsPersistence {
         self.directory = directory
     }
 
-    public func save<T: Encodable>(_ value: T, to filename: String) throws {
+    /// - Parameter isReplacing: Write a new file and put it in the place of the present one,
+    ///   so that a failure halfway leaves the present one whole. A link stays, and the file
+    ///   it leads to is replaced.
+    public func save<T: Encodable>(
+        _ value: T, to filename: String, isReplacing: Bool = false
+    ) throws {
         try FileManager.default.createDirectory(
             atPath: directory,
             withIntermediateDirectories: true
         )
         let data = try Self.encode(value)
-        try data.write(to: URL(fileURLWithPath: "\(directory)/\(filename)"))
+        let path = "\(directory)/\(filename)"
+        guard isReplacing, FileManager.default.fileExists(atPath: path) else {
+            return try data.write(to: URL(fileURLWithPath: path))
+        }
+        try data.write(to: URL(fileURLWithPath: RealPath.of(path)), options: .atomic)
     }
 
     static func encode<T: Encodable>(_ value: T) throws -> Data {

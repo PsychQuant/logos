@@ -41,13 +41,16 @@ public final class TerminalConfig {
         set { appearance[keyPath: setting] = newValue }
     }
 
-    /// The scrollback lines for a number field. A number with a fraction is not taken.
+    /// The scrollback lines for a number field.
     var scrollbackNumber: Double {
         get { Double(appearance.scrollbackLines) }
-        set {
-            if let lines = Int(exactly: newValue) { appearance.scrollbackLines = lines }
-        }
+        set { appearance.scrollbackLines = Int(newValue) }
     }
+
+    static let scrollbackField = NumberField(
+        range: Double(TerminalAppearance.scrollbackLineCounts.lowerBound)
+            ... Double(TerminalAppearance.scrollbackLineCounts.upperBound),
+        isWhole: true)
 
     /// The folder of the settings files, which all models share.
     var directory: String { persistence.directory }

@@ -1,5 +1,4 @@
 import Foundation
-import LogoSwitch
 
 /// Turns the two sources of an Orca profile into checked settings.
 struct OrcaSettingsReader {
@@ -16,7 +15,7 @@ struct OrcaSettingsReader {
         readProjects(into: &result)
 
         let known = Set(OrcaSettingName.allCases.map(\.rawValue))
-            .union([OrcaSettingName.commands, OrcaSettingName.arguments])
+            .union([OrcaSettingName.commands, OrcaSettingName.arguments, OrcaSettingName.projects])
         let others = Set(stored.names + file.otherNames).subtracting(known).sorted()
         result.notImported += file.otherNames.filter(known.contains).sorted()
             .map { .init(name: $0, reason: .notFromFile) }
@@ -65,11 +64,23 @@ struct OrcaSettingsReader {
         }
     }
 
-    /// The names in a CSS font list, without their quotes.
+    /// The names in a CSS font list, without their quotes. A comma inside quotes is part of a
+    /// name.
     private static func families(_ list: String) -> [String] {
-        list.split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespaces.union(.init(charactersIn: "\"'"))) }
-            .filter { !$0.isEmpty }
+        var names = [""]
+        var quote: Character?
+        for character in list {
+            if character == quote {
+                quote = nil
+            } else if quote == nil, "\"'".contains(character) {
+                quote = character
+            } else if quote == nil, character == "," {
+                names.append("")
+            } else {
+                names[names.count - 1].append(character)
+            }
+        }
+        return names.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
     private func readPalettes(into result: inout OrcaSettings) {
@@ -80,10 +91,9 @@ struct OrcaSettingsReader {
         let isSplit = value(.terminalColorOverridesSplit, &result)?.bool == true
         // Orca used to have one set of overrides for both slots, and still reads such a
         // profile the way it looked then.
-        if light == nil, !isSplit, result.theme != .dark,
-           result.usesSeparateLightPalette != false {
-            light = dark
-        }
+        let sharesDark = light == nil && !isSplit && result.theme != .dark
+            && result.usesSeparateLightPalette != false
+        if sharesDark { light = dark }
         result.darkPalette = palette(.dark, .terminalThemeDark, custom, overrides: dark, &result)
         result.lightPalette = palette(
             .light, .terminalThemeLight, custom, overrides: light ?? [:], &result)
@@ -91,7 +101,7 @@ struct OrcaSettingsReader {
         let hasColor = { (colors: [String: OrcaValue]) in
             colors.values.contains { OrcaTerminalThemes.color($0) != nil }
         }
-        let isDarkUsed = result.darkPalette != nil || light == dark && result.lightPalette != nil
+        let isDarkUsed = result.darkPalette != nil || sharesDark && result.lightPalette != nil
         if !isDarkUsed, hasColor(dark) {
             result.notImported.append(
                 .init(name: "terminalColorOverrides", reason: .colorsWithoutTheme))
@@ -142,11 +152,10 @@ struct OrcaSettingsReader {
         }
         if let words = words(
             stored.arguments, OrcaSettingName.arguments, startsWithProgram: false, &result) {
+            result.defaultArguments = words
             arguments = (arguments ?? []) + words
         }
-        if let arguments {
-            (result.arguments, result.requestsPermissionBypass) = PermissionBypass.separate(from: arguments)
-        }
+        result.setArguments(arguments)
     }
 
     private func words(

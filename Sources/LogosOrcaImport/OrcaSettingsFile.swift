@@ -17,6 +17,8 @@ struct OrcaSettingsFile {
             settings[setting.rawValue] = setting
         }
 
+    init() {}
+
     init(contentsOf url: URL) throws {
         guard FileManager.default.fileExists(atPath: url.path) else { return }
         guard let data = try? Data(contentsOf: url),

@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import Logos
 
@@ -137,10 +138,17 @@ struct TerminalConfigTests {
     func scrollbackNumber() {
         let config = TerminalConfig(persistence: SettingsPersistence(
             directory: NSTemporaryDirectory() + "logos-lines-\(UUID().uuidString)"))
-        config.scrollbackNumber = 1.9
-        #expect(config.scrollbackLines == 500)
-        config.scrollbackNumber = 900
+        // What the field in Settings reads and writes.
+        let entry = TerminalConfig.scrollbackField.entry(
+            Binding(get: { config.scrollbackNumber }, set: { config.scrollbackNumber = $0 }))
+        for typed in [1.9, -0.5, 1_000_000.5] {
+            entry.wrappedValue = typed
+            #expect(config.scrollbackLines == 500)
+        }
+        entry.wrappedValue = 900
         #expect(config.scrollbackLines == 900)
+        entry.wrappedValue = 2_000_000
+        #expect(config.scrollbackLines == 1_000_000)
     }
 
     private func load(_ json: String) throws -> TerminalConfig {

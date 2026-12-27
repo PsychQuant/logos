@@ -133,6 +133,11 @@ final class OrcaImportModel: Identifiable {
     func show(_ orca: OrcaSettings) {
         skipped = orca.notImported.map { Skipped(name: $0.name, reason: $0.reason.description) }
         otherSettings = orca.otherSettings
+        var orca = orca
+        if let program = orca.program, let reason = refusal(of: program) {
+            skipped.append(Skipped(name: "agentCmdOverrides", reason: reason))
+            orca.dropCommand()
+        }
         changes = (themeChanges(orca) + fontChanges(orca) + cursorChanges(orca)
             + colorChanges(orca) + otherTerminalChanges(orca) + launchChanges(orca)
             + projectChanges(orca)).map(\.telling)
@@ -288,8 +293,8 @@ final class OrcaImportModel: Identifiable {
             new: "\(new.x.formatted()) × \(new.y.formatted())"
         ) {
             // The other direction may have been changed since the preview.
-            if let x = orca.paddingX { $0.appearance.paddingX = x }
-            if let y = orca.paddingY { $0.appearance.paddingY = y }
+            if new.x != old.x { $0.appearance.paddingX = new.x }
+            if new.y != old.y { $0.appearance.paddingY = new.y }
         }]
     }
 
@@ -314,20 +319,18 @@ final class OrcaImportModel: Identifiable {
         return changes
     }
 
-    private func programChanges(_ orca: OrcaSettings) -> [Change] {
-        guard let program = orca.program else { return [] }
+    /// Why this program for `claude` cannot be used here, or nil when it can.
+    private func refusal(of program: String) -> String? {
         guard let path = machine.locateProgram(program) else {
-            skipped.append(Skipped(
-                name: "agentCmdOverrides", reason: "The program for claude is not on this Mac."))
-            return []
+            return "The program for claude is not on this Mac."
         }
         // The name can be a link to a shell.
-        guard !OrcaSettings.startsAnotherProgram(RealPath.of(path)) else {
-            skipped.append(Skipped(
-                name: "agentCmdOverrides",
-                reason: NotImported.Reason.startsAnotherProgram.description))
-            return []
-        }
+        return OrcaSettings.startsAnotherProgram(RealPath.of(path))
+            ? NotImported.Reason.startsAnotherProgram.description : nil
+    }
+
+    private func programChanges(_ orca: OrcaSettings) -> [Change] {
+        guard let path = orca.program.flatMap(machine.locateProgram) else { return [] }
         let old = advanced.claudePathOverride ?? machine.locateProgram("claude")
         guard path != old else { return [] }
         return [Change(
@@ -344,7 +347,15 @@ final class OrcaImportModel: Identifiable {
                 reason: "\(orca.projects.count - present.count) whose folder no longer exists."))
         }
         let imported = present.map { Project(path: $0.path, name: $0.name) }
-        let added = projects.adding(imported).dropFirst(projects.projects.count)
+        let all = projects.adding(imported)
+        let names = Dictionary(
+            all.map { (RealPath.of($0.path), $0.name) }, uniquingKeysWith: { first, _ in first })
+        let renamed = imported.count { names[RealPath.of($0.path)] != $0.name }
+        if renamed > 0 {
+            skipped.append(Skipped(
+                name: "repos", reason: "\(renamed) whose folder is in the list under another name."))
+        }
+        let added = all.dropFirst(projects.projects.count)
         guard !added.isEmpty else { return [] }
         return [Change(
             id: .projects, title: "Projects",

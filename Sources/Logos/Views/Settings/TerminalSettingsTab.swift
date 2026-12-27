@@ -56,11 +56,8 @@ struct TerminalSettingsTab: View {
                     "Vertical padding", value: $config.paddingY, in: TerminalAppearance.paddings,
                     step: 1)
                 NumberRow(
-                    "Scrollback lines",
-                    value: $config.scrollbackNumber,
-                    in: Double(TerminalAppearance.scrollbackLineCounts.lowerBound)
-                        ... Double(TerminalAppearance.scrollbackLineCounts.upperBound),
-                    step: 500)
+                    "Scrollback lines", value: $config.scrollbackNumber,
+                    field: TerminalConfig.scrollbackField, step: 500)
                 Picker("Option key", selection: $config.optionKey) {
                     ForEach(OptionKeyBehavior.allCases) { Text($0.displayName).tag($0) }
                 }
@@ -76,31 +73,29 @@ struct TerminalSettingsTab: View {
 private struct NumberRow: View {
     let label: String
     @Binding var value: Double
-    let range: ClosedRange<Double>
+    let field: NumberField
     let step: Double
 
-    init(_ label: String, value: Binding<Double>, in range: ClosedRange<Double>, step: Double) {
+    init(_ label: String, value: Binding<Double>, field: NumberField, step: Double) {
         self.label = label
         self._value = value
-        self.range = range
+        self.field = field
         self.step = step
     }
 
-    private var clamped: Binding<Double> {
-        Binding(
-            get: { value },
-            set: { value = min(max($0, range.lowerBound), range.upperBound) })
+    init(_ label: String, value: Binding<Double>, in range: ClosedRange<Double>, step: Double) {
+        self.init(label, value: value, field: NumberField(range: range), step: step)
     }
 
     var body: some View {
         LabeledContent(label) {
             HStack {
-                TextField(label, value: clamped, format: .number.precision(.fractionLength(0...2)))
+                TextField(label, value: field.entry($value), format: .number.precision(.fractionLength(0...2)))
                     .labelsHidden()
                     .multilineTextAlignment(.trailing)
                     .monospacedDigit()
                     .frame(width: 80)
-                Stepper(label, value: clamped, in: range, step: step)
+                Stepper(label, value: field.entry($value), in: field.range, step: step)
                     .labelsHidden()
             }
         }

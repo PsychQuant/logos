@@ -44,10 +44,22 @@ struct SettingsBatch {
                 // Written into a second copy, so that permissions and access list stay.
                 try manager.copyItem(at: place, to: new)
             } else {
-                manager.createFile(
-                    atPath: new.path, contents: nil, attributes: [.posixPermissions: 0o600])
+                try Self.createPrivateFile(new)
             }
             try data.write(to: new)
+        }
+
+        /// An empty file that only the user can read. A folder can hand down an access list,
+        /// which counts beside the permissions, so that is removed.
+        private static func createPrivateFile(_ url: URL) throws {
+            let file = open(url.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+            guard file >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+            defer { close(file) }
+            let list = acl_init(0)
+            defer { acl_free(UnsafeMutableRawPointer(list)) }
+            guard let list, acl_set_fd(file, list) == 0 else {
+                throw POSIXError(.init(rawValue: errno) ?? .EIO)
+            }
         }
     }
 

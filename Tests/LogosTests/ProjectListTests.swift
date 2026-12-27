@@ -74,6 +74,23 @@ final class ProjectListTests {
         #expect(Project(path: "/work/a/../b/", name: "").path == "/work/b")
     }
 
+    @Test("a saved list is replaced as a whole, also behind a link")
+    func replacedFile() throws {
+        let persistence = makePersistence()
+        let elsewhere = persistence.directory + "-elsewhere.json"
+        try FileManager.default.createDirectory(
+            atPath: persistence.directory, withIntermediateDirectories: true)
+        try "[]".write(toFile: elsewhere, atomically: true, encoding: .utf8)
+        let file = persistence.directory + "/projects.json"
+        try FileManager.default.createSymbolicLink(atPath: file, withDestinationPath: elsewhere)
+        let number = { try FileManager.default.attributesOfItem(atPath: elsewhere)[.systemFileNumber] as? Int }
+        let before = try number()
+        try ProjectList(persistence: persistence).add([Project(path: "/work/a", name: "A")])
+        #expect(try number() != before)
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: file) == elsewhere)
+        #expect(ProjectList(persistence: persistence).projects.map(\.name) == ["A"])
+    }
+
     // spectra-scenario: project-list / The list cannot be saved / file that cannot be written
     @Test("file that cannot be written")
     func failedSave() throws {

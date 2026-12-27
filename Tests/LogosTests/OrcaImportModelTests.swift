@@ -298,6 +298,30 @@ struct OrcaImportModelTests {
         #expect(!FileManager.default.fileExists(atPath: logos.directory))
     }
 
+    @Test("a preview without a difference can be finished too")
+    func nothingToChange() {
+        let logos = Logos()
+        let model = logos.model(OrcaSettings(notImported: [.init(name: "repos", reason: .remoteProjects(1))]))
+        #expect(model.changes.isEmpty)
+        model.apply()
+        #expect(model.phase == .applied(0))
+        #expect(model.skipped.map(\.name) == ["repos"])
+    }
+
+    // spectra-scenario: orca-settings-import / Projects that are known already / one folder under another name
+    @Test("one folder under another name")
+    func knownProject() throws {
+        let logos = Logos()
+        try logos.projects.add([Project(path: "/work/a", name: "Alpha"), Project(path: "/work/b", name: "B")])
+        let model = logos.model(orca {
+            $0.projects = [.init(path: "/work/a", name: "Work A"), .init(path: "/work/b", name: "B")]
+        })
+        #expect(model.changes.isEmpty)
+        #expect(model.skipped == [
+            .init(name: "repos", reason: "1 whose folder is in the list under another name.")
+        ])
+    }
+
     // spectra-scenario: orca-settings-import / Arguments that are set to none / arguments are cleared
     @Test("arguments are cleared")
     func clearedArguments() throws {
@@ -315,9 +339,25 @@ struct OrcaImportModelTests {
         let link = NSTemporaryDirectory() + "my-claude-\(UUID().uuidString)"
         try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: "/bin/zsh")
         defer { try? FileManager.default.removeItem(atPath: link) }
-        let model = Logos().model(orca { $0.program = link }, programs: [link: link])
+        let model = Logos().model(orca {
+            $0.program = link
+            $0.arguments = ["--verbose"]
+            $0.requestsPermissionBypass = true
+        }, programs: [link: link])
         #expect(model.changes.isEmpty)
         #expect(model.skipped.map(\.name) == ["agentCmdOverrides"])
+    }
+
+    /// The output of a tool.
+    private func run(_ tool: String, _ arguments: String...) throws -> String {
+        let process = Process(), output = Pipe()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = arguments
+        process.standardOutput = output
+        try process.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return String(decoding: data, as: UTF8.self)
     }
 
     @Test("a replaced file keeps its permissions and its access list")
@@ -325,17 +365,10 @@ struct OrcaImportModelTests {
         let logos = Logos()
         logos.terminal.lineHeight = 1.1
         let file = "\(logos.directory)/terminal.json"
-        for (tool, arguments) in [("/bin/chmod", ["600", file]), ("/bin/chmod", ["+a", "everyone allow read", file])] {
-            let process = try Process.run(URL(fileURLWithPath: tool), arguments: arguments)
-            process.waitUntilExit()
-        }
+        #expect(try run("/bin/chmod", "600", file).isEmpty)
+        #expect(try run("/bin/chmod", "+a", "everyone allow read", file).isEmpty)
         logos.model(orca { $0.lineHeight = 1.3 }).apply()
-        let listing = Process(), output = Pipe()
-        listing.executableURL = URL(fileURLWithPath: "/bin/ls")
-        listing.arguments = ["-le", file]
-        listing.standardOutput = output
-        try listing.run()
-        let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        let text = try run("/bin/ls", "-le", file)
         #expect(text.hasPrefix("-rw-------"))
         #expect(text.contains("everyone allow read"))
         #expect(logos.reloaded().terminal.lineHeight == 1.3)
@@ -344,10 +377,15 @@ struct OrcaImportModelTests {
     @Test("a file the import creates is readable by the user only")
     func newFile() throws {
         let logos = Logos()
+        try FileManager.default.createDirectory(
+            atPath: logos.directory, withIntermediateDirectories: true)
+        // The folder hands down an access list that lets everyone read.
+        #expect(try run("/bin/chmod", "+a", "everyone allow read,file_inherit", logos.directory).isEmpty)
         logos.model(orca { $0.arguments = ["--verbose"] }).apply()
-        let attributes = try FileManager.default.attributesOfItem(
-            atPath: "\(logos.directory)/advanced.json")
-        #expect(attributes[.posixPermissions] as? Int == 0o600)
+        let listing = try run("/bin/ls", "-le", "\(logos.directory)/advanced.json")
+        #expect(listing.hasPrefix("-rw-------"))
+        #expect(!listing.contains("everyone"))
+        #expect(logos.reloaded().advanced.extraArguments == ["--verbose"])
     }
 
     @Test("every kind of change arrives and is saved")
@@ -411,7 +449,12 @@ struct OrcaImportModelTests {
     @Test("settings changed after the preview are kept")
     func laterEdits() {
         let logos = Logos()
-        let model = logos.model(orca { $0.lineHeight = 1.3; $0.paddingX = 2 })
+        // The vertical padding of Orca is that of Logos, so the preview does not change it.
+        let model = logos.model(orca {
+            $0.lineHeight = 1.3
+            $0.paddingX = 2
+            $0.paddingY = logos.terminal.paddingY
+        })
         logos.terminal.fontSize = 20
         logos.terminal.paddingY = 30
         model.apply()

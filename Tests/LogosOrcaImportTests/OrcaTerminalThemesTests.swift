@@ -31,11 +31,14 @@ struct OrcaTerminalThemesTests {
     @Test("overrides that nothing can carry", arguments: [
         (##""terminalThemeDark": "", "terminalColorOverrides": {"red": "#010203"}"##, "terminalColorOverrides"),
         (##""terminalColorOverridesLight": {"red": "#010203"}"##, "terminalColorOverridesLight"),
-        (##""terminalThemeLight": "Builtin Tango Light", "terminalColorOverrides": {"red": "#010203"}"##, nil)
+        (##""terminalThemeLight": "Builtin Tango Light", "terminalColorOverrides": {"red": "#010203"}"##, nil),
+        (##""terminalThemeLight": "Builtin Tango Light", "terminalColorOverridesSplit": true, "terminalColorOverridesLight": {"red": "#010203"}, "terminalColorOverrides": {"red": "#010203"}"##, "terminalColorOverrides")
     ] as [(String, String?)])
     func colorsWithoutTheme(settings json: String, reported: String?) throws {
         let settings = try OrcaFixture().write(settings: "{\(json)}").read()
         #expect(settings.notImported == (reported.map { [.init(name: $0, reason: .colorsWithoutTheme)] } ?? []))
+        // Where there is a theme, the light slot has the color.
+        #expect(settings.lightPalette?.ansi[1] == (json.contains("Tango") ? "#010203" : nil))
     }
 
     // spectra-scenario: orca-settings-import / Resolving a theme / built-in, custom and unknown themes
@@ -50,6 +53,22 @@ struct OrcaTerminalThemesTests {
         #expect(settings.notImported == [
             .init(name: "terminalColorOverrides", reason: .invalidColors(2))
         ])
+    }
+
+    @Test("only the custom themes in use leave the database")
+    func unusedThemes() throws {
+        let fixture = try OrcaFixture().write(settings: """
+            {"terminalThemeDark": "custom:manual:mine", "terminalThemeLight": "custom:manual:other",
+             "terminalCustomThemes": [
+              {"id": "mine", "name": "Mine", "terminal": {"background": "#010203", "foreground": "#ffffff"}},
+              {"id": "manual:other", "name": "MARKER", "terminal": {"background": "#040506", "foreground": "#ffffff"}},
+              {"id": "third", "name": "MARKER"}]}
+            """)
+        try fixture.writeSettingsFile(#"{"terminal.lightTheme": "Builtin Tango Light"}"#)
+        let file = try OrcaSettingsFile(contentsOf: fixture.home.appending(path: ".orca/settings.json"))
+        let stored = try OrcaProfileDatabase(url: fixture.database).read { try OrcaStoredSettings($0, file: file) }
+        #expect(!String(reflecting: stored).contains("MARKER"))
+        #expect(try fixture.read().darkPalette?.background == "#010203")
     }
 
     @Test("a custom theme keeps its colors and gets the rest from the standard ones")

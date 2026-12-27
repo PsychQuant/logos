@@ -104,7 +104,7 @@ struct OrcaSettingsTests {
     func everyField() throws {
         let settings = try OrcaFixture().write(settings: """
             {"theme": "light", "terminalFontSize": 15, "terminalFontWeight": 500,
-             "terminalFontFamily": "\\"JetBrains Mono\\", 'Fira Code', Menlo, monospace",
+             "terminalFontFamily": "\\"JetBrains Mono\\", 'Fira, Code', Menlo,, monospace",
              "terminalLineHeight": 1.25, "terminalCursorStyle": "underline",
              "terminalCursorBlink": false, "terminalCursorOpacity": 0.5,
              "terminalUseSeparateLightTheme": true, "terminalPaddingX": 3, "terminalPaddingY": 5,
@@ -113,7 +113,7 @@ struct OrcaSettingsTests {
         #expect(settings.theme == .light)
         #expect(settings.fontSize == 15)
         #expect(settings.fontWeight == 500)
-        #expect(settings.fontFamilies == ["JetBrains Mono", "Fira Code", "Menlo", "monospace"])
+        #expect(settings.fontFamilies == ["JetBrains Mono", "Fira, Code", "Menlo", "monospace"])
         #expect(settings.lineHeight == 1.25)
         #expect(settings.cursorStyle == .underline)
         #expect(settings.cursorBlinks == false)
@@ -188,7 +188,7 @@ struct OrcaSettingsTests {
             """)
         try fixture.writeSettingsFile(#"{"terminal.fontSize": {"token": "MARKER"}, "terminal.paddingX": "MARKER"}"#)
 
-        let stored = try OrcaProfileDatabase(url: fixture.database).read(OrcaStoredSettings.init)
+        let stored = try OrcaProfileDatabase(url: fixture.database).read { try OrcaStoredSettings($0) }
         #expect(!String(reflecting: stored).contains(marker))
         #expect(!String(reflecting: stored).contains("712"))
         let file = try OrcaSettingsFile(contentsOf: fixture.home.appending(path: ".orca/settings.json"))
@@ -210,15 +210,25 @@ struct OrcaSettingsTests {
     func namesInTheFile() throws {
         let fixture = try OrcaFixture().write(settings: #"{"minimap": true}"#)
         try fixture.writeSettingsFile("""
-            {"editor.minimap": true, "some.token": "MARKER", "agentCmdOverrides": {"claude": "x"}}
+            {"editor.minimap": true, "some.token": "MARKER", "agentCmdOverrides": {"claude": "x"}, "repos": []}
             """)
         let settings = try fixture.read()
         #expect(settings.otherSettings == ["editor.minimap", "minimap"])
         #expect(Set(settings.notImported) == [
             .init(name: "some.token", reason: .holdsSecrets),
-            .init(name: "agentCmdOverrides", reason: .notFromFile)
+            .init(name: "agentCmdOverrides", reason: .notFromFile),
+            .init(name: "repos", reason: .notFromFile)
         ])
         #expect(!String(reflecting: settings).contains("MARKER"))
+    }
+
+    @Test("the bold weight in the settings file has to be a number", arguments: [
+        ("true", NotImported.Reason.invalidValue), ("700", .noSeparateBoldWeight)
+    ])
+    func boldWeightInTheFile(value: String, reason: NotImported.Reason) throws {
+        let fixture = try OrcaFixture().write()
+        try fixture.writeSettingsFile("{\"terminal.boldFontWeight\": \(value)}")
+        #expect(try fixture.read().notImported == [.init(name: "terminalFontWeightBold", reason: reason)])
     }
 
     @Test("entries for claude that are not text are reported and stay in the database")
@@ -226,7 +236,7 @@ struct OrcaSettingsTests {
         let fixture = try OrcaFixture().write(settings: """
             {"agentCmdOverrides": {"claude": {"token": "MARKER"}}, "agentDefaultArgs": {"claude": 3}}
             """)
-        let stored = try OrcaProfileDatabase(url: fixture.database).read(OrcaStoredSettings.init)
+        let stored = try OrcaProfileDatabase(url: fixture.database).read { try OrcaStoredSettings($0) }
         #expect(!String(reflecting: stored).contains("MARKER"))
         #expect(try fixture.read().notImported == [
             .init(name: "agentCmdOverrides", reason: .invalidValue),

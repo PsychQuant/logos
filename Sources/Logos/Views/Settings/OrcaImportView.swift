@@ -126,7 +126,6 @@ struct OrcaImportView: View {
                     .keyboardShortcut(.cancelAction)
                 Button("Import") { model.apply() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(model.changes.isEmpty)
                     .accessibilityIdentifier("logos.orcaImport.apply")
             } else {
                 Button("Close") { dismiss() }

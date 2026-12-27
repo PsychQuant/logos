@@ -1,4 +1,5 @@
 import Foundation
+import LogoSwitch
 
 /// A setting that stays behind, and why. The value is never part of this.
 public struct NotImported: Hashable, Sendable {
@@ -18,6 +19,7 @@ public struct NotImported: Hashable, Sendable {
         case notFromFile
         case holdsSecrets
         case fixedSession
+        case endsOptions
         case remoteProjects(Int)
         case hiddenProjects(Int)
         case invalidProjects(Int)
@@ -37,7 +39,8 @@ public struct NotImported: Hashable, Sendable {
             case .notFromFile: "Orca does not take it from the settings file."
             case .inlineSettings: "It carries settings as JSON, which can hold secrets."
             case .holdsSecrets: "It can hold secrets, which stay in Orca."
-            case .fixedSession: "It names one session or a prompt, or starts claude without a terminal."
+            case .fixedSession: "It names one session, or starts claude without a terminal."
+            case .endsOptions: "It has a -- that ends the options, and Logos adds options of its own."
             case .remoteProjects(let count): "\(count) on other machines."
             case .hiddenProjects(let count): "\(count) hidden in Orca."
             case .invalidProjects(let count): "\(count) without a usable folder."
@@ -123,8 +126,11 @@ public struct OrcaSettings: Equatable, Sendable {
 
     /// The program Orca starts for `claude`: a path, or a name to look up.
     public var program: String?
-    /// Nil when Orca has no arguments set; empty when they are set to none.
+    /// Those of the command and the default ones. Nil when Orca has no arguments set; empty
+    /// when they are set to none.
     public var arguments: [String]?
+    /// The default ones alone, as Orca has them.
+    var defaultArguments: [String]?
     /// Orca starts `claude` with permission prompts turned off.
     public var requestsPermissionBypass = false
 
@@ -143,9 +149,22 @@ public struct OrcaSettings: Equatable, Sendable {
         home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) throws -> OrcaSettings {
         let locations = try OrcaLocations.find(home: home)
-        let stored = try OrcaProfileDatabase(url: locations.database).read(OrcaStoredSettings.init)
         let file = try OrcaSettingsFile(contentsOf: locations.settingsFile)
+        let stored = try OrcaProfileDatabase(url: locations.database)
+            .read { try OrcaStoredSettings($0, file: file) }
         return OrcaSettingsReader(stored: stored, file: file, home: home).settings()
+    }
+
+    /// Leaves out the command for `claude`, and with it the arguments that belong to it.
+    public mutating func dropCommand() {
+        program = nil
+        setArguments(defaultArguments)
+    }
+
+    mutating func setArguments(_ words: [String]?) {
+        let separated = PermissionBypass.separate(from: words ?? [])
+        arguments = words == nil ? nil : separated.arguments
+        requestsPermissionBypass = separated.requestsBypass
     }
 
     /// Whether a program is known to start the one named in its arguments, like a shell.
