@@ -23,7 +23,10 @@ final class SessionTabClickTests {
     }
 
     /// The window is off screen and gets the clicks directly, so nothing moves for the user.
-    private func show(_ view: some View, size: CGSize) async -> Window {
+    private func show(
+        _ view: some View, size: CGSize, selection: WindowAccountSelection? = nil
+    ) async -> Window {
+        let selection = selection ?? self.selection
         let window = Window(
             contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered,
             defer: false)
@@ -73,6 +76,111 @@ final class SessionTabClickTests {
         try await click(CGPoint(x: 25, y: 15), in: window)
         #expect(bench.store.sessions(of: account).activeTab?.id == project.tabs[0].id)
         window.close()
+    }
+
+    private func isShown(_ terminal: FakeTerminal, in window: Window) -> Bool {
+        terminal.view.map { $0.window === window } ?? false
+    }
+
+    // spectra-scenario: agent-sessions / A window changes its account / two accounts with one tab each
+    @Test("two accounts with one tab each")
+    func changingTheAccount() async throws {
+        let a = try bench.account("a"), b = try bench.account("b")
+        for (account, folder) in [(a, "alpha"), (b, "beta")] {
+            bench.store.openProject(at: try bench.folder(folder), in: account)
+        }
+        selection.accountId = a
+        let window = await show(SessionArea(), size: .init(width: 600, height: 400))
+        await bench.store.session(for: try #require(bench.activePane(a)?.id), of: a).settled()
+        await settle()
+        #expect(isShown(bench.terminals[0], in: window))
+        selection.accountId = b
+        await settle()
+        await bench.store.session(for: try #require(bench.activePane(b)?.id), of: b).settled()
+        await settle()
+        #expect(bench.terminals.map { isShown($0, in: window) } == [false, true])
+        selection.accountId = a
+        await settle()
+        #expect(bench.terminals.map { isShown($0, in: window) } == [true, false])
+        #expect(bench.terminals.map(\.requests) == [[], []])
+        #expect(bench.terminals.map(\.started?.workingDirectory)
+            == [try bench.folder("alpha"), try bench.folder("beta")])
+        window.close()
+    }
+
+    // spectra-scenario: agent-sessions / Two windows with one account / the terminal moves
+    @Test("the terminal moves")
+    func twoWindows() async throws {
+        let account = try bench.account("a")
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        let session = bench.store.session(for: try #require(bench.activePane(account)?.id), of: account)
+        let one = WindowAccountSelection(accountId: account), two = WindowAccountSelection(accountId: account)
+        let size = CGSize(width: 600, height: 400)
+        let first = await show(SessionArea(), size: size, selection: one)
+        await session.settled()
+        await settle()
+        #expect(isShown(bench.terminals[0], in: first))
+        let second = await show(SessionArea(), size: size, selection: two)
+        #expect(isShown(bench.terminals[0], in: second))
+        #expect(session.window == two.id)
+        // "Show Here" of the first window.
+        session.show(in: one.id)
+        await settle()
+        #expect(isShown(bench.terminals[0], in: first))
+        first.close()
+        second.close()
+        #expect(bench.terminals.count == 1)
+    }
+
+    @Test("the keys do not go to the old pane while a new one starts")
+    func focusOfANewPane() async throws {
+        let account = try bench.account("a")
+        selection.accountId = account
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        let window = await show(SessionArea(), size: .init(width: 600, height: 400))
+        await bench.store.session(for: try #require(bench.activePane(account)?.id), of: account).settled()
+        await settle()
+        #expect(window.firstResponder === bench.terminals[0].view)
+
+        bench.makeTerminal = {
+            let terminal = FakeTerminal()
+            terminal.fails = true
+            return terminal
+        }
+        bench.store.change(account) { $0.split(.right) }
+        await settle()
+        #expect(window.firstResponder !== bench.terminals[0].view)
+        #expect(isShown(bench.terminals[0], in: window))
+        window.close()
+    }
+
+    @Test("the menus hold every command with its shortcut")
+    func menus() throws {
+        let account = try bench.account("a")
+        selection.accountId = account
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        for groups in [SessionCommand.closing, SessionCommand.arranging] {
+            let menu = NSHostingMenu(rootView: SessionMenuItems(
+                groups: groups, store: bench.store, window: selection))
+            menu.update()
+            let items = menu.items.filter { !$0.isSeparatorItem }
+            let commands = groups.flatMap(\.self)
+            #expect(items.count == commands.count)
+            #expect(menu.items.count == commands.count + groups.count - 1)
+            for (item, command) in zip(items, commands) {
+                guard let shortcut = command.shortcut else {
+                    #expect(item.keyEquivalent.isEmpty, "\(command)")
+                    continue
+                }
+                let key = String(shortcut.key.character)
+                #expect(!item.keyEquivalent.isEmpty, "\(command)")
+                if key.first?.isLetter == true || key.first?.isNumber == true {
+                    #expect(item.keyEquivalent.lowercased() == key, "\(command)")
+                }
+                #expect(item.keyEquivalentModifierMask.contains(.command) == shortcut.modifiers.contains(.command))
+                #expect(item.keyEquivalentModifierMask.contains(.control) == shortcut.modifiers.contains(.control))
+            }
+        }
     }
 
     @Test("changing the tab starts what is new and ends nothing")

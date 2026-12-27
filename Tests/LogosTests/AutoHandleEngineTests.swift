@@ -62,6 +62,7 @@ struct AutoHandleEngineTests {
         #expect(engine.currentStatus == .disabled)
     }
 
+    // spectra-scenario: agent-sessions / Auto-handle in several sessions / four sessions and one
     @Test("sessions do not count against each other")
     func sessionsAreApart() {
         let engine = AutoHandleEngine(rules: [
@@ -73,5 +74,13 @@ struct AutoHandleEngineTests {
         }
         #expect(engine.processChunk("trigger", in: sessions[0]) == nil)
         #expect(engine.disabledRuleIDs.isEmpty)
+
+        // One session that needs the answer again and again switches the rule off for all.
+        let busy = AutoHandleEngine(rules: [
+            AutoHandleRule(id: "x", name: "x", pattern: "trigger", response: "ok\n", cooldown: 0)
+        ], persistence: nil)
+        for _ in 0..<3 { #expect(busy.processChunk("trigger", in: sessions[0]) != nil) }
+        #expect(busy.processChunk("trigger", in: sessions[1]) == nil)
+        #expect(busy.disabledRuleIDs == ["x"])
     }
 }

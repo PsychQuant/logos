@@ -15,15 +15,21 @@ enum SettingsDirectory {
     /// #27: a UI test (`--ui-testing`) gets a new folder for each launch, so that a crash halfway
     /// cannot leave its settings to the user either. So does an app that hosts unit tests (#152).
     /// `nil` is the folder of the user.
-    static let ofThisRun: String? = {
-        if let requested = requested(by: CommandLine.arguments) { return requested }
-        guard CommandLine.arguments.contains("--ui-testing")
-                || HostedTestEnvironment.isHostedUnitTesting() else { return nil }
+    static let ofThisRun = directory(
+        for: CommandLine.arguments, isHostingTests: HostedTestEnvironment.isHostedUnitTesting())
+
+    static func directory(for arguments: [String], isHostingTests: Bool) -> String? {
+        if let requested = requested(by: arguments) { return requested }
+        guard arguments.contains("--ui-testing") || isHostingTests else { return nil }
         let directory = NSTemporaryDirectory()
             + "logos-uitesting-settings-\(ProcessInfo.processInfo.processIdentifier)"
         try? FileManager.default.removeItem(atPath: directory)  // clean slate each launch
         return directory
-    }()
+    }
+
+    static func persistence(in directory: String?) -> SettingsPersistence {
+        directory.map { SettingsPersistence(directory: $0) } ?? SettingsPersistence()
+    }
 
     /// The last workspace is a user default and not a file, so a test gets defaults of its own.
     static func lastWorkspace() -> WorkspacePersistence {

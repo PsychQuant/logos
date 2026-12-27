@@ -69,13 +69,17 @@ final class SessionUsageModel {
     /// deterministically (there is no production reader of this).
     @ObservationIgnored private(set) var inFlightRefresh: Task<Void, Never>?
 
+    @ObservationIgnored private var waiting: Task<Void, Never>?
+
     /// The parsed usage a refresh applies on the main actor. Value type so it crosses the
     /// off-main → main hop safely.
     struct Snapshot: Equatable, Sendable {
         var contextTokens: Int
-        var contextMax: Int
+        var contextMax: Int?
         /// `claude` has answered, so the numbers are those of its answers.
         var hasAnswer = true
+        /// When to look again, although nothing may change until then.
+        var retryAfter: Duration?
         /// #48: cost fields default so existing `Snapshot(contextTokens:contextMax:)` call sites
         /// (and any pre-#48 reader) keep compiling; a real read fills them in.
         var sessionCostUSD: Decimal = 0
@@ -127,9 +131,7 @@ final class SessionUsageModel {
     /// UNRETAINED `self` (`passUnretained`), a use-after-free. `isolated deinit` (SE-0371, Swift
     /// 6.1+) runs on the main actor, so this `@MainActor` model CAN stop the `@MainActor` watcher
     /// on dealloc — so nothing keeps firing.
-    isolated deinit {
-        watcher?.stop()
-    }
+    isolated deinit { stopWatching() }
 
     /// Display string `<used> / <max>` with k-compaction (mirrors the old StatusBarViewModel format).
     var formatted: String { "\(formatK(contextTokens)) / \(formatK(contextMax))" }
@@ -145,8 +147,7 @@ final class SessionUsageModel {
     /// Re-resolvable — call again when the window's account changes. Idempotent teardown of any
     /// prior watcher.
     func track(configDir: String?) {
-        watcher?.stop()
-        watcher = nil
+        stopWatching()
         self.configDir = configDir
         // #49 Part 2: the next read resolves to no transcript (#89 — empty, not another
         // session's numbers) until `setSessionId` names the conversation.
@@ -170,6 +171,7 @@ final class SessionUsageModel {
     func stopWatching() {
         watcher?.stop()
         watcher = nil
+        waiting?.cancel()
     }
 
     /// Back to a conversation without an answer, so that the numbers of the one before never
@@ -221,15 +223,25 @@ final class SessionUsageModel {
                   self.configDir == configDir,
                   self.sessionId == sessionId else { return }
             guard let snapshot else { return }
+            if let delay = snapshot.retryAfter { self.retry(after: delay) }
+            if let contextMax = snapshot.contextMax { self.contextMax = contextMax }
+            guard snapshot.hasAnswer else { return }
             self.contextTokens = snapshot.contextTokens
-            self.contextMax = snapshot.contextMax
             self.modelID = snapshot.modelID
             self.effort = snapshot.effort
             self.cliVersion = snapshot.cliVersion
             self.gitBranch = snapshot.gitBranch
             self.sessionCostUSD = snapshot.sessionCostUSD
             self.hasUnpricedModel = snapshot.hasUnpricedModel
-            if snapshot.hasAnswer { self.onAnswer() }
+            self.onAnswer()
+        }
+    }
+
+    private func retry(after delay: Duration) {
+        waiting?.cancel()
+        waiting = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            if !Task.isCancelled { self?.refresh() }
         }
     }
 

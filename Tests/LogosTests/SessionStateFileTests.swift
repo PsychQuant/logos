@@ -42,9 +42,13 @@ struct SessionStateFileTests {
     }
 
     // spectra-scenario: session-restore / A file that cannot be used / files that are kept
-    @Test("files that are kept", arguments: [#"{"version": 1, "acc"#, #"{"version": 99, "accounts": {}}"#])
-    func unusableFiles(content: String) throws {
+    @Test("files that are kept", arguments: [#"{"version": 1, "acc"#, #"{"version": 99, "accounts": {}}"#, nil])
+    func unusableFiles(content: String?) throws {
         defer { try? FileManager.default.removeItem(atPath: directory) }
+        guard let content else {
+            #expect(file.load() == .init(accounts: [:], isFirstLaunch: true))
+            return #expect(!FileManager.default.fileExists(atPath: directory))
+        }
         try write(content)
         let loaded = file.load()
         #expect(loaded.accounts.isEmpty)
@@ -53,12 +57,6 @@ struct SessionStateFileTests {
         #expect(try String(contentsOfFile: "\(directory)/\(kept)", encoding: .utf8) == content)
         #expect(!loaded.isFirstLaunch)
         #expect(!FileManager.default.fileExists(atPath: path))
-    }
-
-    @Test("without a file there is nothing to keep")
-    func noFile() {
-        #expect(file.load() == .init(accounts: [:], isFirstLaunch: true))
-        #expect(!FileManager.default.fileExists(atPath: directory))
     }
 
     @Test("a file with an impossible tab is not used", arguments: ["activePaneID", "layout", "activeTabID"])

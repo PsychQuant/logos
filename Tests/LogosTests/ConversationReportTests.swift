@@ -52,6 +52,8 @@ struct ConversationReportTests {
             session.readReport()
             #expect(bench.activePane(account)?.conversation == second)
         }
+        bench.restart()
+        #expect(bench.activePane(account)?.conversation == second)
     }
 
     @Test("only the user can read the reports")

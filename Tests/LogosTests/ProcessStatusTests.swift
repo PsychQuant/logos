@@ -17,13 +17,11 @@ struct ProcessStatusTests {
         return status
     }
 
-    @Test("an exit code is the code of the process", arguments: [0, 1, 143] as [Int32])
-    func exits(code: Int32) throws {
-        #expect(ProcessStatus.exitCode(of: try status(of: "exit \(code)")) == code)
-    }
-
-    @Test("a process that a signal ended has no exit code")
-    func signal() throws {
-        #expect(ProcessStatus.exitCode(of: try status(of: "kill -9 $$")) == nil)
+    // spectra-scenario: agent-sessions / claude ends by itself / exit codes and a signal
+    @Test("exit codes and a signal", arguments: [
+        ("exit 0", 0), ("exit 1", 1), ("exit 143", 143), ("kill -9 $$", nil)
+    ] as [(String, Int32?)])
+    func exits(script: String, code: Int32?) throws {
+        #expect(ProcessStatus.exitCode(of: try status(of: script)) == code)
     }
 }

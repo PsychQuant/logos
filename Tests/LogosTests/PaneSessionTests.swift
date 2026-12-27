@@ -17,19 +17,26 @@ final class PaneSessionTests {
         let account = try bench.account("a"), alpha = try bench.folder("alpha")
         bench.store.openProject(at: alpha, in: account)
         let first = try #require(bench.store.sessions(of: account).activeTab?.id)
+        bench.store.change(account) { sessions in
+            sessions.addTab(in: alpha)
+            sessions.addTab(in: alpha)
+            sessions.select(tab: first)
+        }
+        let tabs = try #require(bench.store.sessions(of: account).activeProject?.tabs)
         await bench.show(account)
-        bench.store.change(account) { $0.addTab(in: alpha) }
+        bench.store.change(account) { $0.select(tab: tabs[1].id) }
         await bench.show(account)
-        bench.store.change(account) { $0.addTab(in: alpha); $0.select(tab: first) }
+        bench.store.change(account) { $0.select(tab: first) }
         await bench.show(account)
 
+        #expect(tabs.count == 3)
+        #expect(tabs.map { bench.store.isRunning(anyOf: $0.layout.paneIDs) } == [true, true, false])
         #expect(bench.terminals.count == 2)
         #expect(bench.terminals.allSatisfy { $0.started != nil && $0.requests.isEmpty })
         #expect(bench.terminals[0].started?.workingDirectory == alpha)
     }
 
-    // spectra-scenario: agent-sessions / Two windows with one account / the terminal moves
-    @Test("the terminal moves")
+    @Test("a window that goes away late does not take the terminal from another")
     func twoWindows() async throws {
         let account = try bench.account("a"), one = UUID(), two = UUID()
         bench.store.openProject(at: try bench.folder("alpha"), in: account)
@@ -80,8 +87,17 @@ final class PaneSessionTests {
         if states != ["not started"] { await bench.show(account) }
         for (terminal, state) in zip(bench.terminals, states) where state == "ended" { terminal.onExit(0) }
 
-        let panes = try #require(bench.store.sessions(of: account).activeTab?.layout.paneIDs)
-        #expect(bench.store.isRunning(anyOf: panes) == asks)
+        let earlier = SessionClosing.ask
+        defer { SessionClosing.ask = earlier }
+        for agrees in [false, true] {
+            var questions = 0
+            SessionClosing.ask = { _, _, _ in questions += 1; return agrees }
+            guard let tab = bench.store.sessions(of: account).activeTab else { break }
+            SessionClosing.close(tab: tab, of: account, in: bench.store)
+            #expect(questions == (asks ? 1 : 0))
+            let isOpen = bench.store.sessions(of: account).activeTab != nil
+            #expect(isOpen == (asks && !agrees))
+        }
     }
 
     /// A terminal around a process that does not react when it is asked to stop.
@@ -358,6 +374,58 @@ final class PaneSessionTests {
         #expect(record.conversation == id && record.isUsed && record.title == "Fix login")
     }
 
+    // spectra-scenario: session-restore / A new conversation that does not begin / when the old one stays
+    @Test("when the old one stays", arguments: [
+        ("nothing", true), ("a report", false), ("a transcript", false)
+    ])
+    func newConversationThatEndsAtOnce(sign: String, returns: Bool) async throws {
+        let account = try bench.account("a")
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        let session = try #require(await bench.show(account).first)
+        let old = try #require(session.conversation)
+        bench.transcripts = [old]
+        bench.terminals[0].onTitle("Fix login")
+        bench.terminals[0].onExit(0)
+        await session.settled()
+
+        session.restart(.anew)
+        await session.settled()
+        let new = try #require(session.conversation)
+        #expect(new != old)
+        if sign == "a report" { try bench.report(new, for: session.id) }
+        if sign == "a transcript" { bench.transcripts.insert(new) }
+        bench.terminals[1].onExit(1)
+        session.restart(.continuing)
+        await session.settled()
+        let record = try #require(bench.activePane(account))
+        #expect((record.title == "Fix login") == returns)
+        #expect((bench.terminals[2].argument("--resume") == old) == returns)
+    }
+
+    // spectra-scenario: session-restore / Another pane is in the conversation / going there inside claude
+    @Test("going there inside claude")
+    func sharedConversation() async throws {
+        let account = try bench.account("a")
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        bench.store.change(account) { $0.split(.right) }
+        let sessions = await bench.show(account)
+        let first = try #require(sessions[0].conversation), second = try #require(sessions[1].conversation)
+        try bench.report(first, for: sessions[1].id)
+        sessions[1].readReport()
+        #expect(sessions.map(\.sharesConversation) == [false, true])
+        try bench.report(second, for: sessions[1].id)
+        sessions[1].readReport()
+        #expect(sessions.map(\.sharesConversation) == [false, false])
+
+        // The same id in another account is another conversation.
+        let other = try bench.account("b")
+        bench.store.openProject(at: try bench.folder("alpha"), in: other)
+        let elsewhere = try #require(await bench.show(other).first)
+        try bench.report(first, for: elsewhere.id)
+        elsewhere.readReport()
+        #expect(!elsewhere.sharesConversation)
+    }
+
     @Test("a claude that cannot be started is no session")
     func notStarted() async throws {
         bench.makeTerminal = {
@@ -402,6 +470,7 @@ final class PaneSessionTests {
         let account = try bench.account("a")
         bench.store.openProject(at: try bench.folder("alpha"), in: account)
         let session = try #require(await bench.show(account).first)
+        bench.transcripts = [try #require(session.conversation)]
         bench.terminals[0].onTitle("✳ Fix login")
         bench.restart()
         #expect(bench.store.sessions(of: account).activeTab?.title == "Fix login")
@@ -409,6 +478,7 @@ final class PaneSessionTests {
 
         // Another conversation is about something else.
         await bench.show(account)
+        #expect(bench.store.sessions(of: account).activeTab?.title == "Fix login")
         try bench.report("22222222-2222-2222-2222-222222222222", for: session.id)
         bench.store.session(for: session.id, of: account).readReport()
         #expect(bench.store.sessions(of: account).activeTab?.title == "alpha")

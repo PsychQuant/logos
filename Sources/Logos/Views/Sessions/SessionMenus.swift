@@ -17,50 +17,41 @@ struct SessionMenus: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            item(.newTab)
-            Button("Open Workspace…") { open { OpenPanel.chooseProject(for: $0, in: store) } }
+            SessionMenuItem(command: .newTab, store: store, window: window)
+            Button("Open Workspace…") {
+                guard let account = window?.accountId else { return }
+                if OpenPanel.chooseProject(for: account, in: store) { onOpen() }
+            }
                 .keyboardShortcut("o")
                 .disabled(window?.accountId == nil)
             OpenProjectMenu(store: store) { project in
-                open { store.openProject(at: project.path, in: $0) }
+                guard let account = window?.accountId else { return }
+                store.openProject(at: project.path, in: account)
+                onOpen()
             }
             .disabled(window?.accountId == nil)
             NewWindowForAccountMenu(accountManager: accounts)
         }
         CommandGroup(replacing: .saveItem) {
-            item(.closePane)
-            item(.closeWindow)
-            item(.reopenTab)
+            SessionMenuItems(groups: SessionCommand.closing, store: store, window: window)
         }
         CommandMenu("Session") {
-            item(.renameTab)
-            Divider()
-            item(.splitRight)
-            item(.splitDown)
-            item(.fillTab)
-            item(.equalPanes)
-            Divider()
-            item(.nextPane)
-            item(.previousPane)
-            item(.focusLeft)
-            item(.focusRight)
-            item(.focusUp)
-            item(.focusDown)
-            Divider()
-            item(.nextTab)
-            item(.previousTab)
-            ForEach(SessionCommand.tabs, id: \.self) { item($0) }
+            SessionMenuItems(groups: SessionCommand.arranging, store: store, window: window)
         }
     }
+}
 
-    private func item(_ command: SessionCommand) -> some View {
-        SessionMenuItem(command: command, store: store, window: window)
-    }
+/// Commands of a menu, with a line between the groups.
+struct SessionMenuItems: View {
+    let groups: [[SessionCommand]]
+    let store: SessionStore
+    let window: WindowAccountSelection?
 
-    private func open(_ action: (String) -> Void) {
-        guard let account = window?.accountId else { return }
-        onOpen()
-        action(account)
+    var body: some View {
+        ForEach(groups, id: \.self) { group in
+            if group != groups.first { Divider() }
+            ForEach(group, id: \.self) { SessionMenuItem(command: $0, store: store, window: window) }
+        }
     }
 }
 
@@ -101,7 +92,9 @@ struct OpenProjectMenu: View {
 
 @MainActor
 enum OpenPanel {
-    static func chooseProject(for account: String, in store: SessionStore) {
+    /// - Returns: Whether something was chosen.
+    @discardableResult
+    static func chooseProject(for account: String, in store: SessionStore) -> Bool {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = true          // #96: allow a .code-workspace file too
@@ -110,8 +103,8 @@ enum OpenPanel {
         if let codeWorkspace = UTType(filenameExtension: "code-workspace") {
             panel.allowedContentTypes = [.folder, codeWorkspace]
         }
-        if panel.runModal() == .OK, let url = panel.url {
-            store.openProject(at: url.path, in: account)
-        }
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        store.openPicked(url.path, in: account)
+        return true
     }
 }

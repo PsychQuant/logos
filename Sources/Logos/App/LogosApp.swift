@@ -146,8 +146,8 @@ struct LogosApp: App {
     }
 
     /// Where every settings model of the app saves.
-    private static let settingsPersistence = SettingsDirectory.ofThisRun
-        .map { SettingsPersistence(directory: $0) } ?? SettingsPersistence()
+    private static let settingsPersistence = SettingsDirectory.persistence(
+        in: SettingsDirectory.ofThisRun)
 
     var body: some Scene {
         MainScene(

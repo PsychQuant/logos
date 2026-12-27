@@ -55,7 +55,7 @@ struct TranscriptReaderTests {
             statusFile: nil, folder: "/no/such.folder", now: { clock.now })
         #expect(await reader.read(configDir: configDir, sessionId: id) == nil)
         try write("somewhere-else")
-        #expect(await reader.read(configDir: configDir, sessionId: id) == nil)
+        #expect(await reader.read(configDir: configDir, sessionId: id)?.hasAnswer == false)
         clock.advance(by: .seconds(61))
         #expect(await reader.read(configDir: configDir, sessionId: id)?.contextTokens == 7)
     }
@@ -73,6 +73,38 @@ struct TranscriptReaderTests {
             statusFile: nil, conversationFile: report, folder: "/no/such.folder", onScan: scans.add)
         #expect(await reader.read(configDir: configDir, sessionId: id)?.contextTokens == 7)
         #expect(scans.value == 0)
+    }
+
+    @Test("a transcript that was missed is looked for again later")
+    func retry() async throws {
+        defer { try? FileManager.default.removeItem(atPath: configDir) }
+        try FileManager.default.createDirectory(
+            atPath: configDir + "/projects", withIntermediateDirectories: true)
+        let reader = TranscriptReader(statusFile: nil, folder: nil)
+        #expect(await reader.read(configDir: configDir, sessionId: id) == nil)
+        try write("somewhere")
+        let delay = try #require(await reader.read(configDir: configDir, sessionId: id)?.retryAfter)
+        #expect(delay > .seconds(50) && delay <= .seconds(60))
+    }
+
+    @MainActor @Test("the status bar looks again without a change")
+    func modelRetries() async throws {
+        let reads = Counter()
+        let model = SessionUsageModel(read: { _, _ in
+            reads.add()
+            return reads.value == 1
+                ? .init(contextTokens: 0, contextMax: nil, hasAnswer: false, retryAfter: .milliseconds(30))
+                : .init(contextTokens: 9, contextMax: 1_000_000)
+        }, makeWatcher: { _, _, _ in NoWatcher() })
+        model.track(configDir: configDir)
+        for _ in 0..<100 where model.contextTokens == 0 { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(model.contextTokens == 9)
+        model.track(configDir: nil)
+    }
+
+    private final class NoWatcher: UsageWatching {
+        func start() {}
+        func stop() {}
     }
 
     @Test("a report about the conversation before says nothing about this one")

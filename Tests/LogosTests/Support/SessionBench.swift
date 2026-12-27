@@ -12,7 +12,12 @@ final class FakeTerminal: PaneTerminal {
     var onExit: (Int32?) -> Void = { _ in }
     var onTitle: (String) -> Void = { _ in }
     var onFocus: () -> Void = {}
-    let view: NSView? = nil
+    let view: NSView? = KeyView()
+
+    /// Takes the keys, as a terminal does.
+    private final class KeyView: NSView {
+        override var acceptsFirstResponder: Bool { true }
+    }
 
     private(set) var started: ClaudeProcessConfig?
     private(set) var sent: [UInt8] = []
@@ -28,7 +33,7 @@ final class FakeTerminal: PaneTerminal {
         return !fails
     }
     func send(_ bytes: [UInt8]) { sent += bytes }
-    func focus() {}
+    func focus() { view?.window?.makeFirstResponder(view) }
     func show(_ appearance: ResolvedTerminalAppearance) {}
 
     func askToStop() {

@@ -28,10 +28,11 @@ final class LogosAppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(
         _ sender: NSApplication
     ) -> NSApplication.TerminateReply {
+        let hasRunning = Self.sessions?.hasRunning ?? false
         Task { @MainActor in
             let watchdog = Task { @MainActor in
-                // A `claude` has five seconds to stop by itself.
-                try? await Task.sleep(for: .seconds(10))
+                // A `claude` has five seconds to stop by itself, and then the gateways end.
+                try? await Task.sleep(for: hasRunning ? .seconds(10) : .seconds(5))
                 self.replyOnce()
             }
             await Self.sessions?.endAll()

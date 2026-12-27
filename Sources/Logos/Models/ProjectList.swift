@@ -46,6 +46,15 @@ public final class ProjectList {
         try save(projects.filter { $0.path != path })
     }
 
+    /// Puts a project where another one is.
+    public func move(path: String, to index: Int) throws {
+        guard let moved = projects.first(where: { $0.path == path }), projects.indices.contains(index)
+        else { return }
+        var proposed = projects.filter { $0.path != path }
+        proposed.insert(moved, at: index)
+        if proposed != projects { try save(proposed) }
+    }
+
     /// A list as it would be with these projects added: known folders keep their place and
     /// name, new ones follow.
     func adding(_ added: [Project]) -> [Project] {

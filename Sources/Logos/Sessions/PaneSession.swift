@@ -67,6 +67,8 @@ final class PaneSession: Identifiable {
     private(set) var window: UUID?
     /// A gateway was wanted but is not there, so requests are not paced.
     private(set) var isUnpaced = false
+    /// The user went to a conversation inside `claude` that another pane is in.
+    private(set) var sharesConversation = false
     /// Counts up when the terminal should get the focus although it is shown already.
     private(set) var focusRequests = 0
 
@@ -80,6 +82,8 @@ final class PaneSession: Identifiable {
         didSet { if (oldValue == nil) != (process == nil) { keeper?.runningChanged(self) } }
     }
     @ObservationIgnored private var configDir: String?
+    /// What the pane was about, for as long as it is not known that the new conversation exists.
+    @ObservationIgnored private var recordBefore: PaneRecord?
     @ObservationIgnored private var notingUse: Task<Void, Never>?
     @ObservationIgnored private var reportWatcher: (any UsageWatching)?
     /// The present attempt to start. One that was overtaken must change nothing any more.
@@ -162,6 +166,7 @@ final class PaneSession: Identifiable {
 
     private func launch(_ start: Start, _ attempt: Int) async {
         await predecessor?.value
+        await notingUse?.value
         guard goesOn(attempt), let keeper, let record = keeper.record(of: self) else { return }
         // Both would write the reports of this pane.
         guard !keeper.hasPredecessor(self) else { return state = .stopped(.predecessorRuns) }
@@ -246,7 +251,7 @@ final class PaneSession: Identifiable {
         self.process = process
 
         // A process can end while it starts, so everything it leads to must be ready.
-        let recordBefore = keeper?.record(of: self)
+        recordBefore = keeper?.record(of: self)
         configDir = account.usageConfigDir
         usage.track(configDir: configDir)
         enter(launch.conversation)
@@ -260,8 +265,7 @@ final class PaneSession: Identifiable {
         let outcome = process.start()
         guard outcome != .started else { return }
         leaveProcess()
-        // The conversation before is still the one to continue.
-        keeper?.update(self) { record in recordBefore.map { record = $0 } }
+        returnToConversationBefore()
         switch outcome {
         case .started: break
         case .heldBack: state = .starting
@@ -275,8 +279,9 @@ final class PaneSession: Identifiable {
     /// Follows `claude` into another conversation. Called when a report arrives.
     func readReport() {
         guard process != nil else { return }
-        if let reported = services.reports.conversation(of: id), reported != conversation {
-            enter(reported)
+        if let reported = services.reports.conversation(of: id) {
+            recordBefore = nil
+            if reported != conversation { enter(reported) }
         }
         // The size of the context window is reported beside it.
         usage.refresh()
@@ -284,6 +289,7 @@ final class PaneSession: Identifiable {
 
     private func enter(_ conversation: String?) {
         self.conversation = conversation
+        sharesConversation = conversation.map { keeper?.isOpen($0, besides: self) ?? false } ?? false
         usage.setSessionId(conversation)
         guard keeper?.record(of: self)?.conversation != conversation else { return }
         keeper?.update(self) {
@@ -293,19 +299,32 @@ final class PaneSession: Identifiable {
         }
     }
 
+    func dismissSharing() { sharesConversation = false }
+
+    /// `claude` ended without a sign of the conversation it should start, for example because of
+    /// an argument it does not know.
+    private func returnToConversationBefore() {
+        guard let recordBefore, recordBefore.conversation != nil else { return }
+        self.recordBefore = nil
+        keeper?.update(self) { $0 = recordBefore }
+    }
+
     private func markUsed() {
+        recordBefore = nil
         guard keeper?.record(of: self)?.isUsed == false else { return }
         keeper?.update(self) { $0.isUsed = true }
     }
 
     /// A conversation is also used when `claude` never answered: what the user wrote is in it.
     private func noteUse() async {
-        guard let configDir, let record = keeper?.record(of: self), !record.isUsed,
-              let conversation = record.conversation,
-              await services.hasTranscript(configDir, conversation),
-              keeper?.record(of: self)?.conversation == conversation
-        else { return }
-        markUsed()
+        guard let configDir, let record = keeper?.record(of: self), !record.isUsed else { return }
+        let exists = if let conversation = record.conversation {
+            await services.hasTranscript(configDir, conversation)
+        } else {
+            false
+        }
+        guard keeper?.record(of: self)?.conversation == record.conversation else { return }
+        if exists { markUsed() } else { returnToConversationBefore() }
     }
 
     /// Keeps the title of the terminal, without the sign that moves while `claude` works.
@@ -332,6 +351,7 @@ final class PaneSession: Identifiable {
     private func leaveProcess() {
         reportWatcher?.stop()
         reportWatcher = nil
+        sharesConversation = false
         usage.stopWatching()
         conversation = nil
         process = nil

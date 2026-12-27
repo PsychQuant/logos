@@ -38,7 +38,14 @@ final class TerminalContainer: NSView {
             needsLayout = true
         }
         if focus != nil, isNew || focus != self.focus { isFocusDue = true }
-        if focus == nil { isFocusDue = false }
+        if focus == nil {
+            isFocusDue = false
+            // The active pane can be one without a terminal yet, which cannot take the keys away.
+            if self.focus != nil, let view = terminal.view,
+               (window?.firstResponder as? NSView)?.isDescendant(of: view) == true {
+                window?.makeFirstResponder(nil)
+            }
+        }
         self.focus = focus
         takeFocusIfDue()
     }

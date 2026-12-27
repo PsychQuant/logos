@@ -145,8 +145,32 @@ final class SessionStore {
         projects.adding(sessions(of: account).projects.map { Project(path: $0.path, name: "") })
     }
 
+    /// Moves a listed project up (-1) or down (1).
+    func moveProject(at path: String, by offset: Int) {
+        guard let index = projects.projects.firstIndex(where: { $0.path == path }) else { return }
+        moveProject(at: path, to: index + offset)
+    }
+
+    func moveProject(at path: String, to index: Int) {
+        do {
+            try projects.move(path: path, to: index)
+        } catch {
+            Log.session.error("project list could not be saved: \(String(describing: error))")
+            notices.append("The project was not moved, because the list could not be saved.")
+        }
+    }
+
+    /// Opens what the user picked in the open panel, and reads it again when it is open already.
+    func openPicked(_ locator: String, in account: String) {
+        let path = openProject(at: locator, in: account)
+        let files = workspace(of: path, in: account).files
+        if files.rootNode != nil { Task { await files.openWorkspaceAsync(at: path) } }
+    }
+
     /// Shows this folder or workspace file as a project of the account.
-    func openProject(at locator: String, in account: String) {
+    /// - Returns: The path of the project, which the list can know by another name.
+    @discardableResult
+    func openProject(at locator: String, in account: String) -> String {
         let project = Project(path: locator, name: "")
         do {
             if projects.adding([project]) != projects.projects { try projects.add([project]) }
@@ -154,7 +178,6 @@ final class SessionStore {
             Log.session.error("project list could not be saved: \(String(describing: error))")
             notices.append("The project could not be added to the list, because the list could not be saved.")
         }
-        // The list can know the folder by another name.
         let known = projects.projects.first { RealPath.of($0.path) == RealPath.of(project.path) }
         let path = known?.path ?? project.path
         change(account) {
@@ -163,6 +186,7 @@ final class SessionStore {
                 $0.addTab(in: path, folder: Self.workingFolder(of: path))
             }
         }
+        return path
     }
 
     /// Ends the sessions of a project in every account and then takes it off the list.
@@ -232,7 +256,8 @@ final class SessionStore {
         let last = isFirstLaunch ? lastWorkspace.loadLastPath() : nil
         guard let locator = MainScene.resolveLaunchWorkspace(
             arguments: arguments, persisted: last,
-            cwd: isFirstLaunch ? currentDirectory : "/",
+            // Without anything saved, the folder Logos was started in is as good as any.
+            cwd: sessions(of: account).projects.isEmpty ? currentDirectory : "/",
             isSystem: { WorkspaceLoader.isSystemPath(WorkspaceLoader.canonical($0)) })
         else { return }
         let before = sessions(of: account)
@@ -264,6 +289,8 @@ final class SessionStore {
     }
 
     func isRunning(anyOf panes: [UUID]) -> Bool { panes.contains { running[$0] != nil } }
+
+    var hasRunning: Bool { !running.isEmpty }
 
     /// How many sessions of the account run, in any window or in none.
     func runningCount(of account: String?) -> Int { running.values.count { $0 == account } }
@@ -363,7 +390,8 @@ extension SessionStore: PaneKeeper {
     /// One that was closed keeps its conversation until its `claude` is gone.
     func isOpen(_ conversation: String, besides session: PaneSession) -> Bool {
         (Array(live.values) + closing.values.map(\.session)).contains {
-            $0 !== session && $0.conversation?.lowercased() == conversation.lowercased()
+            $0 !== session && $0.accountID == session.accountID
+                && $0.conversation?.lowercased() == conversation.lowercased()
         }
     }
 

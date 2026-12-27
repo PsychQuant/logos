@@ -1,4 +1,5 @@
 import Foundation
+import LogosOrcaImport
 import Testing
 @testable import Logos
 
@@ -18,8 +19,7 @@ final class SessionStoreTests {
         store.sessions(of: account).activeProject?.path
     }
 
-    // spectra-scenario: agent-sessions / A window changes its account / two accounts with one tab each
-    @Test("two accounts with one tab each")
+    @Test("the sessions of two accounts are apart")
     func switchingAccounts() async throws {
         let a = try bench.account("a"), b = try bench.account("b")
         for (account, folder, name) in [(a, "alpha", "Fix login"), (b, "beta", "Section 2")] {
@@ -240,11 +240,68 @@ final class SessionStoreTests {
         let a = try bench.account("a")
         store.openProject(at: try bench.folder("alpha"), in: a)
         await bench.show(a)
-        bench.settings.claudePathOverride = "/opt/claude-next"
+        let persistence = SettingsPersistence(directory: bench.directory + "/settings")
+        let orca = OrcaImportModel(
+            general: GeneralSettings(persistence: persistence),
+            terminal: TerminalConfig(persistence: persistence),
+            advanced: bench.settings, projects: bench.projects,
+            machine: .init(
+                isFontInstalled: { _ in true }, locateProgram: { $0 },
+                folderExists: { _ in true }, replaceFile: SettingsBatch.rename))
+        var settings = OrcaSettings()
+        settings.program = "/opt/claude-next"
+        orca.show(settings)
+        orca.apply()
+        #expect(bench.terminals[0].requests.isEmpty)
         store.addTab(in: a)
         await bench.show(a)
         #expect(bench.terminals.map(\.started?.executablePath) == ["/bin/claude", "/opt/claude-next"])
         #expect(bench.terminals[0].requests.isEmpty)
+    }
+
+    // spectra-scenario: project-list / Changing the order / the last of three first
+    @Test("the last of three first")
+    func orderOfProjects() throws {
+        for name in ["alpha", "beta", "gamma"] {
+            try bench.projects.add([Project(path: try bench.folder(name), name: name)])
+        }
+        let paths = bench.projects.projects.map(\.path)
+        store.moveProject(at: paths[2], to: 0)
+        #expect(bench.projects.projects.map(\.name) == ["gamma", "alpha", "beta"])
+        let saved = ProjectList(persistence: SettingsPersistence(directory: bench.directory + "/settings"))
+        #expect(saved.projects.map(\.name) == ["gamma", "alpha", "beta"])
+        store.moveProject(at: paths[2], by: 1)
+        #expect(bench.projects.projects.map(\.name) == ["alpha", "gamma", "beta"])
+        // At the end there is nowhere to go.
+        store.moveProject(at: paths[1], by: 1)
+        store.moveProject(at: paths[0], by: -1)
+        #expect(bench.projects.projects.map(\.name) == ["alpha", "gamma", "beta"])
+    }
+
+    @Test("picking an open workspace again reads it again")
+    func pickingAgain() async throws {
+        let a = try bench.account("a"), alpha = try bench.folder("alpha")
+        store.openPicked(alpha, in: a)
+        let workspace = store.workspace(of: alpha, in: a)
+        await workspace.load()
+        func names() -> [String] { (workspace.files.rootNode?.children ?? []).map(\.displayName) }
+        #expect(workspace.files.rootNode != nil && names().isEmpty)
+        try Data().write(to: URL(fileURLWithPath: alpha + "/new.txt"))
+        store.openPicked(alpha, in: a)
+        for _ in 0..<100 where names().isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(names() == ["new.txt"])
+        #expect(store.sessions(of: a).activeProject?.tabs.count == 1)
+    }
+
+    // spectra-scenario: workspace / Starting without a saved project / the folder of the launch
+    @Test("the folder of the launch", arguments: [false, true])
+    func launchFolder(hasProject: Bool) async throws {
+        let a = try bench.account("a"), alpha = try bench.folder("alpha"), beta = try bench.folder("beta")
+        await store.startUp(in: a, arguments: ["Logos"], currentDirectory: "/")
+        if hasProject { store.openProject(at: beta, in: a) }
+        bench.restart()
+        await bench.store.startUp(in: a, arguments: ["Logos"], currentDirectory: alpha)
+        #expect(bench.store.sessions(of: a).activeProject?.path == (hasProject ? beta : alpha))
     }
 
     @Test("a project stays in the list until its sessions have ended, and none starts meanwhile")

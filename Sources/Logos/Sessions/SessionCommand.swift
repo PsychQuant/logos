@@ -9,13 +9,18 @@ enum SessionCommand: Hashable {
     case splitRight, splitDown, fillTab, equalPanes
     case nextPane, previousPane, focusLeft, focusRight, focusUp, focusDown
 
-    static let all: [SessionCommand] = [
-        .newTab, .closePane, .closeWindow, .reopenTab, .renameTab, .nextTab, .previousTab,
-        .splitRight, .splitDown, .fillTab, .equalPanes,
-        .nextPane, .previousPane, .focusLeft, .focusRight, .focusUp, .focusDown
-    ] + tabs
+    /// The commands that a menu shows together.
+    typealias Group = [SessionCommand]
 
-    static let tabs = (1...9).map(SessionCommand.tab)
+    /// In the File menu.
+    static let closing: [Group] = [[.closePane, .closeWindow, .reopenTab]]
+    /// The Session menu.
+    static let arranging: [Group] = [
+        [.renameTab], [.splitRight, .splitDown, .fillTab, .equalPanes],
+        [.nextPane, .previousPane, .focusLeft, .focusRight, .focusUp, .focusDown],
+        [.nextTab, .previousTab] + (1...9).map(SessionCommand.tab)
+    ]
+    static let all = [.newTab] + (closing + arranging).flatMap(\.self)
 
     var title: LocalizedStringKey {
         switch self {
@@ -129,6 +134,14 @@ enum SessionCommand: Hashable {
 @MainActor
 enum SessionClosing {
 
+    typealias Ask = @MainActor (
+        _ title: LocalizedStringResource, _ consequence: LocalizedStringResource,
+        _ action: LocalizedStringResource
+    ) -> Bool
+
+    /// Not private for tests, which cannot answer an alert.
+    static var ask: Ask = alert
+
     static func close(pane: UUID, of account: String, in store: SessionStore) {
         guard let tab = store.sessions(of: account).tab(of: pane) else { return }
         guard tab.panes.count > 1 else { return close(tab: tab, of: account, in: store) }
@@ -148,12 +161,12 @@ enum SessionClosing {
     static func remove(project: Project, in store: SessionStore) {
         let panes = store.panes(ofProject: project.path)
         let runs = store.isRunning(anyOf: panes)
-        guard panes.isEmpty || agrees(
-            to: "Remove “\(project.name)” from the list?",
-            consequence: runs
+        guard panes.isEmpty || ask(
+            "Remove “\(project.name)” from the list?",
+            runs
                 ? "claude is still running in it, and its tabs will close in every account. The folder itself stays."
                 : "Its tabs will close in every account. The folder itself stays.",
-            action: "Remove")
+            "Remove")
         else { return }
         Task { await store.removeProject(at: project.path) }
     }
@@ -162,14 +175,14 @@ enum SessionClosing {
         _ panes: [UUID], in store: SessionStore, title: LocalizedStringResource,
         consequence: LocalizedStringResource, _ action: () -> Void
     ) {
-        if !store.isRunning(anyOf: panes) || agrees(to: title, consequence: consequence, action: "Close") {
+        if !store.isRunning(anyOf: panes) || ask(title, consequence, "Close") {
             action()
         }
     }
 
-    private static func agrees(
-        to title: LocalizedStringResource, consequence: LocalizedStringResource,
-        action: LocalizedStringResource
+    private static func alert(
+        _ title: LocalizedStringResource, _ consequence: LocalizedStringResource,
+        _ action: LocalizedStringResource
     ) -> Bool {
         let alert = NSAlert()
         alert.messageText = String(localized: title)

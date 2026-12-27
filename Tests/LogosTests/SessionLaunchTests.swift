@@ -11,6 +11,8 @@ struct SessionLaunchTests {
         let conversation: String?
         let saved: [String]
         let added: [String]
+        /// The saved arguments that are passed on; `nil` for all.
+        var left: [String]?
         let asksForReports: Bool
         let known: String?
     }
@@ -21,14 +23,15 @@ struct SessionLaunchTests {
         Row(conversation: "1111", saved: [], added: ["--resume", "1111"], asksForReports: true, known: "1111"),
         Row(conversation: nil, saved: ["--settings", "s.json"], added: ["--session-id", "new"], asksForReports: false, known: "new"),
         Row(conversation: nil, saved: ["--session-id", "3333"], added: [], asksForReports: true, known: nil),
-        Row(conversation: "1111", saved: ["--continue"], added: [], asksForReports: true, known: nil),
-        Row(conversation: "1111", saved: ["--resume=4444"], added: [], asksForReports: true, known: nil),
-        Row(conversation: "1111", saved: ["--settings", "s.json", "--session-id", id], added: [], asksForReports: false, known: id)
+        Row(conversation: "1111", saved: ["--continue"], added: ["--resume", "1111"], left: [], asksForReports: true, known: "1111"),
+        Row(conversation: "1111", saved: ["--resume=4444"], added: ["--resume", "1111"], left: [], asksForReports: true, known: "1111"),
+        Row(conversation: nil, saved: ["--continue"], added: [], asksForReports: true, known: nil),
+        Row(conversation: nil, saved: ["--settings", "s.json", "--session-id", id], added: [], asksForReports: false, known: id)
     ])
     func argumentsBySituation(_ row: Row) {
         let launch = SessionLaunch(continuing: row.conversation, newID: "new", saved: row.saved)
         let reports = row.asksForReports ? ["--settings", ConversationReports.settings] : []
-        #expect(launch.arguments == row.added + reports + row.saved)
+        #expect(launch.arguments == row.added + reports + (row.left ?? row.saved))
         #expect(launch.conversation == row.known)
         #expect(launch.asksForReports == row.asksForReports)
     }
@@ -37,7 +40,7 @@ struct SessionLaunchTests {
         "-c", "-r", "-r4444", "--fork-session", "--session-id=3333", "--from-pr"
     ])
     func otherSpellings(_ argument: String) {
-        let launch = SessionLaunch(continuing: "1111", newID: "new", saved: ["--verbose", argument])
+        let launch = SessionLaunch(continuing: nil, newID: "new", saved: ["--verbose", argument])
         #expect(launch.conversation == nil)
         #expect(launch.arguments.suffix(2) == ["--verbose", argument])
         #expect(!launch.arguments.dropLast(2).contains("--resume"))
@@ -49,6 +52,16 @@ struct SessionLaunchTests {
     ] as [([String], String?)])
     func namedConversation(saved: [String], known: String?) {
         #expect(SessionLaunch(continuing: nil, newID: "new", saved: saved).conversation == known)
+    }
+
+    @Test("what follows -- is the prompt")
+    func prompt() {
+        let saved = ["--continue", "--", "-review this", "--settings"]
+        let fresh = SessionLaunch(continuing: nil, newID: "new", saved: ["--"] + saved.dropFirst(2))
+        #expect(fresh.conversation == "new" && fresh.asksForReports)
+        let anew = SessionLaunch(continuing: nil, newID: "new", saved: saved, isAnew: true)
+        #expect(Array(anew.arguments.suffix(3)) == ["--", "-review this", "--settings"])
+        #expect(!anew.arguments.contains("--continue"))
     }
 
     @Test("a new conversation goes before the saved arguments", arguments: [

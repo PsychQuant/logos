@@ -72,8 +72,16 @@ private struct ProjectSection: View {
             .padding(.vertical, 3)
             .contextMenu {
                 Button("New Session", action: addSession)
+                Divider()
+                Button("Move Up") { store.moveProject(at: project.path, by: -1) }
+                    .disabled(index == nil || index == 0)
+                Button("Move Down") { store.moveProject(at: project.path, by: 1) }
+                    .disabled(index == nil || index == store.projects.projects.count - 1)
+                Divider()
                 Button("Remove from List") { SessionClosing.remove(project: project, in: store) }
             }
+            .draggable(project.path)
+            .dropDestination(for: String.self) { items, _ in drop(items) }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("logos.sidebar.project")
 
@@ -82,6 +90,20 @@ private struct ProjectSection: View {
                     tab: tab, account: account, isActive: isActive && tab.id == activeTab)
             }
         }
+    }
+
+    /// The place in the list; `nil` for a project that is only shown for its sessions.
+    private var index: Int? {
+        store.projects.projects.firstIndex { $0.path == project.path }
+    }
+
+    /// Puts the dragged project in the place of this one.
+    private func drop(_ items: [String]) -> Bool {
+        guard let dragged = items.first, let index,
+              store.projects.projects.contains(where: { $0.path == dragged })
+        else { return false }
+        store.moveProject(at: dragged, to: index)
+        return true
     }
 
     /// Opening a project without a session makes one already.

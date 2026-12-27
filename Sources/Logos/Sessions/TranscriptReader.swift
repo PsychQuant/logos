@@ -1,4 +1,5 @@
 import Foundation
+import LogoSwitch
 import os
 
 /// Reads the usage of one session from its transcript, off the main actor.
@@ -29,6 +30,7 @@ actor TranscriptReader {
     private let now: @Sendable () -> ContinuousClock.Instant
     private let onScan: @Sendable () -> Void
     private var content: Content?
+    private var retryAfter: Duration?
     private var lastScan: (sessionId: String, time: ContinuousClock.Instant)?
 
     /// - Parameters:
@@ -52,17 +54,19 @@ actor TranscriptReader {
         let window = statusFile.flatMap {
             StatusLineChannel.reportedContextWindow(inFile: $0, conversation: sessionId)
         }
-        // The size of the window is known before the first answer.
-        let beforeAnswer = window.map {
-            SessionUsageModel.Snapshot(contextTokens: 0, contextMax: $0, hasAnswer: false)
+        guard let sessionId else {
+            return window.map { .init(contextTokens: 0, contextMax: $0, hasAnswer: false) }
         }
-        guard let sessionId else { return beforeAnswer }
+        retryAfter = nil
         if content?.sessionId != sessionId {
             content = find(sessionId, in: configDir).map { Content(sessionId: sessionId, url: $0) }
         }
         update()
-        guard let content, let usage = content.usage, let cost = content.cost
-        else { return beforeAnswer }
+        guard let content, let usage = content.usage, let cost = content.cost else {
+            // The size of the window is known before the first answer.
+            return window == nil && retryAfter == nil ? nil : SessionUsageModel.Snapshot(
+                contextTokens: 0, contextMax: window, hasAnswer: false, retryAfter: retryAfter)
+        }
         return SessionUsageModel.Snapshot(
             contextTokens: usage.contextTokens,
             // #95: derive the window from the model, not a hardcoded default. The transcript's
@@ -87,6 +91,7 @@ actor TranscriptReader {
         if let report = conversationFile.flatMap(ConversationReports.report(inFile:)),
            report.conversation == sessionId, let path = report.transcript,
            (path as NSString).lastPathComponent == "\(sessionId).jsonl",
+           RealPath.of(path).hasPrefix(RealPath.of(configDir) + "/"),
            FileManager.default.fileExists(atPath: path) { return URL(fileURLWithPath: path) }
         if let folderName {
             let expected = URL(fileURLWithPath: configDir)
@@ -95,7 +100,10 @@ actor TranscriptReader {
         }
         // `claude` can work in another folder, and shortens a long name.
         if let lastScan, lastScan.sessionId == sessionId,
-           now() - lastScan.time < Self.timeBetweenScans { return nil }
+           now() - lastScan.time < Self.timeBetweenScans {
+            retryAfter = Self.timeBetweenScans - (now() - lastScan.time)
+            return nil
+        }
         lastScan = (sessionId, now())
         onScan()
         return ClaudeUsageReader.sessionTranscriptURL(inConfigDir: configDir, sessionId: sessionId)

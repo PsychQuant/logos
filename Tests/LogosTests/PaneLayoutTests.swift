@@ -26,6 +26,19 @@ struct PaneLayoutTests {
             one: CGRect(x: 0, y: 0, width: 0.5, height: 1),
             three: CGRect(x: 0.5, y: 0, width: 0.5, height: 1)
         ])
+
+        // The tab makes that neighbor the active pane.
+        var sessions = AccountSessions()
+        sessions.addTab(in: "/work/alpha")
+        sessions.split(.right)
+        let middle = try #require(sessions.activePane?.id)
+        sessions.split(.down)
+        let last = try #require(sessions.activePane?.id)
+        sessions.close(pane: middle)
+        #expect(sessions.activePane?.id == last)
+        sessions.split(.down)
+        sessions.close(pane: sessions.activePane!.id)
+        #expect(sessions.activePane?.id == last)
     }
 
     @Test("the last pane cannot be removed, and an unknown one changes nothing")
