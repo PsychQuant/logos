@@ -115,6 +115,9 @@ final class ProjectListTests {
         let alpha = try bench.folder("alpha"), beta = try bench.folder("beta")
         try bench.projects.add([Project(path: alpha, name: "Alpha"), Project(path: beta, name: "Beta")])
         store.openProject(at: alpha, in: account)
+        let before = store.workspace(of: alpha, in: account)
+        await before.load()
+        #expect(before.files.rootNode?.path == alpha)
 
         // The menu as the File menu shows it, and the action of its second item.
         _ = NSApplication.shared

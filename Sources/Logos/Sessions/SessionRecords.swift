@@ -7,12 +7,23 @@ struct PaneRecord: Codable, Equatable, Identifiable, Sendable {
     var conversation: String?
     /// `claude` has answered in this conversation, so there is something to continue.
     var isUsed = false
+    /// A new conversation of which there was no sign yet. When there is one after all, the pane is
+    /// in it, whatever happened to Logos meanwhile.
+    var next: String?
     /// What `claude` calls the conversation. Tells the tabs apart that did not start yet.
     var title: String?
 
     init(id: UUID = UUID(), folder: String) {
         self.id = id
         self.folder = folder
+    }
+
+    /// Goes to another conversation.
+    mutating func enter(_ conversation: String?, isUsed: Bool, title: String?) {
+        self.conversation = conversation
+        self.isUsed = isUsed
+        self.title = title
+        next = nil
     }
 }
 
@@ -92,7 +103,7 @@ extension TabRecord {
         let ids = Set(panes.map(\.id))
         guard layout.isShowable, ids.count == panes.count, ids.count == layout.paneIDs.count,
               ids == Set(layout.paneIDs), ids.contains(activePaneID),
-              filledPaneID.map(ids.contains) ?? true
+              filledPaneID == nil || filledPaneID == activePaneID
         else {
             throw DecodingError.dataCorruptedError(
                 forKey: .panes, in: values, debugDescription: "panes and layout differ")

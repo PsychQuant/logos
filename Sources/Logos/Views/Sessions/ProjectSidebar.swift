@@ -32,8 +32,32 @@ struct ProjectSidebar: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
-            Spacer()
+            ScrollView { ProjectSidebarList(projects: store.projects.projects, store: store) }
         }
+    }
+}
+
+/// The projects without sessions, which belong to an account.
+struct ProjectSidebarList: View {
+    let projects: [Project]
+    let store: SessionStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(projects) { project in
+                Label(project.name, systemImage: "folder")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .help(project.path)
+                    .contextMenu {
+                        Button("Remove from List") { SessionClosing.remove(project: project, in: store) }
+                    }
+                    .padding(.horizontal, 8)
+            }
+        }
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

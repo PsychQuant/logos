@@ -302,6 +302,24 @@ final class SessionTabClickTests {
         window.close()
     }
 
+    @Test("a pane without claude starts when the path to one is imported")
+    func programFoundLater() async throws {
+        let account = try bench.account("a")
+        selection.accountId = account
+        bench.program = nil
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        let window = await show(SessionArea(), size: .init(width: 600, height: 400))
+        let session = bench.store.session(for: try #require(bench.activePane(account)?.id), of: account)
+        await session.settled()
+        #expect(session.state == .stopped(.noProgram))
+        await settle()
+        bench.settings.adopt(.init(claudePath: "/bin/sh", arguments: [], skipsPermissions: false))
+        await settle()
+        await session.settled()
+        #expect(session.state == .running)
+        window.close()
+    }
+
     @Test("a pane that was ended before it started can be started")
     func endedBeforeItStarted() async throws {
         let account = try bench.account("a")
@@ -331,6 +349,17 @@ final class SessionTabClickTests {
         window.close()
     }
 
+    @Test("without an account, the sidebar still lists the projects")
+    func sidebarWithoutAccount() async throws {
+        func drawn() -> Data? {
+            ImageRenderer(content: ProjectSidebarList(projects: bench.projects.projects, store: bench.store)
+                .frame(width: 200, height: 100)).nsImage?.tiffRepresentation
+        }
+        let empty = drawn()
+        try bench.projects.add([Project(path: "/work/alpha", name: "")])
+        #expect(drawn() != empty)
+    }
+
     @Test("a project in the sidebar is opened")
     func sidebarProject() async throws {
         let account = try bench.account("a")
@@ -353,7 +382,13 @@ final class SessionTabClickTests {
         let tab = try #require(bench.store.sessions(of: account).activeTab)
         let beta = try bench.folder("beta")
         bench.store.openProject(at: beta, in: account)
-        let window = await show(ProjectSidebar(), size: .init(width: 200, height: 300))
+        let window = await show(
+            HStack(spacing: 0) {
+                ProjectSidebar().frame(width: 200)
+                SessionArea()
+            }, size: .init(width: 700, height: 400))
+        await bench.store.session(for: try #require(bench.activePane(account)?.id), of: account).settled()
+        await settle()
         selection.renaming = .init(tab: tab.id, place: .sidebar)
         await settle()
         let editor = try #require(window.firstResponder as? NSTextView)
@@ -362,7 +397,8 @@ final class SessionTabClickTests {
         await settle()
         let sessions = bench.store.sessions(of: account)
         #expect(sessions.projects.first?.tabs.first?.name == "Docs")
-        #expect(sessions.activeProject?.path == beta && bench.terminals.isEmpty)
+        #expect(sessions.activeProject?.path == beta)
+        #expect(bench.terminals.map(\.started?.workingDirectory) == [beta])
         window.close()
     }
 

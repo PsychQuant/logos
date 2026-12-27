@@ -116,6 +116,11 @@ struct PaneProblemView: View {
             ClosePaneButton(session: session)
         }
         .accessibilityIdentifier("logos.pane.problem")
+        .onChange(of: problem == .noProgram ? session.program : nil) { _, program in
+            if let program, FileManager.default.isExecutableFile(atPath: program) {
+                session.restart(.continuing)
+            }
+        }
     }
 
     private var offersNewConversation: Bool {

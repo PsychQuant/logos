@@ -138,6 +138,17 @@ struct TranscriptReaderTests {
         model.track(configDir: nil)
     }
 
+    @Test("a transcript that is moved after it was read is found with that change")
+    func movedLater() async throws {
+        defer { try? FileManager.default.removeItem(atPath: configDir) }
+        try write("-work")
+        let reader = TranscriptReader(statusFile: nil, folder: "/work")
+        #expect(await reader.read(configDir: configDir, sessionId: id)?.contextTokens == 7)
+        try FileManager.default.moveItem(
+            atPath: configDir + "/projects/-work", toPath: configDir + "/projects/-moved")
+        #expect(await reader.read(configDir: configDir, sessionId: id)?.contextTokens == 7)
+    }
+
     @MainActor @Test("a session that has ended is not looked for again")
     func noRetryAfterTheEnd() async throws {
         let reads = Counter()

@@ -61,7 +61,13 @@ actor TranscriptReader {
         if content?.sessionId != sessionId {
             content = find(sessionId, in: configDir).map { Content(sessionId: sessionId, url: $0) }
         }
+        let hadContent = content != nil
         update()
+        if hadContent, content == nil {
+            // This change can be the last one for a while.
+            content = find(sessionId, in: configDir).map { Content(sessionId: sessionId, url: $0) }
+            update()
+        }
         guard let content, let usage = content.usage, let cost = content.cost else {
             // The size of the window is known before the first answer.
             return window == nil && retryAfter == nil && content == nil ? nil
@@ -133,7 +139,7 @@ actor TranscriptReader {
             content.cost = ClaudeUsageReader.sessionCost(transcriptContents: text)
             self.content = content
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-            // It was moved or deleted; look for it again next time.
+            // It was moved or deleted.
             self.content = nil
         } catch {
             // #83: a real fault must leave a trail. The path can carry an account identifier, and

@@ -107,11 +107,14 @@ final class SessionStoreTests {
     func filesOfEachProject() throws {
         let account = try bench.account("a")
         let alpha = try bench.folder("alpha"), beta = try bench.folder("beta")
+        for (path, file) in [(beta, "b.swift"), (alpha, "a.swift")] {
+            store.openProject(at: path, in: account)
+            store.workspace(of: path, in: account).files.openFile(at: "\(path)/\(file)")
+        }
         var open: [String?] = []
-        for (path, file) in [(alpha, "a.swift"), (beta, "b.swift"), (alpha, nil)] {
+        for path in [alpha, beta, alpha] {
             store.openProject(at: path, in: account)
             let files = store.workspace(of: shown(account)!, in: account).files
-            if let file { files.openFile(at: "\(path)/\(file)") }
             #expect(files.openTabs.count == 1)
             open.append(files.activeTab.map { ($0.path as NSString).lastPathComponent })
         }

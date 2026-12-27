@@ -79,6 +79,13 @@ final class SessionBench {
         var grace = Duration.seconds(5)
         var forcedGrace = Duration.seconds(3)
         var usageFolders: [String?] = []
+        var program: String? = "/bin/claude"
+    }
+
+    /// Where `claude` is found, unless the settings say where it is.
+    var program: String? {
+        get { knobs.program }
+        set { knobs.program = newValue }
     }
 
     /// Where the transcripts of the sessions are expected.
@@ -145,7 +152,7 @@ final class SessionBench {
                 settings: settings,
                 gateways: gateways,
                 reports: ConversationReports(directory: directory + "/reports"),
-                program: { [settings] in settings.claudePathOverride ?? "/bin/claude" },
+                program: { [settings, knobs] in settings.claudePathOverride ?? knobs.program },
                 baseEnvironment: { ["PATH": "/bin"] },
                 makeTerminal: { [knobs] in
                     let terminal = knobs.makeTerminal()

@@ -9,7 +9,7 @@ struct SessionStateFileTests {
     private var file: SessionStateFile {
         SessionStateFile(persistence: SettingsPersistence(directory: directory))
     }
-    private static let project = #"{"path": "/work", "checkouts": [{"tabs": [], "closedTabs": []}]}"#
+    private static let project = #"{"path": "/work", "checkouts": [{"path": "/work", "tabs": [], "closedTabs": []}]}"#
     private var path: String { "\(directory)/sessions.json" }
 
     private func write(_ text: String) throws {
@@ -62,6 +62,31 @@ struct SessionStateFileTests {
         #expect(try String(contentsOfFile: "\(directory)/\(kept)", encoding: .utf8) == content)
         #expect(!loaded.isFirstLaunch)
         #expect(!FileManager.default.fileExists(atPath: path))
+    }
+
+    @Test("the project that the damaged file has twice is one that can be read")
+    func readableProject() throws {
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        try write(#"{"version": 1, "accounts": {"a": {"projects": [\#(Self.project)], "activeProjectPath": "/work"}}}"#)
+        #expect(file.load().accounts["a"]?.projects.map(\.path) == ["/work"])
+    }
+
+    @Test("a file in which another pane than the active one fills the tab is not used")
+    func hiddenActivePane() throws {
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        var sessions = AccountSessions()
+        sessions.addTab(in: "/work/alpha")
+        let first = try #require(sessions.activePane?.id)
+        sessions.split(.right)
+        sessions.toggleFill()
+        let filling = try #require(sessions.activePane?.id)
+        try file.save(["account": sessions], frontAccount: nil)
+        #expect(file.load().keptFile == nil)
+        let text = try String(contentsOfFile: path, encoding: .utf8)
+        let place = "\"filledPaneID\" : \""
+        #expect(text.contains(place + filling.uuidString))
+        try write(text.replacingOccurrences(of: place + filling.uuidString, with: place + first.uuidString))
+        #expect(file.load().keptFile != nil)
     }
 
     // spectra-scenario: session-restore / A file that cannot be used / files that are kept

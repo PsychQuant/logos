@@ -182,7 +182,7 @@ final class PaneSessionTests {
                 #expect(bench.terminals.count == count + 1)
                 let terminal = bench.terminals.last!
                 outcomes.append(terminal.argument("--resume") ?? (
-                    terminal.argument("--session-id") == bench.activePane(account)?.conversation
+                    terminal.argument("--session-id") == bench.activePane(account)?.next
                         ? "new" : "?"))
             case .stopped(let problem):
                 #expect(bench.terminals.count == count)
@@ -462,7 +462,28 @@ final class PaneSessionTests {
         await bench.show(account)
         let arguments = try #require(bench.terminals[0].started?.arguments)
         #expect(!arguments.contains("--continue"))
-        #expect(bench.terminals[0].argument("--session-id") == bench.activePane(account)?.conversation)
+        #expect(bench.terminals[0].argument("--session-id") == bench.activePane(account)?.next)
+    }
+
+    // spectra-scenario: session-restore / Logos ends while a new conversation begins / after a crash
+    @Test("after a crash", arguments: [true, false])
+    func newConversationAfterACrash(isWritten: Bool) async throws {
+        let account = try bench.account("a")
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        let session = try #require(await bench.show(account).first)
+        let old = try #require(session.conversation)
+        bench.transcripts = [old]
+        bench.terminals[0].onExit(0)
+        await session.settled()
+        session.restart(.anew)
+        await session.settled()
+        let new = try #require(session.conversation)
+        if isWritten { bench.transcripts.insert(new) }
+        bench.restart()
+        await bench.show(account)
+        #expect(bench.terminals[0].argument("--resume") == (isWritten ? new : old))
+        let record = try #require(bench.activePane(account))
+        #expect(record.conversation == (isWritten ? new : old) && record.next == nil)
     }
 
     @Test("a new conversation is saved with its first message, before there is an answer")

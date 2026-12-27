@@ -121,6 +121,9 @@ final class PaneSession: Identifiable {
     /// Until the process is gone, also when the pane was closed before.
     var isRunning: Bool { process != nil }
 
+    /// Where `claude` is, when there is one.
+    var program: String? { services.program() }
+
     /// Waits for what goes on in the background.
     func settled() async {
         await starting?.value
@@ -180,7 +183,7 @@ final class PaneSession: Identifiable {
         }
         await predecessor?.value
         await notingUse?.value
-        guard goesOn(attempt), let keeper, let record = keeper.record(of: self) else { return }
+        guard goesOn(attempt), let keeper, var record = keeper.record(of: self) else { return }
         // Both would write the reports of this pane.
         guard !keeper.hasPredecessor(self) else { return state = .stopped(.predecessorRuns) }
         guard services.program() != nil else { return state = .stopped(.noProgram) }
@@ -191,6 +194,15 @@ final class PaneSession: Identifiable {
         guard goesOn(attempt) else { return }
         guard hasFolder else { return state = .stopped(.folderIsGone) }
 
+        if start == .continuing, let next = record.next {
+            let exists = await services.hasTranscript(account.usageConfigDir, next)
+            guard goesOn(attempt) else { return }
+            keeper.update(self) {
+                if exists { $0.enter(next, isUsed: true, title: nil) } else { $0.next = nil }
+            }
+            guard let updated = keeper.record(of: self) else { return }
+            record = updated
+        }
         var continued: String?
         if start == .continuing, let saved = record.conversation {
             let exists = await services.hasTranscript(account.usageConfigDir, saved)
@@ -235,7 +247,7 @@ final class PaneSession: Identifiable {
         }
         // Without an id, there can still be a conversation that the saved arguments lead to.
         isProvisional = arguments.conversation != record.conversation
-            && (record.isUsed || start == .anew)
+            && (record.conversation != nil || start == .anew)
         run(program, arguments, in: record.folder, for: account, gatewayURL)
     }
 
@@ -272,7 +284,12 @@ final class PaneSession: Identifiable {
         configDir = account.usageConfigDir
         usage.track(configDir: configDir)
         pendingTitle = nil
-        if isProvisional { follow(launch.conversation) } else { enter(launch.conversation) }
+        if isProvisional {
+            follow(launch.conversation)
+            keeper?.update(self) { $0.next = launch.conversation }
+        } else {
+            enter(launch.conversation)
+        }
         let watcher = services.makeWatcher(services.reports.conversationFile(of: id), 0.2) {
             [weak self] in self?.readReport()
         }
@@ -283,6 +300,7 @@ final class PaneSession: Identifiable {
         let outcome = process.start()
         guard outcome != .started else { return }
         leaveProcess()
+        if isProvisional { keeper?.update(self) { $0.next = nil } }
         isProvisional = false
         switch outcome {
         case .started: break
@@ -313,12 +331,11 @@ final class PaneSession: Identifiable {
     private func enter(_ conversation: String?) {
         isProvisional = false
         follow(conversation)
-        guard keeper?.record(of: self)?.conversation != conversation else { return }
-        keeper?.update(self) {
-            $0.conversation = conversation
-            $0.isUsed = false
-            $0.title = pendingTitle
+        guard keeper?.record(of: self)?.conversation != conversation else {
+            keeper?.update(self) { $0.next = nil }
+            return
         }
+        keeper?.update(self) { $0.enter(conversation, isUsed: false, title: pendingTitle) }
         pendingTitle = nil
     }
 
@@ -337,15 +354,14 @@ final class PaneSession: Identifiable {
     /// A conversation is also used when `claude` never answered: what the user wrote is in it.
     /// - Parameter conversation: The one `claude` ended in.
     private func noteUse(of conversation: String?, title: String?, isProvisional: Bool) async {
+        defer { if isProvisional { keeper?.update(self) { $0.next = nil } } }
         guard let configDir, let conversation, let record = keeper?.record(of: self),
               isProvisional || (record.conversation == conversation && !record.isUsed),
               await services.hasTranscript(configDir, conversation),
               keeper?.record(of: self)?.conversation == record.conversation
         else { return }
         keeper?.update(self) {
-            if $0.conversation != conversation { $0.title = title }
-            $0.conversation = conversation
-            $0.isUsed = true
+            $0.enter(conversation, isUsed: true, title: $0.conversation == conversation ? $0.title : title)
         }
     }
 
