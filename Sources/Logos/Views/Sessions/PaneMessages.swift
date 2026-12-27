@@ -72,9 +72,7 @@ struct PaneEndedView: View {
         PaneMessage(
             systemImage: isAbnormal ? "exclamationmark.triangle.fill" : "checkmark.circle.fill",
             tint: isAbnormal ? .orange : .green,
-            title: isAbnormal
-                ? Text("claude ended unexpectedly (\(session.sessionState.exitCode.map(String.init) ?? "signal"))")
-                : Text("claude ended")
+            title: Self.title(of: session.sessionState)
         ) {
             Button("Continue Conversation", systemImage: "arrow.clockwise") {
                 session.restart(.continuing)
@@ -85,7 +83,14 @@ struct PaneEndedView: View {
             .accessibilityIdentifier("logos.terminal.restart")  // #24 XCUITest query
             Button("New Conversation") { session.restart(.anew) }
             ClosePaneButton(session: session)
+                .keyboardShortcut(isActive ? .cancelAction : nil)
         }
+    }
+
+    static func title(of state: TerminalSessionState) -> Text {
+        state.isAbnormal
+            ? Text("claude ended unexpectedly (\(state.exitCode.map(String.init) ?? "signal"))")
+            : Text("claude ended")
     }
 
     private var isAbnormal: Bool { session.sessionState.isAbnormal }

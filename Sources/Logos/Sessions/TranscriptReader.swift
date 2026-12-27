@@ -88,11 +88,13 @@ actor TranscriptReader {
     }
 
     private func find(_ sessionId: String, in configDir: String) -> URL? {
-        if let report = conversationFile.flatMap(ConversationReports.report(inFile:)),
-           report.conversation == sessionId, let path = report.transcript,
+        let report = conversationFile.flatMap(ConversationReports.report(inFile:))
+        if let report, report.conversation == sessionId, let path = report.transcript,
            (path as NSString).lastPathComponent == "\(sessionId).jsonl",
-           RealPath.of(path).hasPrefix(RealPath.of(configDir) + "/"),
-           FileManager.default.fileExists(atPath: path) { return URL(fileURLWithPath: path) }
+           RealPath.of(path).hasPrefix(RealPath.of(configDir) + "/") {
+            // It is made with the first message, which the watcher sees.
+            return FileManager.default.fileExists(atPath: path) ? URL(fileURLWithPath: path) : nil
+        }
         if let folderName {
             let expected = URL(fileURLWithPath: configDir)
                 .appending(components: "projects", folderName, "\(sessionId).jsonl")
@@ -106,7 +108,9 @@ actor TranscriptReader {
         }
         lastScan = (sessionId, now())
         onScan()
-        return ClaudeUsageReader.sessionTranscriptURL(inConfigDir: configDir, sessionId: sessionId)
+        let found = ClaudeUsageReader.sessionTranscriptURL(inConfigDir: configDir, sessionId: sessionId)
+        if found == nil { retryAfter = Self.timeBetweenScans }
+        return found
     }
 
     /// Keeps what was read before when the file cannot be read now.

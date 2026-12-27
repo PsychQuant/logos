@@ -216,7 +216,11 @@ final class PaneSessionTests {
         #expect(bench.terminals[2].argument("--resume") == old[0])
         let new = try #require(bench.terminals[3].argument("--session-id"))
         #expect(new != old[1])
-        #expect(bench.store.sessions(of: account).pane(sessions[1].id)?.conversation == new)
+        let conversation = { self.bench.store.sessions(of: account).pane(sessions[1].id)?.conversation }
+        #expect(conversation() == old[1])
+        try bench.report(new, for: sessions[1].id)
+        sessions[1].readReport()
+        #expect(conversation() == new)
     }
 
     @Test("a tab closed while it starts gives its gateway back and starts nothing")
@@ -394,7 +398,11 @@ final class PaneSessionTests {
         #expect(new != old)
         if sign == "a report" { try bench.report(new, for: session.id) }
         if sign == "a transcript" { bench.transcripts.insert(new) }
+        // Logos can be gone before `claude` is, so what is saved until then counts too.
+        #expect(bench.activePane(account)?.conversation == old)
         bench.terminals[1].onExit(1)
+        await session.settled()
+        #expect(bench.activePane(account)?.conversation == (returns ? old : new))
         session.restart(.continuing)
         await session.settled()
         let record = try #require(bench.activePane(account))
@@ -413,6 +421,8 @@ final class PaneSessionTests {
         try bench.report(first, for: sessions[1].id)
         sessions[1].readReport()
         #expect(sessions.map(\.sharesConversation) == [false, true])
+        sessions[1].readReport()
+        #expect(sessions[1].sharesConversation)
         try bench.report(second, for: sessions[1].id)
         sessions[1].readReport()
         #expect(sessions.map(\.sharesConversation) == [false, false])
@@ -424,6 +434,32 @@ final class PaneSessionTests {
         try bench.report(first, for: elsewhere.id)
         elsewhere.readReport()
         #expect(!elsewhere.sharesConversation)
+    }
+
+    @Test("a pane no longer says that it shares a conversation when the other pane has left it")
+    func sharingEnds() async throws {
+        let account = try bench.account("a")
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        bench.store.change(account) { $0.split(.right) }
+        let sessions = await bench.show(account)
+        try bench.report(try #require(sessions[0].conversation), for: sessions[1].id)
+        sessions[1].readReport()
+        #expect(sessions[1].sharesConversation)
+        bench.terminals[0].onExit(0)
+        #expect(!sessions[1].sharesConversation)
+    }
+
+    @Test("a saved pane that was never used starts a new conversation whatever the saved arguments name")
+    func unusedPaneWithSavedArguments() async throws {
+        let account = try bench.account("a")
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        await bench.show(account)
+        bench.settings.extraArguments = ["--continue"]
+        bench.restart()
+        await bench.show(account)
+        let arguments = try #require(bench.terminals[0].started?.arguments)
+        #expect(!arguments.contains("--continue"))
+        #expect(bench.terminals[0].argument("--session-id") == bench.activePane(account)?.conversation)
     }
 
     @Test("a claude that cannot be started is no session")

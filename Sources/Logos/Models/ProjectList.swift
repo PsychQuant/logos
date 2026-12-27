@@ -46,6 +46,9 @@ public final class ProjectList {
         try save(projects.filter { $0.path != path })
     }
 
+    /// Whether a change could be saved now, for what cannot be undone when it could not.
+    func checkSaving() throws { try save(projects) }
+
     /// Puts a project where another one is.
     public func move(path: String, to index: Int) throws {
         guard let moved = projects.first(where: { $0.path == path }), projects.indices.contains(index)

@@ -11,13 +11,14 @@ extension FocusedValues {
 struct SessionMenus: Commands {
     let store: SessionStore
     let accounts: AccountManager
+    /// The sidebar then shows the projects.
     let onOpen: () -> Void
 
     @FocusedValue(\.sessionWindow) private var window
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            SessionMenuItem(command: .newTab, store: store, window: window)
+            SessionMenuItems(groups: SessionCommand.opening, store: store, window: window)
             Button("Open Workspace…") {
                 guard let account = window?.accountId else { return }
                 if OpenPanel.chooseProject(for: account, in: store) { onOpen() }

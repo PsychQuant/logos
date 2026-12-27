@@ -27,8 +27,10 @@ enum SettingsDirectory {
         return directory
     }
 
-    static func persistence(in directory: String?) -> SettingsPersistence {
-        directory.map { SettingsPersistence(directory: $0) } ?? SettingsPersistence()
+    static func persistence(
+        in directory: String?, standard: SettingsPersistence = SettingsPersistence()
+    ) -> SettingsPersistence {
+        directory.map { SettingsPersistence(directory: $0) } ?? standard
     }
 
     /// The last workspace is a user default and not a file, so a test gets defaults of its own.

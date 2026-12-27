@@ -11,7 +11,7 @@ final class SessionCommandTests {
 
     // spectra-scenario: agent-sessions / Shortcuts in the menus / the shortcuts
     @Test("the shortcuts")
-    func shortcuts() {
+    func shortcuts() throws {
         let expected: [(SessionCommand, KeyEquivalent, EventModifiers)] = [
             (.newTab, "t", .command),
             (.closePane, "w", .command),
@@ -31,6 +31,31 @@ final class SessionCommandTests {
             (.fillTab, .return, [.command, .shift])
         ] + (1...9).map { (.tab($0), KeyEquivalent(Character("\($0)")), .control) }
         #expect(expected.map(\.0.shortcut) == expected.map { KeyboardShortcut($0.1, modifiers: $0.2) })
+        // The same in the menus themselves, where the order tells which command an item is.
+        let account = try bench.account("a")
+        let window = WindowAccountSelection(accountId: account)
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        var inMenus: [SessionCommand: String] = [:]
+        func text(_ key: String, _ flags: [Bool]) -> String { "\(key.debugDescription) \(flags)" }
+        for groups in [SessionCommand.opening, SessionCommand.closing, SessionCommand.arranging] {
+            let menu = NSHostingMenu(
+                rootView: SessionMenuItems(groups: groups, store: bench.store, window: window))
+            menu.update()
+            let items = menu.items.filter { !$0.isSeparatorItem }
+            #expect(menu.items.count == items.count + groups.count - 1)
+            for (item, command) in zip(items, groups.flatMap(\.self)) where !item.keyEquivalent.isEmpty {
+                let mask = item.keyEquivalentModifierMask
+                inMenus[command] = text(item.keyEquivalent, [
+                    mask.contains(.command), mask.contains(.shift), mask.contains(.option), mask.contains(.control)
+                ])
+            }
+        }
+        #expect(inMenus == Dictionary(uniqueKeysWithValues: expected.map { command, key, modifiers in
+            (command, text(String(key.character), [
+                modifiers.contains(.command), modifiers.contains(.shift),
+                modifiers.contains(.option), modifiers.contains(.control)
+            ]))
+        }))
         // Every command with a shortcut is in the table, and no two share one.
         let all = SessionCommand.all.compactMap(\.shortcut)
         #expect(all.count == expected.count)

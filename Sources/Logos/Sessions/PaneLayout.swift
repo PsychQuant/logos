@@ -78,18 +78,17 @@ indirect enum PaneLayout: Codable, Equatable, Sendable {
         return .split(split)
     }
 
-    /// Panes in a row, or in a column, all get the same share of it.
+    /// All panes get the same area.
     func equalized() -> PaneLayout {
         guard case .split(let split) = self else { return self }
         var equal = split.mapping { $0.equalized() }
-        let first = split.first.count(along: split.side)
-        equal.fraction = Double(first) / Double(first + split.second.count(along: split.side))
+        equal.fraction = Double(split.first.count) / Double(count)
         return .split(equal)
     }
 
-    private func count(along side: Side) -> Int {
-        guard case .split(let split) = self, split.side == side else { return 1 }
-        return split.first.count(along: side) + split.second.count(along: side)
+    private var count: Int {
+        guard case .split(let split) = self else { return 1 }
+        return split.first.count + split.second.count
     }
 
     // MARK: Places

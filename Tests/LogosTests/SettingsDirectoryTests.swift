@@ -8,28 +8,33 @@ struct SettingsDirectoryTests {
 
     // spectra-scenario: lifecycle-observability / A settings folder at launch / the argument decides the folder
     @Test("the argument decides the folder", arguments: [
-        ([], nil),
-        (["--settings-directory", "/tmp/x"], "/tmp/x"),
-        (["--settings-directory"], nil),
-        (["--settings-directory", "relative"], nil),
-        (["--settings-directory", "--workspace", "/w"], nil),
-        (["--workspace", "/w", "--settings-directory", "/tmp/x"], "/tmp/x")
-    ] as [([String], String?)])
-    func folder(arguments: [String], expected: String?) {
-        let directory = SettingsDirectory.directory(for: ["Logos"] + arguments, isHostingTests: false)
-        #expect(directory == expected)
-        #expect(SettingsDirectory.persistence(in: directory).directory
-            == expected ?? SettingsPersistence().directory)
-    }
+        ([], false),
+        (["--settings-directory", "/tmp/x"], true),
+        (["--settings-directory"], false),
+        (["--settings-directory", "relative"], false),
+        (["--settings-directory", "--workspace", "/w"], false),
+        (["--workspace", "/w", "--settings-directory", "/tmp/x"], true)
+    ] as [([String], Bool)])
+    @MainActor func folder(arguments: [String], isRequested: Bool) throws {
+        #expect(SettingsDirectory.directory(for: ["Logos"] + arguments, isHostingTests: false)
+            == (isRequested ? "/tmp/x" : nil))
+        #expect(SettingsDirectory.persistence(in: nil).directory == SettingsPersistence().directory)
 
-    @Test("the settings are saved in the requested folder")
-    @MainActor func saving() throws {
-        let folder = NSTemporaryDirectory() + "logos-requested-\(UUID().uuidString)"
-        defer { try? FileManager.default.removeItem(atPath: folder) }
-        let persistence = SettingsDirectory.persistence(in: SettingsDirectory.directory(
-            for: ["Logos", "--settings-directory", folder], isHostingTests: false))
-        try ProjectList(persistence: persistence).add([Project(path: "/work/alpha", name: "")])
-        #expect(FileManager.default.fileExists(atPath: folder + "/projects.json"))
+        // The same with folders of this test, to see where the settings come from and go to.
+        let root = NSTemporaryDirectory() + "logos-settings-\(UUID().uuidString)"
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let standard = SettingsPersistence(directory: root + "/standard")
+        let requested = SettingsPersistence(directory: root + "/requested")
+        try ProjectList(persistence: standard).add([Project(path: "/work/standard", name: "")])
+        try ProjectList(persistence: requested).add([Project(path: "/work/requested", name: "")])
+        let list = ProjectList(persistence: SettingsDirectory.persistence(
+            in: SettingsDirectory.directory(
+                for: arguments.map { $0 == "/tmp/x" ? requested.directory : $0 }, isHostingTests: false),
+            standard: standard))
+        #expect(list.projects.map(\.name) == [isRequested ? "requested" : "standard"])
+        try list.add([Project(path: "/work/added", name: "")])
+        #expect(ProjectList(persistence: standard).projects.count == (isRequested ? 1 : 2))
+        #expect(ProjectList(persistence: requested).projects.count == (isRequested ? 2 : 1))
     }
 
     @Test("a UI test and an app that hosts tests have a folder of their own")

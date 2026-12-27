@@ -163,8 +163,10 @@ final class SessionStore {
     /// Opens what the user picked in the open panel, and reads it again when it is open already.
     func openPicked(_ locator: String, in account: String) {
         let path = openProject(at: locator, in: account)
-        let files = workspace(of: path, in: account).files
-        if files.rootNode != nil { Task { await files.openWorkspaceAsync(at: path) } }
+        // One that is new is read when it is shown.
+        guard let files = workspaces[WorkspaceKey(account: account, project: path)]?.files
+        else { return }
+        Task { await files.openWorkspaceAsync(at: path) }
     }
 
     /// Shows this folder or workspace file as a project of the account.
@@ -193,6 +195,8 @@ final class SessionStore {
     func removeProject(at path: String) async {
         guard leavingProjects.insert(path).inserted else { return }
         defer { leavingProjects.remove(path) }
+        // Before anything ends, because what a session was doing is lost then.
+        guard didSave({ try projects.checkSaving() }) else { return }
         await end(live.values.filter { project(of: $0) == path })
         for closing in closing.values where closing.project == path { await closing.end.value }
         let remaining = live.values.filter { project(of: $0) == path }
@@ -201,17 +205,22 @@ final class SessionStore {
             notices.append("The project was not removed, because a session in it could not be ended.")
             return
         }
-        do {
-            try projects.remove(path: path)
-        } catch {
-            Log.session.error("project list could not be saved: \(String(describing: error))")
-            notices.append("The project was not removed, because the list could not be saved.")
-            return
-        }
+        guard didSave({ try projects.remove(path: path) }) else { return }
         for account in accounts.keys {
             change(account) { $0.remove(project: path) }
             workspaces.removeValue(forKey: WorkspaceKey(account: account, project: path))?
                 .preview.unbind()
+        }
+    }
+
+    private func didSave(_ change: () throws -> Void) -> Bool {
+        do {
+            try change()
+            return true
+        } catch {
+            Log.session.error("project list could not be saved: \(String(describing: error))")
+            notices.append("The project was not removed, because the list could not be saved.")
+            return false
         }
     }
 
@@ -222,10 +231,12 @@ final class SessionStore {
         }
     }
 
-    /// The first folder of a workspace file (#96), otherwise the folder itself.
+    /// The first folder of a workspace file (#96), otherwise the folder itself. The folder of a
+    /// file that cannot be read stands in for the ones it would name.
     private static func workingFolder(of locator: String) -> String {
         guard CodeWorkspaceReader.isCodeWorkspaceFile(locator) else { return locator }
-        return (try? CodeWorkspaceReader.read(codeWorkspaceFile: locator))?.firstFolder.path ?? locator
+        return (try? CodeWorkspaceReader.read(codeWorkspaceFile: locator))?.firstFolder.path
+            ?? (locator as NSString).deletingLastPathComponent
     }
 
     /// - Parameter project: `nil` for a window without a project.
@@ -397,6 +408,10 @@ extension SessionStore: PaneKeeper {
 
     func hasPredecessor(_ session: PaneSession) -> Bool {
         closing.values.contains { $0.session.id == session.id && $0.session.isRunning }
+    }
+
+    func conversationChanged() {
+        for session in live.values { session.checkSharing() }
     }
 
     func runningChanged(_ session: PaneSession) {

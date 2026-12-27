@@ -101,12 +101,14 @@ final class SessionTabClickTests {
         sidebar.close()
     }
 
-    private func pressReturn(in window: Window) throws {
+    private func pressReturn(in window: Window) throws { try press("\r", code: 36, in: window) }
+
+    private func press(_ character: String, code: UInt16, in window: Window) throws {
         let key = try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-            context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false,
-            keyCode: 36))
+            context: nil, characters: character, charactersIgnoringModifiers: character, isARepeat: false,
+            keyCode: code))
         #expect(window.performKeyEquivalent(with: key))
     }
 
@@ -131,25 +133,24 @@ final class SessionTabClickTests {
     @Test("two accounts with one tab each")
     func changingTheAccount() async throws {
         let a = try bench.account("a"), b = try bench.account("b")
-        for (account, folder) in [(a, "alpha"), (b, "beta")] {
+        for (account, folder, name) in [(a, "alpha", "Fix login"), (b, "beta", "Section 2")] {
             bench.store.openProject(at: try bench.folder(folder), in: account)
+            bench.store.change(account) { $0.rename(tab: $0.activeTab!.id, to: name) }
+            await bench.show(account)
         }
+        #expect([a, b].map { bench.store.runningCount(of: $0) } == [1, 1])
         selection.accountId = a
         let window = await show(SessionArea(), size: .init(width: 600, height: 400))
-        await bench.store.session(for: try #require(bench.activePane(a)?.id), of: a).settled()
         await settle()
         #expect(isShown(bench.terminals[0], in: window))
         selection.accountId = b
-        await settle()
-        await bench.store.session(for: try #require(bench.activePane(b)?.id), of: b).settled()
         await settle()
         #expect(bench.terminals.map { isShown($0, in: window) } == [false, true])
         selection.accountId = a
         await settle()
         #expect(bench.terminals.map { isShown($0, in: window) } == [true, false])
         #expect(bench.terminals.map(\.requests) == [[], []])
-        #expect(bench.terminals.map(\.started?.workingDirectory)
-            == [try bench.folder("alpha"), try bench.folder("beta")])
+        #expect([a, b].map { bench.store.sessions(of: $0).activeTab?.name } == ["Fix login", "Section 2"])
         window.close()
     }
 
@@ -199,35 +200,6 @@ final class SessionTabClickTests {
         window.close()
     }
 
-    @Test("the menus hold every command with its shortcut")
-    func menus() throws {
-        let account = try bench.account("a")
-        selection.accountId = account
-        bench.store.openProject(at: try bench.folder("alpha"), in: account)
-        for groups in [SessionCommand.closing, SessionCommand.arranging] {
-            let menu = NSHostingMenu(rootView: SessionMenuItems(
-                groups: groups, store: bench.store, window: selection))
-            menu.update()
-            let items = menu.items.filter { !$0.isSeparatorItem }
-            let commands = groups.flatMap(\.self)
-            #expect(items.count == commands.count)
-            #expect(menu.items.count == commands.count + groups.count - 1)
-            for (item, command) in zip(items, commands) {
-                guard let shortcut = command.shortcut else {
-                    #expect(item.keyEquivalent.isEmpty, "\(command)")
-                    continue
-                }
-                let key = String(shortcut.key.character)
-                #expect(!item.keyEquivalent.isEmpty, "\(command)")
-                if key.first?.isLetter == true || key.first?.isNumber == true {
-                    #expect(item.keyEquivalent.lowercased() == key, "\(command)")
-                }
-                #expect(item.keyEquivalentModifierMask.contains(.command) == shortcut.modifiers.contains(.command))
-                #expect(item.keyEquivalentModifierMask.contains(.control) == shortcut.modifiers.contains(.control))
-            }
-        }
-    }
-
     @Test("changing the tab starts what is new and ends nothing")
     func changingTheTab() async throws {
         let account = try bench.account("a")
@@ -271,6 +243,26 @@ final class SessionTabClickTests {
             #expect(bench.terminals.count == count + 1)
             #expect(bench.terminals.last?.argument("--resume") == bench.transcripts.first)
         }
+        window.close()
+    }
+
+    @Test("Escape closes a pane whose claude has ended, and only that one")
+    func closingWithEscape() async throws {
+        let account = try bench.account("a")
+        selection.accountId = account
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        bench.store.change(account) { $0.split(.right) }
+        let window = await show(SessionArea(), size: .init(width: 600, height: 400))
+        for pane in bench.store.sessions(of: account).panes {
+            await bench.store.session(for: pane.id, of: account).settled()
+        }
+        let active = try #require(bench.activePane(account)?.id)
+        bench.terminals.forEach { $0.onExit(0) }
+        await settle()
+        try press("\u{1B}", code: 53, in: window)
+        await settle()
+        let left = bench.store.sessions(of: account).panes.map(\.id)
+        #expect(left.count == 1 && !left.contains(active))
         window.close()
     }
 

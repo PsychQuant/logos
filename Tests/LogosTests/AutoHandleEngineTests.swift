@@ -65,9 +65,10 @@ struct AutoHandleEngineTests {
     // spectra-scenario: agent-sessions / Auto-handle in several sessions / four sessions and one
     @Test("sessions do not count against each other")
     func sessionsAreApart() {
+        var now = Date()
         let engine = AutoHandleEngine(rules: [
-            AutoHandleRule(id: "x", name: "x", pattern: "trigger", response: "ok\n", cooldown: 1.0)
-        ], persistence: nil)
+            AutoHandleRule(id: "x", name: "x", pattern: "trigger", response: "ok\n", cooldown: 1)
+        ], persistence: nil, now: { now })
         let sessions = (0..<4).map { _ in UUID() }
         for session in sessions {
             #expect(engine.processChunk("trigger", in: session) != nil)
@@ -75,12 +76,28 @@ struct AutoHandleEngineTests {
         #expect(engine.processChunk("trigger", in: sessions[0]) == nil)
         #expect(engine.disabledRuleIDs.isEmpty)
 
-        // One session that needs the answer again and again switches the rule off for all.
-        let busy = AutoHandleEngine(rules: [
-            AutoHandleRule(id: "x", name: "x", pattern: "trigger", response: "ok\n", cooldown: 0)
-        ], persistence: nil)
-        for _ in 0..<3 { #expect(busy.processChunk("trigger", in: sessions[0]) != nil) }
-        #expect(busy.processChunk("trigger", in: sessions[1]) == nil)
-        #expect(busy.disabledRuleIDs == ["x"])
+        now += 60
+        for count in 1...3 {
+            #expect(engine.disabledRuleIDs.isEmpty)
+            #expect(engine.processChunk("trigger", in: sessions[0]) != nil, "\(count)")
+            now += 2
+        }
+        #expect(engine.disabledRuleIDs == ["x"])
+        #expect(engine.processChunk("trigger", in: sessions[1]) == nil)
+    }
+
+    @Test("a rule keeps its cooldown when one with a shorter cooldown answers")
+    func cooldownsAreApart() {
+        var now = Date()
+        let engine = AutoHandleEngine(rules: [
+            AutoHandleRule(id: "long", name: "", pattern: "wait", response: "ok\n", cooldown: 120),
+            AutoHandleRule(id: "short", name: "", pattern: "go", response: "ok\n", cooldown: 1)
+        ], persistence: nil, now: { now })
+        #expect(engine.processChunk("wait") != nil)
+        now += 31
+        #expect(engine.processChunk("go") != nil)
+        #expect(engine.processChunk("wait") == nil)
+        now += 90
+        #expect(engine.processChunk("wait") != nil)
     }
 }

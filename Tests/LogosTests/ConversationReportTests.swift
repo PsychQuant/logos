@@ -36,11 +36,14 @@ struct ConversationReportTests {
         defer { bench.remove() }
         let account = try bench.account("a")
         bench.store.openProject(at: try bench.folder("alpha it's"), in: account)
-        let session = try #require(await bench.show(account).first)
-        let reports = ConversationReports(directory: bench.directory + "/reports")
+        let pane = try #require(bench.activePane(account)?.id)
         bench.store.change(account) { sessions in
-            sessions.update(pane: session.id) { $0.conversation = first; $0.isUsed = true }
+            sessions.update(pane: pane) { $0.conversation = first; $0.isUsed = true }
         }
+        bench.transcripts = [first]
+        let session = try #require(await bench.show(account).first)
+        #expect(bench.terminals[0].argument("--resume") == first)
+        let reports = ConversationReports(directory: bench.directory + "/reports")
 
         try report(#"{"session_id": "\#(second)", "source": "clear"}"#, for: session.id, reports)
         session.readReport()

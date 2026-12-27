@@ -10,9 +10,9 @@ All notable changes to Logos are documented here. Format loosely follows
 - **Many `claude` sessions at once, in projects, tabs and split panes**
   ([#152](https://github.com/PsychQuant/logos/issues/152), second step of
   [#129](https://github.com/PsychQuant/logos/issues/129)). The sidebar lists the projects with their
-  sessions, projects and tabs can be moved, tabs can be split, renamed and reopened, and the shortcuts follow Orca. A session
-  goes on while it is not shown. After a relaunch every tab is back, and each `claude` continues its
-  conversation when its tab is looked at.
+  sessions, projects and tabs can be moved, tabs can be split, renamed and reopened, and the shortcuts follow
+  Orca. A session goes on while it is not shown. After a relaunch every tab is back, and each `claude`
+  continues its conversation when its tab is looked at.
 
 ### Changed
 
@@ -28,6 +28,8 @@ All notable changes to Logos are documented here. Format loosely follows
   is still switched off for all.
 - **Saved launch arguments such as `--continue` are for new sessions** (#152). A pane that has a
   conversation continues that one.
+- **Opening a workspace or project from the menu shows the projects in the sidebar** (#152), no longer
+  the files.
 - **Without a project, a window offers to open a folder** (#152) instead of starting `claude` in the
   folder of the system.
 - **"In use" in the usage window counts running sessions**, not windows (#152).

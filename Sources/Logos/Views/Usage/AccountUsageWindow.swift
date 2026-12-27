@@ -80,11 +80,13 @@ struct AccountUsageWindow: View {
                 systemImage: "person.crop.circle.badge.questionmark",
                 description: Text("在 設定 → 帳號 新增帳號後，這裡會顯示各帳號的方案用量。"))
         } else {
-            List(orderedAccounts) { account in
-                UsageAccountRow(
-                    account: account,
-                    runningSessions: sessions.runningCount(of: account.registryAccountId))
-            }
+            List(orderedAccounts) { Self.row(for: $0, in: sessions) }
         }
+    }
+
+    static func row(for account: AccountUsageModel, in sessions: SessionStore) -> UsageAccountRow {
+        UsageAccountRow(
+            account: account,
+            runningSessions: sessions.runningCount(of: account.registryAccountId))
     }
 }

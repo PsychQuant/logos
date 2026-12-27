@@ -34,6 +34,7 @@ struct PaneLayoutTests {
         let middle = try #require(sessions.activePane?.id)
         sessions.split(.down)
         let last = try #require(sessions.activePane?.id)
+        sessions.activate(pane: middle)
         sessions.close(pane: middle)
         #expect(sessions.activePane?.id == last)
         sessions.split(.down)
@@ -75,6 +76,18 @@ struct PaneLayoutTests {
         #expect(widths.count == 3)
     }
 
+    // spectra-scenario: agent-sessions / Sizes / one beside two made equal
+    @Test("one beside two made equal")
+    func equalAreas() {
+        let layout = PaneLayout.pane(one)
+            .splitting(one, .right, adding: two)
+            .splitting(two, .down, adding: three)
+        let frames = layout.equalized().frames()
+        #expect(frames.count == 3)
+        #expect(frames.values.allSatisfy { abs($0.width * $0.height - 1.0 / 3) < 1e-9 })
+        #expect(abs((frames[one]?.width ?? 0) - 1.0 / 3) < 1e-9)
+    }
+
     // spectra-scenario: agent-sessions / Moving focus / four panes in a square
     @Test("four panes in a square")
     func nearestInDirection() {
@@ -87,6 +100,23 @@ struct PaneLayoutTests {
         #expect(layout.pane(.left, of: four) == three)
         #expect(layout.pane(.left, of: three) == nil)
         #expect(layout.pane(.up, of: three) == one)
+
+        var sessions = AccountSessions()
+        sessions.addTab(in: "/work/alpha")
+        let first = sessions.activePane!.id
+        sessions.split(.down)
+        let third = sessions.activePane!.id
+        sessions.split(.right)
+        let fourth = sessions.activePane!.id
+        sessions.activate(pane: first)
+        sessions.split(.right)
+        let second = sessions.activePane!.id
+        sessions.activate(pane: first)
+        let visited = [PaneLayout.Direction.right, .down, .left, .left].map { direction in
+            sessions.movePane(direction)
+            return sessions.activePane!.id
+        }
+        #expect(visited == [second, fourth, third, third])
     }
 
     @Test("next and previous go around")

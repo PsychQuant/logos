@@ -13,6 +13,7 @@ enum SessionCommand: Hashable {
     typealias Group = [SessionCommand]
 
     /// In the File menu.
+    static let opening: [Group] = [[.newTab]]
     static let closing: [Group] = [[.closePane, .closeWindow, .reopenTab]]
     /// The Session menu.
     static let arranging: [Group] = [
@@ -20,7 +21,7 @@ enum SessionCommand: Hashable {
         [.nextPane, .previousPane, .focusLeft, .focusRight, .focusUp, .focusDown],
         [.nextTab, .previousTab] + (1...9).map(SessionCommand.tab)
     ]
-    static let all = [.newTab] + (closing + arranging).flatMap(\.self)
+    static let all = (opening + closing + arranging).flatMap(\.self)
 
     var title: LocalizedStringKey {
         switch self {

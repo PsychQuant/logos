@@ -9,6 +9,8 @@ struct SessionLaunchTests {
 
     struct Row: Sendable {
         let conversation: String?
+        /// It has a conversation, which was never used.
+        var isUnused = false
         let saved: [String]
         let added: [String]
         /// The saved arguments that are passed on; `nil` for all.
@@ -26,10 +28,11 @@ struct SessionLaunchTests {
         Row(conversation: "1111", saved: ["--continue"], added: ["--resume", "1111"], left: [], asksForReports: true, known: "1111"),
         Row(conversation: "1111", saved: ["--resume=4444"], added: ["--resume", "1111"], left: [], asksForReports: true, known: "1111"),
         Row(conversation: nil, saved: ["--continue"], added: [], asksForReports: true, known: nil),
-        Row(conversation: nil, saved: ["--settings", "s.json", "--session-id", id], added: [], asksForReports: false, known: id)
+        Row(conversation: nil, saved: ["--settings", "s.json", "--session-id", id], added: [], asksForReports: false, known: id),
+        Row(conversation: nil, isUnused: true, saved: ["--continue"], added: ["--session-id", "new"], left: [], asksForReports: true, known: "new")
     ])
     func argumentsBySituation(_ row: Row) {
-        let launch = SessionLaunch(continuing: row.conversation, newID: "new", saved: row.saved)
+        let launch = SessionLaunch(continuing: row.conversation, newID: "new", saved: row.saved, isAnew: row.isUnused)
         let reports = row.asksForReports ? ["--settings", ConversationReports.settings] : []
         #expect(launch.arguments == row.added + reports + (row.left ?? row.saved))
         #expect(launch.conversation == row.known)

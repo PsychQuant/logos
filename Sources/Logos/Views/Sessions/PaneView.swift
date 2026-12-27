@@ -70,7 +70,7 @@ private struct RunningPaneView: View {
                     isBlocking: false)
             }
             if session.sharesConversation {
-                SharedConversationBanner { session.dismissSharing() }
+                SharedConversationBanner()
             }
             TerminalHost(
                 terminal: terminal, appearance: appearance, isActive: isActive,
@@ -114,20 +114,12 @@ private struct RunningPaneView: View {
 /// Logos starts no second `claude` in a conversation, but cannot keep the user from going there
 /// inside `claude`.
 private struct SharedConversationBanner: View {
-    let onDismiss: () -> Void
-
     var body: some View {
-        HStack(spacing: 10) {
-            Label(
-                "This conversation is open in another pane too. The two lose each other's messages.",
-                systemImage: "exclamationmark.triangle.fill")
-                .font(.caption)
-            Spacer(minLength: 8)
-            Button("Dismiss", action: onDismiss)
-                .buttonStyle(.plain)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
+        Label(
+            "This conversation is open in another pane too. The two lose each other's messages.",
+            systemImage: "exclamationmark.triangle.fill")
+        .font(.caption)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .bannerStyle()
         .accessibilityIdentifier("logos.pane.sharedConversation")
     }

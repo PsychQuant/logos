@@ -33,7 +33,7 @@ struct TranscriptReaderTests {
         defer { try? FileManager.default.removeItem(atPath: configDir) }
         let scans = Counter()
         let reader = TranscriptReader(statusFile: nil, folder: "/no/such.folder", onScan: scans.add)
-        #expect(await reader.read(configDir: configDir, sessionId: id) == nil)
+        #expect(await reader.read(configDir: configDir, sessionId: id)?.hasAnswer == false)
         try write("-no-such-folder")
         #expect(await reader.read(configDir: configDir, sessionId: id)?.contextTokens == 7)
         #expect(scans.value == 1)
@@ -53,7 +53,7 @@ struct TranscriptReaderTests {
         let clock = ManualClock()
         let reader = TranscriptReader(
             statusFile: nil, folder: "/no/such.folder", now: { clock.now })
-        #expect(await reader.read(configDir: configDir, sessionId: id) == nil)
+        #expect(await reader.read(configDir: configDir, sessionId: id)?.hasAnswer == false)
         try write("somewhere-else")
         #expect(await reader.read(configDir: configDir, sessionId: id)?.hasAnswer == false)
         clock.advance(by: .seconds(61))
@@ -75,16 +75,33 @@ struct TranscriptReaderTests {
         #expect(scans.value == 0)
     }
 
-    @Test("a transcript that was missed is looked for again later")
+    @Test("a transcript that was missed is looked for again later, however often it is missed")
     func retry() async throws {
+        let clock = ManualClock()
+        let reader = TranscriptReader(statusFile: nil, folder: nil, now: { clock.now })
+        for _ in 0..<2 {
+            #expect(await reader.read(configDir: configDir, sessionId: id)?.retryAfter == .seconds(60))
+            clock.advance(by: .seconds(20))
+            #expect(await reader.read(configDir: configDir, sessionId: id)?.retryAfter == .seconds(40))
+            clock.advance(by: .seconds(41))
+        }
+    }
+
+    @Test("no other folder is looked through once claude has reported where the transcript will be")
+    func reportedButNotWritten() async throws {
         defer { try? FileManager.default.removeItem(atPath: configDir) }
-        try FileManager.default.createDirectory(
-            atPath: configDir + "/projects", withIntermediateDirectories: true)
-        let reader = TranscriptReader(statusFile: nil, folder: nil)
+        try FileManager.default.createDirectory(atPath: configDir, withIntermediateDirectories: true)
+        let report = configDir + "/conversation.json"
+        let transcript = "\(configDir)/projects/-work/\(id).jsonl"
+        try JSONEncoder().encode(["session_id": id, "transcript_path": transcript])
+            .write(to: URL(fileURLWithPath: report))
+        let scans = Counter()
+        let reader = TranscriptReader(
+            statusFile: nil, conversationFile: report, folder: "/no/such.folder", onScan: scans.add)
         #expect(await reader.read(configDir: configDir, sessionId: id) == nil)
-        try write("somewhere")
-        let delay = try #require(await reader.read(configDir: configDir, sessionId: id)?.retryAfter)
-        #expect(delay > .seconds(50) && delay <= .seconds(60))
+        try write("-work")
+        #expect(await reader.read(configDir: configDir, sessionId: id)?.contextTokens == 7)
+        #expect(scans.value == 0)
     }
 
     @MainActor @Test("the status bar looks again without a change")
@@ -144,7 +161,7 @@ struct TranscriptReaderTests {
     func anotherConversation() async throws {
         defer { try? FileManager.default.removeItem(atPath: configDir) }
         let reader = TranscriptReader(statusFile: nil, folder: nil)
-        #expect(await reader.read(configDir: configDir, sessionId: "another") == nil)
+        #expect(await reader.read(configDir: configDir, sessionId: "another")?.hasAnswer == false)
         try write("somewhere-else")
         #expect(await reader.read(configDir: configDir, sessionId: id)?.contextTokens == 7)
     }

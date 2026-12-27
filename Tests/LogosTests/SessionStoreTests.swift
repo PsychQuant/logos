@@ -1,5 +1,7 @@
 import Foundation
 import LogosOrcaImport
+import LogosUsage
+import LogosAccounts
 import Testing
 @testable import Logos
 
@@ -182,13 +184,19 @@ final class SessionStoreTests {
         store.openProject(at: alpha, in: b)
         await bench.show(b)
         bench.terminals[2].onExit(0)
-        #expect(store.runningCount(of: a) == 2)
-        #expect(store.runningCount(of: b) == 0)
+        // What the usage window shows. A row says nothing about 0.
+        func shown(_ id: String) -> Int {
+            let found = DiscoveredAccount(
+                configDir: URL(fileURLWithPath: "/tmp/\(id)"), isDefault: false, identity: nil)
+            return AccountUsageWindow.row(
+                for: AccountUsageModel(account: found, registryAccountId: id), in: store).runningSessions
+        }
+        #expect([a, b].map(shown) == [2, 0])
 
         let pane = try #require(store.sessions(of: a).activeProject?.tabs[0].panes[0].id)
         store.change(a) { $0.close(pane: pane) }
         await store.settled()
-        #expect(store.runningCount(of: a) == 1)
+        #expect(shown(a) == 1)
     }
 
     @Test("the usage of a pane is read for the folder in which its claude works")
@@ -291,6 +299,44 @@ final class SessionStoreTests {
         for _ in 0..<100 where names().isEmpty { try await Task.sleep(for: .milliseconds(20)) }
         #expect(names() == ["new.txt"])
         #expect(store.sessions(of: a).activeProject?.tabs.count == 1)
+    }
+
+    // spectra-scenario: project-list / Picking what could not be read / a workspace file that was repaired
+    @Test("a workspace file that was repaired")
+    func pickingARepairedFile() async throws {
+        let a = try bench.account("a"), alpha = try bench.folder("alpha")
+        let file = (alpha as NSString).deletingLastPathComponent + "/both.code-workspace"
+        try "{".write(toFile: file, atomically: true, encoding: .utf8)
+        store.openPicked(file, in: a)
+        let workspace = store.workspace(of: file, in: a)
+        await workspace.load()
+        #expect(workspace.files.rootNode == nil)
+        #expect(bench.activePane(a)?.folder == (alpha as NSString).deletingLastPathComponent)
+
+        try #"{"folders":[{"path":"alpha"}]}"#.write(toFile: file, atomically: true, encoding: .utf8)
+        store.openPicked(file, in: a)
+        for _ in 0..<100 where workspace.files.rootNode == nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(workspace.files.rootNode != nil)
+    }
+
+    // spectra-scenario: project-list / The list cannot be saved / removing a project with a session
+    @Test("removing a project with a session")
+    func removingWhenTheListCannotBeSaved() async throws {
+        let a = try bench.account("a"), alpha = try bench.folder("alpha")
+        store.openProject(at: alpha, in: a)
+        await bench.show(a)
+        let settings = bench.directory + "/settings"
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: settings)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: settings)
+        }
+        await store.removeProject(at: alpha)
+        #expect(bench.terminals[0].requests.isEmpty)
+        #expect(store.runningCount(of: a) == 1)
+        #expect(store.projects.projects.map(\.path) == [alpha])
+        #expect(store.notices.count == 1)
     }
 
     // spectra-scenario: workspace / Starting without a saved project / the folder of the launch
