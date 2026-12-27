@@ -1,0 +1,80 @@
+import Foundation
+import Testing
+@testable import Logos
+
+@Suite("Saved sessions")
+struct SessionStateFileTests {
+
+    private let directory = NSTemporaryDirectory() + "logos-sessions-\(UUID().uuidString)"
+    private var file: SessionStateFile {
+        SessionStateFile(persistence: SettingsPersistence(directory: directory))
+    }
+    private var path: String { "\(directory)/sessions.json" }
+
+    private func write(_ text: String) throws {
+        try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: URL(fileURLWithPath: path))
+    }
+
+    private func otherFiles() throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: directory).filter { $0 != "sessions.json" }
+    }
+
+    // spectra-scenario: session-restore / Relaunch / an arrangement read back
+    @Test("an arrangement read back")
+    func roundTrip() throws {
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        var sessions = AccountSessions()
+        sessions.open("/work/alpha")
+        let first = sessions.addTab(in: "/work/alpha")
+        sessions.rename(tab: first, to: "Docs")
+        sessions.split(.right)
+        let border = try #require(sessions.activeTab?.layout.borders().first)
+        sessions.moveBorder(border.id, to: 0.3)
+        let pane = try #require(sessions.activePane?.id)
+        sessions.update(pane: pane) { $0.conversation = "c"; $0.isUsed = true }
+        sessions.addTab(in: "/work/alpha")
+        sessions.open("/work/beta")
+        sessions.open("/work/alpha")
+
+        try file.save(["account": sessions])
+        #expect(file.load() == .init(accounts: ["account": sessions], isFirstLaunch: false))
+    }
+
+    // spectra-scenario: session-restore / A file that cannot be used / files that are kept
+    @Test("files that are kept", arguments: [#"{"version": 1, "acc"#, #"{"version": 99, "accounts": {}}"#])
+    func unusableFiles(content: String) throws {
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        try write(content)
+        let loaded = file.load()
+        #expect(loaded.accounts.isEmpty)
+        let kept = try #require(loaded.keptFile)
+        #expect(try otherFiles() == [kept])
+        #expect(try String(contentsOfFile: "\(directory)/\(kept)", encoding: .utf8) == content)
+        #expect(!loaded.isFirstLaunch)
+        #expect(!FileManager.default.fileExists(atPath: path))
+    }
+
+    @Test("without a file there is nothing to keep")
+    func noFile() {
+        #expect(file.load() == .init(accounts: [:], isFirstLaunch: true))
+        #expect(!FileManager.default.fileExists(atPath: directory))
+    }
+
+    @Test("a file with an impossible tab is not used", arguments: ["activePaneID", "layout"])
+    func impossibleTab(broken: String) throws {
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        var sessions = AccountSessions()
+        sessions.open("/work/alpha")
+        sessions.addTab(in: "/work/alpha")
+        try file.save(["account": sessions])
+        let text = try String(contentsOfFile: path, encoding: .utf8)
+        let id = try #require(sessions.activePane?.id.uuidString)
+        // The id in one place no longer names a pane of the tab.
+        let place = broken == "layout" ? "\"_0\" : \"\(id)" : "\"activePaneID\" : \"\(id)"
+        #expect(text.contains(place))
+        try write(text.replacingOccurrences(
+            of: place, with: place.replacingOccurrences(of: id, with: UUID().uuidString)))
+        #expect(file.load().keptFile != nil)
+    }
+}
