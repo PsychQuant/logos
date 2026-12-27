@@ -63,7 +63,7 @@ A pane SHALL start its `claude` when it is shown for the first time, and SHALL k
 
 ### Requirement: Closing a session ends its claude
 
-Closing a pane, a tab or a project's sessions SHALL end every `claude` in it, ask it to stop first and force it when it is still there five seconds later, and give back its share of the account's gateway. Sessions of one account SHALL share one gateway, which stops with the last of them. Closing one whose `claude` runs SHALL ask first; closing one that has not started or has ended SHALL NOT. Quitting Logos SHALL end all sessions.
+Closing a pane, a tab or a project's sessions SHALL end every `claude` in it, ask it to stop first and force it when it is still there five seconds later, and give back its share of the account's gateway. Sessions of one account SHALL share one gateway, which stops with the last of them. Closing one whose `claude` runs SHALL ask first; closing one that has not started or has ended SHALL NOT. A `claude` that cannot be ended SHALL still count as running, and none SHALL start in its pane until it is gone. Quitting Logos SHALL end all sessions.
 
 #### Scenario: Closing a running session
 
@@ -231,7 +231,7 @@ The model, context and cost in the status bar SHALL be those of the active pane.
 
 ### Requirement: Removing an account ends its sessions first
 
-Before an account is removed, Logos SHALL end its sessions, then stop its gateway, then remove it. When the removal cannot be saved, the account and its tabs SHALL remain.
+Before an account is removed, Logos SHALL end its sessions, then stop its gateway, then remove it. No session SHALL start in the account meanwhile. When a session cannot be ended or the removal cannot be saved, the account and its tabs SHALL remain.
 
 #### Scenario: An account with running sessions
 

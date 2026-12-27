@@ -99,7 +99,7 @@ Logos SHALL follow the conversation a pane is in, also after the user clears, re
 
 ### Requirement: A conversation continues when its pane is shown
 
-After a relaunch, a pane SHALL continue its conversation when it is shown for the first time, in the folder it had. A pane that never had a conversation SHALL start a new one. When a pane cannot continue, it SHALL stay where it is, say why, and offer to start a new conversation; it SHALL NOT start one by itself.
+After a relaunch, a pane SHALL continue its conversation when it is shown for the first time, in the folder it had. A pane that never had a conversation SHALL start a new one. When a pane cannot continue, it SHALL stay where it is, say why, and offer to start a new conversation; it SHALL NOT start one by itself. A conversation SHALL run in one pane at a time, and a new one that cannot be started SHALL leave the pane with the one before.
 
 #### Scenario: Panes after a relaunch
 
