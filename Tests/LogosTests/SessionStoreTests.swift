@@ -547,6 +547,29 @@ final class SessionStoreTests {
         #expect(store.runningCount(of: a) == 0)
     }
 
+    // spectra-scenario: cswap-switcher / Sessions of several accounts / two of three
+    @Test("two of three")
+    func sessionsWithTheSharedLogin() async throws {
+        #expect(store.sessionsWithSharedLogin == 0)
+        guard case .added = bench.accounts.addSystemDefaultAccount() else {
+            Issue.record("no system account")
+            return
+        }
+        let system = Account.systemDefaultID, own = try bench.account("a")
+        let alpha = try bench.folder("alpha")
+        for account in [system, own] {
+            store.openProject(at: alpha, in: account)
+            await bench.show(account)
+        }
+        store.addTab(in: system)
+        await bench.show(system)
+        #expect(store.sessionsWithSharedLogin == 2)
+        store.change(system) { $0.close(tab: $0.activeTab!.id) }
+        await store.settled()
+        #expect(store.sessionsWithSharedLogin == 1)
+        #expect(store.runningCount(of: own) == 1)
+    }
+
     @Test("quitting ends every session and keeps the arrangement")
     func quitting() async throws {
         let a = try bench.account("a"), b = try bench.account("b"), alpha = try bench.folder("alpha")

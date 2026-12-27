@@ -4,13 +4,13 @@ import LogosUsage
 struct SwitcherView: View {
     let workspace: ToolWorkspace
     private var model: SwitcherModel { workspace.switcher }
-    let hasShortcut: Bool
+    let context: PanelContext
     let shortcut: (CswapTool, CswapIdentity?) -> Void
     let manage: (CswapIdentity?) -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            PanelHeader(model: model, hasShortcut: hasShortcut, limits: { shortcut(.threshold, nil) }) { manage(nil) }
+            PanelHeader(model: model, hasShortcut: context.hasShortcut, limits: { shortcut(.threshold, nil) }) { manage(nil) }
             SwitcherTools(model: model)
             if let phase = workspace.loginPhase {
                 LoginNotice(workspace: workspace, phase: phase) { manage(nil) }

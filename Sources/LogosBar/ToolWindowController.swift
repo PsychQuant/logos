@@ -17,10 +17,9 @@ final class ToolWindowController: NSObject, NSWindowDelegate {
     init(workspace: ToolWorkspace) {
         self.workspace = workspace
         super.init()
-        window.title = "Logos Switch · 管理"
+        window.title = "共用登入 · 管理"
         window.isReleasedWhenClosed = false
         window.isRestorable = false
-        window.isExcludedFromWindowsMenu = true
         window.tabbingMode = .disallowed
         window.delegate = self
         let view = ManagementView(workspace: workspace, run: { [weak self] in self?.run() },

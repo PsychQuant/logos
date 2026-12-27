@@ -329,6 +329,9 @@ final class SessionStore {
     /// How many sessions of the account run, in any window or in none.
     func runningCount(of account: String?) -> Int { running.values.count { $0 == account } }
 
+    /// The system account has no login of its own, but the one that `cswap` changes (#166).
+    var sessionsWithSharedLogin: Int { runningCount(of: Account.systemDefaultID) }
+
     private func project(of session: PaneSession) -> String? {
         sessions(of: session.accountID).projectPath(of: session.id)
     }

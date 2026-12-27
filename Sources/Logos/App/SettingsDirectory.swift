@@ -6,7 +6,17 @@ enum SettingsDirectory {
 
     /// The folder after `--settings-directory`.
     static func requested(by arguments: [String]) -> String? {
-        guard let index = arguments.firstIndex(of: "--settings-directory"),
+        path(after: "--settings-directory", in: arguments)
+    }
+
+    /// The `cswap` a test wants (#166). Without it, a Logos that a test started has none, because
+    /// the one of the user would change the login of every `claude` on this Mac.
+    static func testCswap(for arguments: [String]) -> URL? {
+        path(after: "--cswap", in: arguments).map { URL(filePath: $0) }
+    }
+
+    private static func path(after name: String, in arguments: [String]) -> String? {
+        guard let index = arguments.firstIndex(of: name),
               arguments.indices.contains(index + 1), arguments[index + 1].hasPrefix("/")
         else { return nil }
         return arguments[index + 1]

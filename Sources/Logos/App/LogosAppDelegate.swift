@@ -1,8 +1,10 @@
 import AppKit
+import LogosBar
 import LogosGateway
 
 /// Minimal delegate whose only job is orderly teardown at quit: first the sessions, then the
-/// gateways they use.
+/// gateways they use. It does not quit while the shared login is being changed (#166), because
+/// half a change would log out every `claude` that uses it.
 ///
 /// A `Process` child is not reaped by the OS when its parent exits, so without
 /// this every gateway spawned during the session would outlive the app and keep
@@ -13,6 +15,7 @@ final class LogosAppDelegate: NSObject, NSApplicationDelegate {
 
     /// Set by `LogosApp`, which makes it before the delegate can be reached.
     static var sessions: SessionStore?
+    static var sharedLogin: SharedLogin?
 
     private var hasReplied = false
 
@@ -28,6 +31,10 @@ final class LogosAppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(
         _ sender: NSApplication
     ) -> NSApplication.TerminateReply {
+        if let login = Self.sharedLogin, login.operation != nil {
+            login.showOperation()
+            return .terminateCancel
+        }
         let hasRunning = Self.sessions?.hasRunning ?? false
         Task { @MainActor in
             let watchdog = Task { @MainActor in

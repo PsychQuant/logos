@@ -1,3 +1,4 @@
+import LogosBar
 import SwiftUI
 
 struct GeneralSettingsTab: View {
@@ -5,6 +6,7 @@ struct GeneralSettingsTab: View {
     @Environment(TerminalConfig.self) private var terminal
     @Environment(AdvancedSettings.self) private var advanced
     @Environment(ProjectList.self) private var projects
+    @Environment(SharedLogin.self) private var sharedLogin: SharedLogin?
     /// Set while the import sheet is open. Each opening reads Orca again.
     @State private var orcaImport: OrcaImportModel?
 
@@ -38,6 +40,8 @@ struct GeneralSettingsTab: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+
+            if let sharedLogin { SharedLoginSection(login: sharedLogin) }
         }
         .formStyle(.grouped)
         .dialogFrame(.settings)

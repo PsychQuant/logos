@@ -4,10 +4,13 @@ import SwiftUI
 
 @MainActor
 final class MenuBarController: NSObject, NSWindowDelegate {
-    private let item: NSStatusItem?
     let panel: SwitcherPanel
-    private let model: SwitcherModel
-    private let workspace: ToolWorkspace
+    let model: SwitcherModel
+    let workspace: ToolWorkspace
+    let context: PanelContext
+    private let entrances: PanelEntrances
+    private var icon: (any PanelIcon)?
+    private var shortcut: AnyObject?
     private var management: ToolWindowController?
     var tools: ToolWindowController {
         if let management { return management }
@@ -15,29 +18,36 @@ final class MenuBarController: NSObject, NSWindowDelegate {
         management = controller
         return controller
     }
-    var loginStatus: SwitcherModel.Status { model.status }
-    private var shortcut: SwitchHotKey?
 
-    init(model: SwitcherModel, item: NSStatusItem? = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)) {
+    init(model: SwitcherModel, entrances: PanelEntrances = .none, sessions: @escaping @MainActor () -> Int = { 0 }) {
         self.model = model
-        self.item = item
+        self.entrances = entrances
+        context = PanelContext(sessions: sessions)
         workspace = ToolWorkspace(switcher: model)
         panel = SwitcherPanel(model: model)
         super.init()
 
-        let button = item?.button
-        button?.image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: "Logos Switch")
-        button?.toolTip = "Logos Switch"
-        button?.target = self
-        button?.action = #selector(toggle)
-        if item != nil { shortcut = SwitchHotKey { [weak self] in self?.toggle() } }
         panel.delegate = self
-        let view = SwitcherView(workspace: workspace, hasShortcut: shortcut != nil, shortcut: { [weak self] tool, account in
+        let view = SwitcherView(workspace: workspace, context: context, shortcut: { [weak self] tool, account in
             self?.showShortcut(tool, account: account)
         }) { [weak self] account in
             self?.showManagement(account)
         }
         panel.contentView = NSHostingView(rootView: view)
+    }
+
+    func place(icon wantsIcon: Bool, shortcut wantsShortcut: Bool) {
+        if !wantsIcon {
+            icon = nil
+        } else if icon == nil {
+            icon = entrances.icon { [weak self] in self?.toggle() }
+        }
+        if !wantsShortcut {
+            shortcut = nil
+        } else if shortcut == nil {
+            shortcut = entrances.shortcut { [weak self] in self?.toggle() }
+        }
+        context.hasShortcut = shortcut != nil
     }
 
     func showManagement(_ account: CswapIdentity? = nil) {
@@ -51,15 +61,13 @@ final class MenuBarController: NSObject, NSWindowDelegate {
         workspace.selectShortcut(tool, account: account)
     }
 
-    func reopen() {
-        if management?.shouldResume == true {
-            showManagement()
-        } else {
-            showPanel()
-        }
+    /// The management window, with the question it asks when it is closed during a command.
+    func showRunningCommand() {
+        showManagement()
+        _ = tools.windowShouldClose(tools.window)
     }
 
-    @objc func toggle() {
+    func toggle() {
         if panel.isVisible { panel.orderOut(nil) } else { showPanel() }
     }
 
@@ -70,7 +78,7 @@ final class MenuBarController: NSObject, NSWindowDelegate {
         }
         model.query = ""
         model.focusedAccount = nil
-        let anchor = item?.button?.window
+        let anchor = icon?.window
         if let screen = anchor?.screen ?? NSScreen.main {
             let area = screen.visibleFrame.insetBy(dx: 8, dy: 6)
             let size = CGSize(width: min(586, area.width), height: min(634, area.height))
@@ -84,14 +92,10 @@ final class MenuBarController: NSObject, NSWindowDelegate {
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        // A click on the status button is handled by toggle itself.
-        if item?.button?.window?.frame.contains(NSEvent.mouseLocation) != true {
+        // A click on the icon is handled by toggle itself.
+        if icon?.window?.frame.contains(NSEvent.mouseLocation) != true {
             panel.orderOut(nil)
         }
-    }
-
-    isolated deinit {
-        if let item { NSStatusBar.system.removeStatusItem(item) }
     }
 }
 
@@ -128,7 +132,7 @@ final class SwitcherPanel: NSPanel {
             contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: false
         )
-        title = "Logos Switch"
+        title = "共用登入"
         level = .popUpMenu
         isReleasedWhenClosed = false
         hidesOnDeactivate = false

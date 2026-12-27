@@ -60,6 +60,13 @@ public final class GeneralSettings {
         set { _usageSortOrder = newValue; save() }
     }
 
+    /// #166: whether the panel for the shared login has an icon in the menu bar.
+    private var _showsSharedLoginIcon = true
+    public var showsSharedLoginIcon: Bool {
+        get { _showsSharedLoginIcon }
+        set { _showsSharedLoginIcon = newValue; save() }
+    }
+
     public init(persistence: SettingsPersistence = SettingsPersistence()) {
         self.persistence = persistence
         if let dto: PersistedDTO = try? persistence.load(from: Self.filename) {
@@ -67,6 +74,7 @@ public final class GeneralSettings {
             _restoreLastWorkspaceOnLaunch = dto.restoreLastWorkspaceOnLaunch
             // Optional in the DTO so a general.json written before #112 still decodes.
             _usageSortOrder = dto.usageSortOrder ?? .registry
+            _showsSharedLoginIcon = dto.showsSharedLoginIcon ?? true
         }
     }
 
@@ -87,7 +95,8 @@ public final class GeneralSettings {
         PersistedDTO(
             theme: theme,
             restoreLastWorkspaceOnLaunch: _restoreLastWorkspaceOnLaunch,
-            usageSortOrder: _usageSortOrder
+            usageSortOrder: _usageSortOrder,
+            showsSharedLoginIcon: _showsSharedLoginIcon
         )
     }
 
@@ -97,5 +106,7 @@ public final class GeneralSettings {
         /// #112. Optional so a file written by an older build still decodes rather than
         /// throwing and silently resetting the user's theme back to the default.
         let usageSortOrder: UsageSortOrder?
+        /// #166. Optional for the same reason.
+        let showsSharedLoginIcon: Bool?
     }
 }

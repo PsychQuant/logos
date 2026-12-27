@@ -143,6 +143,24 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.getlogos.logosOrcaImport
         GENERATE_INFOPLIST_FILE: "YES"
 
+  # LogosBar — the panel for the login that all `claude`s share, changed by the external
+  # `cswap` (#166). Must NOT link Security (it handles no credentials). It draws the output of
+  # `cswap` with SwiftTerm. Mirrors the LogoSwitch framework recipe.
+  LogosBar:
+    type: framework
+    platform: macOS
+    sources:
+      - path: Sources/LogosBar
+    dependencies:
+      - target: LogosUsage
+      - package: SwiftTerm
+        product: SwiftTerm
+    settings:
+      base:
+        PRODUCT_NAME: LogosBar
+        PRODUCT_BUNDLE_IDENTIFIER: app.getlogos.logosBar
+        GENERATE_INFOPLIST_FILE: "YES"
+
   Logos:
     type: application
     platform: macOS
@@ -151,6 +169,7 @@ targets:
     dependencies:
       - target: LogoSwitch
       - target: LogosAccounts
+      - target: LogosBar
       - target: LogosGateway
       - target: LogosOrcaImport
       - target: LogosUsage

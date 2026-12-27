@@ -8,7 +8,6 @@ let package = Package(
     ],
     products: [
         .executable(name: "Logos", targets: ["Logos"]),
-        .executable(name: "LogosBar", targets: ["LogosBar"]),
         .executable(name: "LogosBarInstaller", targets: ["LogosBarInstaller"]),
         // #34: first-party-safe claude multi-account switching + auth, as a
         // LAUNCHER. UI-free; links Foundation + os only — NOT Security (so a
@@ -51,8 +50,9 @@ let package = Package(
         // APIs (enforced by RedLineAuditTests).
         .target(name: "LogoSwitch", dependencies: ["LogosAccounts"]),
 
-        // Share quota math and the terminal renderer, never the full Logos launcher.
-        .executableTarget(name: "LogosBar", dependencies: [
+        // #166 — the panel for the login all `claude`s share, which `cswap` changes. A module of
+        // its own, so that RedLineScopeTests can keep it away from every credential.
+        .target(name: "LogosBar", dependencies: [
             "LogosUsage",
             .product(name: "SwiftTerm", package: "SwiftTerm")
         ]),
@@ -70,6 +70,7 @@ let package = Package(
             dependencies: [
                 "LogoSwitch",
                 "LogosAccounts",
+                "LogosBar",
                 "LogosGateway",
                 "LogosOrcaImport",
                 "LogosUsage",
@@ -109,7 +110,7 @@ let package = Package(
         ),
         .testTarget(
             name: "LogosTests",
-            dependencies: ["Logos", "LogoSwitch", "LogosOrcaImport"]
+            dependencies: ["Logos", "LogoSwitch", "LogosBar", "LogosOrcaImport"]
         ),
         // #65 — build-graph drift guard. Asserts every Package.swift library
         // target is mirrored in project.yml (the XcodeGen source for Track B), so

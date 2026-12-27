@@ -1,5 +1,6 @@
 import SwiftUI
 import LogoSwitch
+import LogosBar
 import os
 
 struct AccountSwitcherSheet: View {
@@ -9,6 +10,7 @@ struct AccountSwitcherSheet: View {
     /// registry removal reaps the data directory — see `AccountRemoval`.
     @Environment(\.gatewayPool) private var gatewayPool
     @Environment(SessionStore.self) private var sessions: SessionStore?
+    @Environment(SharedLogin.self) private var sharedLogin: SharedLogin?
 
     /// #42: when non-nil, the switcher selects/highlights THIS window's per-window
     /// account (status-bar context). nil → it falls back to the global
@@ -230,13 +232,19 @@ struct AccountSwitcherSheet: View {
                     onCommitRename: { commitRename(acc.id, to: $0) },
                     onCancelRename: { cancelRename(acc.id) },
                     onDelete: { delete(acc.id) },
-                    onOpenInNewWindow: onOpenInNewWindow.map { cb in { cb(acc.id) } }
+                    onOpenInNewWindow: onOpenInNewWindow.map { cb in { cb(acc.id) } },
+                    onSwitchSharedLogin: switchSharedLogin(for: acc)
                 )
             }
             Divider()
         }
         .listRowInsets(EdgeInsets())
         .listRowSeparator(.hidden)
+    }
+
+    private func switchSharedLogin(for account: Account) -> (() -> Void)? {
+        guard account.isSystemDefault, let sharedLogin else { return nil }
+        return { sharedLogin.openPanel() }
     }
 
     /// Create a new EMPTY account (#34 launcher model). The user signs it in via

@@ -4,29 +4,6 @@ import Testing
 
 @Suite @MainActor
 struct PanelInteractionTests {
-    // spectra-scenario: switcher-dock-access / Verify the app and installer roles
-    @Test func switcherBundleIsVisibleInDockWithItsOwnIcon() throws {
-        let project = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-        let data = try Data(contentsOf: project.appending(path: "LogosBar-Info.plist"))
-        let info = try #require(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
-        #expect(info["LSUIElement"] as? Bool != true)
-        #expect(info["LSBackgroundOnly"] as? Bool != true)
-        #expect(info["LSMultipleInstancesProhibited"] as? Bool == true)
-        let name = try #require(info["CFBundleIconFile"] as? String)
-        let icon = try Data(contentsOf: project.appending(path: "Resources").appending(path: name + ".icns"))
-        #expect(icon.starts(with: "icns".utf8))
-    }
-
-    @Test func updatingCannotInterruptASharedLoginChange() {
-        for status in [SwitcherModel.Status.checking, .switching, .pending, .managing] {
-            #expect(LogosBarApp.terminationReply(for: status) == .terminateCancel)
-        }
-        for status in [SwitcherModel.Status.idle, .confirmed, .unconfirmed, .failed] {
-            #expect(LogosBarApp.terminationReply(for: status) == .terminateNow)
-        }
-    }
-
     @Test func suggestionCanBeFoundByDisplayedNumberWithoutSwitching() async {
         let fake = ScriptedCswap([.list(), .suggestion])
         let model = SwitcherModel { fake }

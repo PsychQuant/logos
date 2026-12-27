@@ -1,6 +1,7 @@
 import SwiftUI
 import os
 import LogoSwitch
+import LogosBar
 import LogosUsage
 
 struct MainScene: Scene {
@@ -24,6 +25,7 @@ struct MainScene: Scene {
     let advancedSettings: AdvancedSettings
     let projectList: ProjectList
     let sessionStore: SessionStore
+    let sharedLogin: SharedLogin
 
     var body: some Scene {
         WindowGroup(for: String.self) { $presentedAccountID in
@@ -35,6 +37,9 @@ struct MainScene: Scene {
                 // An opened project must be seen, also when the sidebar is hidden.
                 activityBar.reveal(.projects)
                 layout.revealSidebar()
+            }
+            CommandGroup(before: .windowList) {
+                Button("切換共用登入…", action: sharedLogin.openPanel)
             }
         }
     }
@@ -60,6 +65,7 @@ struct MainScene: Scene {
             .environment(advancedSettings)
             .environment(projectList)
             .environment(sessionStore)
+            .environment(sharedLogin)
             .frame(
                 minWidth: 900,
                 idealWidth: 1400,

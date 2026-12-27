@@ -43,6 +43,23 @@ struct GeneralSettingsTests {
         #expect(s.theme == .light)
     }
 
+    // spectra-scenario: cswap-switcher / Settings of an earlier version / a file without the setting
+    @Test("a file without the setting")
+    func theIconOfTheSharedLoginIsShownUnlessHidden() throws {
+        let p = makePersistence()
+        defer { try? FileManager.default.removeItem(atPath: p.directory) }
+        try FileManager.default.createDirectory(atPath: p.directory, withIntermediateDirectories: true)
+        try #"{"restoreLastWorkspaceOnLaunch":false,"theme":"light"}"#
+            .write(toFile: p.directory + "/general.json", atomically: true, encoding: .utf8)
+        let settings = GeneralSettings(persistence: p)
+        #expect(settings.showsSharedLoginIcon)
+        #expect(settings.theme == .light && !settings.restoreLastWorkspaceOnLaunch)
+        settings.showsSharedLoginIcon = false
+        let next = GeneralSettings(persistence: p)
+        #expect(!next.showsSharedLoginIcon)
+        #expect(next.theme == .light)
+    }
+
     @Test("theme cases")
     func themeCases() {
         #expect(GeneralSettings.Theme.allCases.count == 3)

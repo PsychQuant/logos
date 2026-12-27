@@ -1,6 +1,7 @@
 import SwiftUI
 import LogoSwitch
 import LogosAccounts
+import LogosBar
 import LogosUsage
 
 @main
@@ -21,7 +22,6 @@ struct LogosApp: App {
     @State private var activityBar = ActivityBarSelection()
     @State private var statusBar = StatusBarViewModel()
     @State private var registryUsage = RegistryUsageModel(registry: LogosApp.sharedRegistry)
-    @State private var generalSettings = GeneralSettings(persistence: LogosApp.settingsPersistence)
     // The session store needs the other models, so they are made in `init`.
     @State private var terminalConfig: TerminalConfig
     @State private var projectList: ProjectList
@@ -29,9 +29,13 @@ struct LogosApp: App {
     @State private var accountManager: AccountManager
     @State private var advancedSettings: AdvancedSettings
     @State private var sessionStore: SessionStore
+    @State private var generalSettings: GeneralSettings
+    /// #166: the panel for the login that `cswap` changes. It works without any window.
+    @State private var sharedLogin: SharedLogin
 
     init() {
         let persistence = Self.settingsPersistence
+        let generalSettings = GeneralSettings(persistence: persistence)
         let terminalConfig = TerminalConfig(persistence: persistence)
         let projectList = ProjectList(persistence: persistence)
         let autoHandleEngine = AutoHandleEngine(persistence: persistence)
@@ -43,6 +47,11 @@ struct LogosApp: App {
             services: PaneServices(
                 accounts: accountManager, engine: autoHandleEngine, settings: advancedSettings,
                 terminalConfig: terminalConfig, gateways: SharedGatewayPool.shared))
+        let sharedLogin = Self.makeSharedLogin(
+            showsIcon: generalSettings.showsSharedLoginIcon,
+            sessions: { [weak sessionStore] in sessionStore?.sessionsWithSharedLogin ?? 0 })
+        _generalSettings = State(initialValue: generalSettings)
+        _sharedLogin = State(initialValue: sharedLogin)
         _terminalConfig = State(initialValue: terminalConfig)
         _projectList = State(initialValue: projectList)
         _autoHandleEngine = State(initialValue: autoHandleEngine)
@@ -50,6 +59,17 @@ struct LogosApp: App {
         _advancedSettings = State(initialValue: advancedSettings)
         _sessionStore = State(initialValue: sessionStore)
         LogosAppDelegate.sessions = sessionStore
+        LogosAppDelegate.sharedLogin = sharedLogin
+    }
+
+    private static func makeSharedLogin(
+        showsIcon: Bool, sessions: @escaping @MainActor () -> Int
+    ) -> SharedLogin {
+        guard SettingsDirectory.ofThisRun == nil else {
+            return .forTest(cswap: SettingsDirectory.testCswap(for: CommandLine.arguments),
+                            showsIcon: showsIcon, sessions: sessions)
+        }
+        return SharedLogin(showsIcon: showsIcon, sessions: sessions)
     }
 
     /// #104: ONE launch-time registry decision for both `sharedRegistry` and
@@ -161,7 +181,8 @@ struct LogosApp: App {
             generalSettings: generalSettings,
             advancedSettings: advancedSettings,
             projectList: projectList,
-            sessionStore: sessionStore
+            sessionStore: sessionStore,
+            sharedLogin: sharedLogin
         )
 
         // merge-multistats-into-logos: display-only per-account plan-usage
@@ -202,6 +223,7 @@ struct LogosApp: App {
                 .environment(advancedSettings)
                 .environment(projectList)
                 // `FrontProject` needs it, and the account list to end the sessions of an account.
+                .environment(sharedLogin)
                 // `registryUsage` is still absent here (#118).
                 .environment(sessionStore)
         }

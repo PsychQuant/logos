@@ -21,6 +21,8 @@ struct AccountRow: View {
     /// account management, where "this window's account" has no meaning). Defaulted so
     /// existing call sites (snapshot tests, Settings) need no change.
     var onOpenInNewWindow: (() -> Void)? = nil
+    /// #166: non-nil for the account whose login `cswap` changes.
+    var onSwitchSharedLogin: (() -> Void)? = nil
 
     @State private var draft: String = ""
     @FocusState private var fieldFocused: Bool
@@ -86,6 +88,12 @@ struct AccountRow: View {
             }
 
             Spacer()
+            if !isEditing, let onSwitchSharedLogin {
+                Button("切換共用登入…", action: onSwitchSharedLogin)
+                    .controlSize(.small)
+                    .help("Choose which cswap account this login and your Terminal use.")
+                    .accessibilityIdentifier("logos.account.switchSharedLogin")
+            }
             if !isEditing, let onOpenInNewWindow {
                 Button(action: onOpenInNewWindow) {
                     Image(systemName: "macwindow.badge.plus")

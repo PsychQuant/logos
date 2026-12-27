@@ -16,96 +16,65 @@ struct PanelSmokeTests {
         return app
     }()
 
-    // spectra-scenario: switcher-dock-access / Foreground application
-    @Test func applicationMenuSupportsStandardActionsWithoutClosingTheAppWithItsWindow() throws {
-        let app = Self.application
-        let original = app.mainMenu
-        app.mainMenu = nil
-        defer { app.mainMenu = original }
-        let delegate: any NSApplicationDelegate = LogosBarApp()
-        delegate.applicationWillFinishLaunching?(Notification(name: NSApplication.willFinishLaunchingNotification,
-                                                              object: app))
-        let menu = try #require(app.mainMenu)
-        let commands = menu.items.compactMap(\.submenu).flatMap(\.items)
-        #expect(commands.contains { $0.action == #selector(NSApplication.terminate(_:)) && $0.keyEquivalent == "q" })
-        #expect(commands.contains { $0.action == #selector(NSApplication.hide(_:)) && $0.keyEquivalent == "h" })
-        #expect(commands.contains { $0.action == #selector(NSText.paste(_:)) && $0.keyEquivalent == "v" })
-        #expect(commands.contains { $0.action == #selector(NSWindow.performClose(_:)) && $0.keyEquivalent == "w" })
-        #expect(delegate.applicationShouldTerminateAfterLastWindowClosed?(app) != true)
-    }
-
-    // spectra-scenario: switcher-dock-access / Reopen the panel
-    @Test func dockReopenShowsPanelWithoutTogglingOrClearingSearch() async throws {
-        let app = Self.application
+    // spectra-scenario: cswap-switcher / Opening without a workspace / nothing runs before the panel opens
+    @Test func cswapRunsOnlyOnceThePanelIsOpened() async throws {
+        _ = Self.application
         let fake = ScriptedCswap([.list(), .list()])
-        let model = SwitcherModel { fake }
-        let controller = MenuBarController(model: model, item: nil)
-        let panel = controller.panel
+        let entrances = FakeEntrances()
+        let login = SharedLogin(model: SwitcherModel { fake }, entrances: entrances.entrances,
+                                standalone: StandaloneSwitcher(apps: .none), showsIcon: true, sessions: { 0 })
+        let panel = login.controller.panel
         try #require(!panel.canBecomeKey)
         panel.alphaValue = 0
         panel.ignoresMouseEvents = true
         defer { panel.orderOut(nil) }
-        let delegate: any NSApplicationDelegate = LogosBarApp(controller: controller)
-        let handled = delegate.applicationShouldHandleReopen?(app, hasVisibleWindows: false)
-        try #require(handled == false)
-        try await wait { panel.isVisible && model.canAct }
-        model.query = "#7"
-        #expect(delegate.applicationShouldHandleReopen?(app, hasVisibleWindows: true) == false)
-        #expect(panel.isVisible && model.query == "#7")
+        #expect(await fake.commands.isEmpty)
+        login.openPanel()
+        try await wait { panel.isVisible && login.controller.model.canAct }
         #expect(await fake.commands == [.list])
-        controller.toggle()
-        #expect(!panel.isVisible)
-        controller.toggle()
-        try await wait { await fake.commands.count == 2 && model.canAct }
-        #expect(panel.isVisible && model.query.isEmpty)
-        #expect(!panel.isKeyWindow)
-        #expect(await fake.commands == [.list, .list])
+        // Opening it again from Logos keeps the search. The icon and the shortcut close it.
+        login.controller.model.query = "#7"
+        login.openPanel()
+        #expect(panel.isVisible && login.controller.model.query == "#7")
+        #expect(entrances.openings.count == 2)
+        for open in entrances.openings {
+            open()
+            #expect(!panel.isVisible)
+            login.openPanel()
+            #expect(panel.isVisible)
+            try await wait { login.controller.model.canAct }
+        }
         panel.performClose(nil)
         #expect(!panel.isVisible)
     }
 
-    // spectra-scenario: switcher-dock-access / Resume management
-    @Test func dockReopenRestoresMinimizedManagementWithFormIntact() async throws {
-        let app = Self.application
-        let fake = ScriptedCswap([.list(), .list()])
+    @Test func theManagementWindowComesBackWithItsFormIntact() async throws {
+        _ = Self.application
+        let fake = ScriptedCswap([.list()])
         let model = SwitcherModel { fake }
         await model.refresh()
-        let controller = MenuBarController(model: model, item: nil)
-        let delegate = LogosBarApp(controller: controller)
+        let controller = MenuBarController(model: model)
         let tools = controller.tools
         let window = tools.window
-        for surface in [controller.panel, window] {
-            try #require(!surface.canBecomeKey)
-            surface.alphaValue = 0
-            surface.ignoresMouseEvents = true
-        }
-        defer { window.orderOut(nil); controller.panel.orderOut(nil) }
+        try #require(!window.canBecomeKey)
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        defer { window.orderOut(nil) }
+        controller.showManagement()
         tools.prepare(try #require(model.rows.last?.id))
         tools.workspace.set("alias", to: "work")
-        window.orderBack(nil)
-        #expect(!delegate.applicationShouldHandleReopen(app, hasVisibleWindows: true))
-        #expect(window.isVisible && !controller.panel.isVisible)
         window.miniaturize(nil)
         try await wait { window.isMiniaturized }
-        #expect(!delegate.applicationShouldHandleReopen(app, hasVisibleWindows: false))
+        controller.showManagement()
         try await wait { !window.isMiniaturized && window.isVisible }
         #expect(controller.tools === tools)
         #expect(try tools.workspace.request().arguments == ["login", "7", "--alias", "work"])
         #expect(!tools.workspace.busy && tools.workspace.terminal == nil)
         #expect(await fake.commands == [.list])
-        // Hiding the app or changing Spaces need not close the form.
-        window.orderOut(nil)
-        #expect(!delegate.applicationShouldHandleReopen(app, hasVisibleWindows: false))
-        try #require(window.isVisible && !controller.panel.isVisible)
-        #expect(try tools.workspace.request().arguments == ["login", "7", "--alias", "work"])
-        window.close()
-        #expect(!delegate.applicationShouldHandleReopen(app, hasVisibleWindows: false))
-        try await wait { await fake.commands.count == 2 && controller.panel.isVisible }
-        #expect(!window.isVisible)
     }
 
-    @Test func dockReopenResumesSameLoginWithoutRunningItTwice() async throws {
-        let app = Self.application
+    @Test func quittingShowsTheRunningLoginWithoutRunningItTwice() async throws {
+        _ = Self.application
         let fake = try FakeCswap(script: #"""
             printf '%s\n' "$*" >> "$0.events"
             case "$*" in
@@ -120,8 +89,9 @@ struct PanelSmokeTests {
             """#)
         let model = SwitcherModel { CswapClient(executable: fake.executable) }
         await model.refresh()
-        let controller = MenuBarController(model: model, item: nil)
-        let delegate = LogosBarApp(controller: controller)
+        let login = SharedLogin(model: model, entrances: .none, standalone: StandaloneSwitcher(apps: .none),
+                                showsIcon: true, sessions: { 0 })
+        let controller = login.controller
         let tools = controller.tools
         let ui = tools.workspace
         for surface in [controller.panel, tools.window] {
@@ -134,20 +104,21 @@ struct PanelSmokeTests {
         tools.run()
         try await wait { FileManager.default.fileExists(atPath: fake.executable.path + ".waiting") }
         let terminal = try #require(ui.terminal)
-        #expect(delegate.applicationShouldTerminate(app) == .terminateCancel)
-        #expect(!delegate.applicationShouldHandleReopen(app, hasVisibleWindows: false))
-        #expect(!delegate.applicationShouldHandleReopen(app, hasVisibleWindows: true))
-        try await wait { tools.window.isVisible }
+        #expect(login.operation == .command)
+        login.showOperation()
+        login.showOperation()
+        try await wait { tools.window.isVisible && tools.window.attachedSheet != nil }
         #expect(ui.terminal === terminal && terminal.isRunning)
         #expect(!controller.panel.isVisible)
         ui.interrupt()
         try await wait { ui.result == .cancelled }
-        #expect(delegate.applicationShouldTerminate(app) == .terminateNow)
+        #expect(login.operation == nil)
         #expect(try String(contentsOf: fake.executable.appendingPathExtension("events"), encoding: .utf8)
                 == "list --json\nlist --json\nlogin 4\nlist --json\n")
     }
 
     private func withPanel(_ model: SwitcherModel, workspace: ToolWorkspace? = nil,
+                           context: PanelContext = PanelContext(),
                            shortcut: @escaping (CswapTool, CswapIdentity?) -> Void = { _,_ in },
                            manage: @escaping (CswapIdentity?) -> Void = { _ in },
                            check: (NSView) async throws -> Void) async throws {
@@ -155,7 +126,7 @@ struct PanelSmokeTests {
 
         let panel = SwitcherPanel(model: model)
         let view = NSHostingView(rootView: SwitcherView(workspace: workspace ?? ToolWorkspace(switcher: model),
-                                                        hasShortcut: false, shortcut: shortcut, manage: manage))
+                                                        context: context, shortcut: shortcut, manage: manage))
         panel.contentView = view
         panel.alphaValue = 0
         panel.ignoresMouseEvents = true
@@ -249,7 +220,7 @@ struct PanelSmokeTests {
         let limits = Data(#"{"schemaVersion":1,"settings":[{"key":"autoswitch.threshold","value":90,"isSet":false},{"key":"autoswitch.weeklyThreshold","value":95,"isSet":true}]}"#.utf8)
         let fake = ScriptedCswap([.reply(data), .reply(limits)])
         let model = SwitcherModel { fake }
-        let controller = MenuBarController(model: model, item: nil)
+        let controller = MenuBarController(model: model)
         let tools = controller.tools
         let ui = tools.workspace
         let window = tools.window
@@ -331,13 +302,11 @@ struct PanelSmokeTests {
         }
     }
 
-    // spectra-scenario: cswap-switcher / Open without a workspace
-    // spectra-scenario: cswap-switcher / Unavailable shortcut
+    // spectra-scenario: cswap-switcher / Unavailable shortcut / another app has the shortcut
     @Test func panelWorksWhenShortcutRegistrationFails() async throws {
         let fake = ScriptedCswap([.list(), .list(), .suggestion, .list(), .success, .list(7)])
         let model = SwitcherModel { fake }
         try await withPanel(model) { view in
-            #expect(control("switcher.quit", in: view) != nil)
             try await press("switcher.refresh", in: view)
             try await wait { await fake.commands.count == 2 && !model.refreshing }
             try await press("switcher.preview", in: view)
