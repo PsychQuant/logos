@@ -1,4 +1,5 @@
 import Foundation
+import LogoSwitch
 
 /// A place for one `claude`: where it works and which conversation it is in.
 struct PaneRecord: Codable, Equatable, Identifiable, Sendable {
@@ -16,6 +17,11 @@ struct PaneRecord: Codable, Equatable, Identifiable, Sendable {
     init(id: UUID = UUID(), folder: String) {
         self.id = id
         self.folder = folder
+    }
+
+    /// What was read from a file can hold something else than ids.
+    var namesConversations: Bool {
+        [conversation, next].allSatisfy { $0.map { UUID(uuidString: $0) != nil } ?? true }
     }
 
     /// Goes to another conversation.
@@ -101,7 +107,7 @@ extension TabRecord {
         activePaneID = try values.decode(UUID.self, forKey: .activePaneID)
         filledPaneID = try values.decodeIfPresent(UUID.self, forKey: .filledPaneID)
         let ids = Set(panes.map(\.id))
-        guard layout.isShowable, ids.count == panes.count, ids.count == layout.paneIDs.count,
+        guard layout.isShowable, panes.allSatisfy(\.namesConversations), ids.count == panes.count, ids.count == layout.paneIDs.count,
               ids == Set(layout.paneIDs), ids.contains(activePaneID),
               filledPaneID == nil || filledPaneID == activePaneID
         else {
@@ -123,7 +129,7 @@ struct CheckoutRecord: Codable, Equatable, Sendable {
 
 struct ProjectRecord: Codable, Equatable, Identifiable, Sendable {
     /// A folder or a `.code-workspace` file, spelled as in `ProjectList`.
-    let path: String
+    fileprivate(set) var path: String
     private var checkouts: [CheckoutRecord]
     /// The tabs closed last, for as long as Logos runs.
     fileprivate var closedTabs: [(index: Int, tab: TabRecord)] = []
@@ -200,6 +206,16 @@ struct AccountSessions: Codable, Equatable, Sendable {
             projects.append(ProjectRecord(path: path))
         }
         activeProjectPath = path
+    }
+
+    /// Uses the spelling of the list for a folder that has several, through links for example.
+    mutating func respell(as listed: String) {
+        let real = RealPath.of(listed)
+        guard !projects.contains(where: { $0.path == listed }),
+              let index = projects.firstIndex(where: { RealPath.of($0.path) == real })
+        else { return }
+        if activeProjectPath == projects[index].path { activeProjectPath = listed }
+        projects[index].path = listed
     }
 
     mutating func remove(project path: String) {

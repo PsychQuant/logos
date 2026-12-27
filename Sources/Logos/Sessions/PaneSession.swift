@@ -136,7 +136,10 @@ final class PaneSession: Identifiable {
     /// Takes the terminal into this window, and starts `claude` the first time.
     func show(in window: UUID) {
         self.window = window
-        if state == .idle { start(.continuing) }
+        // `claude` can have been found since, for example by an import.
+        if state == .idle || (state == .stopped(.noProgram) && services.program() != nil) {
+            start(.continuing)
+        }
     }
 
     func hide(in window: UUID) {

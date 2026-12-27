@@ -17,7 +17,7 @@ All notable changes to Logos are documented here. Format loosely follows
 ### Changed
 
 - **⌘W closes the active pane, no longer the window** (#152). ⇧⌘W closes the window, and the sessions
-  in it go on until they are closed or Logos quits.
+  in it go on until they are closed or Logos quits. Escape closes a pane whose `claude` has ended.
 - **Every project has its own file tree and open files** (#152), instead of one workspace for all
   windows ([#98](https://github.com/PsychQuant/logos/issues/98)).
 - **Changing the account of a window ends nothing any more** (#152). It shows the sessions of the other

@@ -138,6 +138,21 @@ struct TranscriptReaderTests {
         model.track(configDir: nil)
     }
 
+    @Test("an empty file is no sign of a conversation")
+    func empty() async throws {
+        defer { try? FileManager.default.removeItem(atPath: configDir) }
+        let folder = URL(fileURLWithPath: configDir + "/projects/-work")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(component: id + ".jsonl")
+        try Data().write(to: file)
+        let reader = TranscriptReader(statusFile: nil, folder: "/work")
+        #expect(await reader.read(configDir: configDir, sessionId: id)?.isWritten == false)
+        #expect(!ClaudeUsageReader.hasContent(at: file) && !ClaudeUsageReader.hasContent(at: folder))
+        try write("-work")
+        #expect(await reader.read(configDir: configDir, sessionId: id)?.isWritten == true)
+        #expect(ClaudeUsageReader.hasContent(at: file))
+    }
+
     @Test("a transcript that is moved after it was read is found with that change")
     func movedLater() async throws {
         defer { try? FileManager.default.removeItem(atPath: configDir) }

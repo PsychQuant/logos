@@ -33,10 +33,16 @@ indirect enum PaneLayout: Codable, Equatable, Sendable {
     static let fractions = 0.1...0.9
     static let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
 
-    /// Every pane has a size.
+    /// Every pane has a size, and every border can be told apart.
     var isShowable: Bool {
-        guard case .split(let split) = self else { return true }
-        return split.fraction > 0 && split.fraction < 1 && split.first.isShowable && split.second.isShowable
+        let splits = splits
+        return splits.allSatisfy { $0.fraction > 0 && $0.fraction < 1 }
+            && Set(splits.map(\.id)).count == splits.count
+    }
+
+    private var splits: [Split] {
+        guard case .split(let split) = self else { return [] }
+        return [split] + split.first.splits + split.second.splits
     }
 
     /// From left to right and top to bottom.

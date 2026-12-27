@@ -276,6 +276,12 @@ enum ClaudeUsageReader {
         return nil
     }
 
+    /// Whether something was written to this transcript.
+    static func hasContent(at url: URL) -> Bool {
+        let values = try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        return values?.isRegularFile == true && (values?.fileSize ?? 0) > 0
+    }
+
     /// The folder in which claude keeps the transcripts of sessions that work in this one.
     static func transcriptFolderName(of folder: String) -> String {
         // The process sees its folder without symbolic links.

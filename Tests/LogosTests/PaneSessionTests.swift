@@ -23,11 +23,16 @@ final class PaneSessionTests {
             sessions.select(tab: first)
         }
         let tabs = try #require(bench.store.sessions(of: account).activeProject?.tabs)
-        await bench.show(account)
-        bench.store.change(account) { $0.select(tab: tabs[1].id) }
-        await bench.show(account)
-        bench.store.change(account) { $0.select(tab: first) }
-        await bench.show(account)
+        let window = UUID()
+        for tab in [first, tabs[1].id, first] {
+            let before = bench.activePane(account)!.id
+            bench.store.change(account) { $0.select(tab: tab) }
+            let shown = await bench.show(account, in: window)
+            // As in a window, which takes the old tab away after it shows the new one.
+            if before != shown[0].id { bench.store.session(for: before, of: account).hide(in: window) }
+            await bench.store.settled()
+            #expect(shown[0].window == window)
+        }
 
         #expect(tabs.count == 3)
         #expect(tabs.map { bench.store.isRunning(anyOf: $0.layout.paneIDs) } == [true, true, false])
@@ -153,12 +158,15 @@ final class PaneSessionTests {
         let account = try bench.account("a"), alpha = try bench.folder("alpha")
         let gone = try bench.folder("gone")
         bench.store.openProject(at: alpha, in: account)
+        let ids = Dictionary(uniqueKeysWithValues: ["continues", "unused", "lost", "gone"].map {
+            ($0, UUID().uuidString.lowercased())
+        })
         let saved = { (id: String, used: Bool) in
             self.bench.store.change(account) { sessions in
                 let tab = sessions.addTab(in: alpha, folder: id == "gone" ? gone : nil)
                 sessions.select(tab: tab)
                 sessions.update(pane: sessions.activePane!.id) {
-                    $0.conversation = id == "again" ? "continues" : id
+                    $0.conversation = ids[id == "again" ? "continues" : id]
                     $0.isUsed = used
                 }
             }
@@ -169,7 +177,7 @@ final class PaneSessionTests {
         saved("again", true)
         saved("gone", true)
         try FileManager.default.removeItem(atPath: gone)
-        bench.transcripts = ["continues", "gone"]
+        bench.transcripts = [ids["continues"]!, ids["gone"]!]
         bench.restart()
 
         var outcomes: [String] = []
@@ -181,7 +189,7 @@ final class PaneSessionTests {
             case .running:
                 #expect(bench.terminals.count == count + 1)
                 let terminal = bench.terminals.last!
-                outcomes.append(terminal.argument("--resume") ?? (
+                outcomes.append(ids.first { $0.value == terminal.argument("--resume") }?.key ?? (
                     terminal.argument("--session-id") == bench.activePane(account)?.next
                         ? "new" : "?"))
             case .stopped(let problem):

@@ -72,7 +72,7 @@ actor TranscriptReader {
             // The size of the window is known before the first answer.
             return window == nil && retryAfter == nil && content == nil ? nil
                 : SessionUsageModel.Snapshot(
-                    contextTokens: 0, contextMax: window, hasAnswer: false, isWritten: content != nil,
+                    contextTokens: 0, contextMax: window, hasAnswer: false, isWritten: (content?.size ?? 0) > 0,
                     retryAfter: retryAfter)
         }
         return SessionUsageModel.Snapshot(

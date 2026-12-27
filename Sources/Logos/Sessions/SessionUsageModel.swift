@@ -64,6 +64,9 @@ final class SessionUsageModel {
     /// entry and applies its result only while still the newest AND while `configDir` is
     /// still the one it read — so a stale read can never clobber a just-switched account.
     @ObservationIgnored private var refreshGeneration = 0
+    /// The newest one that was applied. One that is overtaken while it reads still counts, or
+    /// changes that never pause would keep every read of a long transcript from being shown.
+    @ObservationIgnored private var appliedGeneration = 0
 
     /// #49 Part 1: the most recent in-flight refresh. `private(set)` so tests can await it
     /// deterministically (there is no production reader of this).
@@ -216,15 +219,16 @@ final class SessionUsageModel {
         inFlightRefresh = Task { [weak self] in
             let snapshot = await read(configDir, sessionId)
             guard let self else { return }
-            // Stale guard: apply only while still the newest refresh AND while the LIVE
+            // Stale guard: apply only while no newer refresh was applied AND while the LIVE
             // configDir + sessionId are still the ones this read targeted — comparing the
             // live values at assign time (not just the dispatch-time capture) so a
             // just-switched account or re-bound session is never clobbered by a slow read
             // for the previous one.
-            guard generation == self.refreshGeneration,
+            guard generation > self.appliedGeneration,
                   self.configDir == configDir,
                   self.sessionId == sessionId else { return }
             guard let snapshot else { return }
+            self.appliedGeneration = generation
             // Not for a session that ended meanwhile.
             if let delay = snapshot.retryAfter, self.watcher != nil { self.retry(after: delay) }
             if let contextMax = snapshot.contextMax { self.contextMax = contextMax }

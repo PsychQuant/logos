@@ -79,6 +79,27 @@ struct SessionUsageModelTests {
         #expect(model.contextMax == 200_000)
     }
 
+    @Test("a slow read is shown although something changed again meanwhile")
+    func overtakenRead() async {
+        let gate = AsyncStream<Void>.makeStream()
+        let model = SessionUsageModel(read: { _, _ in
+            for await _ in gate.stream { break }
+            return .init(contextTokens: 5, contextMax: 200_000)
+        }, makeWatcher: { _, _, _ in Idle() })
+        model.track(configDir: "/tmp/none")
+        let slow = model.inFlightRefresh
+        model.refresh()
+        gate.continuation.yield()
+        await slow?.value
+        #expect(model.contextTokens == 5)
+        gate.continuation.finish()
+    }
+
+    private final class Idle: UsageWatching {
+        func start() {}
+        func stop() {}
+    }
+
     @Test("a stale in-flight refresh does not clobber a newer account switch")
     func staleRefreshDropped() async {
         let gate = GatedReader()

@@ -37,6 +37,19 @@ struct ProjectSidebar: View {
     }
 }
 
+struct ProjectOrderButtons: View {
+    let project: Project
+    let store: SessionStore
+
+    var body: some View {
+        let index = store.projects.projects.firstIndex { $0.path == project.path }
+        Button("Move Up") { store.moveProject(at: project.path, by: -1) }
+            .disabled(index == nil || index == 0)
+        Button("Move Down") { store.moveProject(at: project.path, by: 1) }
+            .disabled(index == nil || index == store.projects.projects.count - 1)
+    }
+}
+
 /// The projects without sessions, which belong to an account.
 struct ProjectSidebarList: View {
     let projects: [Project]
@@ -51,6 +64,8 @@ struct ProjectSidebarList: View {
                     .lineLimit(1)
                     .help(project.path)
                     .contextMenu {
+                        ProjectOrderButtons(project: project, store: store)
+                        Divider()
                         Button("Remove from List") { SessionClosing.remove(project: project, in: store) }
                     }
                     .padding(.horizontal, 8)
@@ -99,10 +114,7 @@ private struct ProjectSection: View {
             .contextMenu {
                 Button("New Session", action: addSession)
                 Divider()
-                Button("Move Up") { store.moveProject(at: project.path, by: -1) }
-                    .disabled(index == nil || index == 0)
-                Button("Move Down") { store.moveProject(at: project.path, by: 1) }
-                    .disabled(index == nil || index == store.projects.projects.count - 1)
+                ProjectOrderButtons(project: project, store: store)
                 Divider()
                 Button("Remove from List") { SessionClosing.remove(project: project, in: store) }
             }

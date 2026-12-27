@@ -320,6 +320,47 @@ final class SessionTabClickTests {
         window.close()
     }
 
+    @Test("a pane that was not shown when the path was imported starts when it is")
+    func programFoundWhileHidden() async throws {
+        let account = try bench.account("a")
+        bench.program = nil
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        let window = UUID()
+        let session = try #require(await bench.show(account, in: window).first)
+        #expect(session.state == .stopped(.noProgram))
+        session.hide(in: window)
+        bench.program = "/bin/sh"
+        await bench.show(account, in: window)
+        #expect(session.state == .running)
+    }
+
+    // spectra-scenario: session-restore / Another pane is in the conversation / going there inside claude
+    @Test("going there inside claude")
+    func sharingIsShown() async throws {
+        let account = try bench.account("a")
+        selection.accountId = account
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        bench.store.change(account) { $0.split(.right) }
+        let window = await show(SessionArea(), size: .init(width: 700, height: 400))
+        let sessions = bench.store.sessions(of: account).panes.map {
+            bench.store.session(for: $0.id, of: account)
+        }
+        for session in sessions { await session.settled() }
+        await settle()
+        // The notice takes its space from the terminal.
+        func heights() -> [CGFloat] { sessions.map { $0.terminal?.view?.frame.height ?? 0 } }
+        let before = heights(), second = try #require(sessions[1].conversation)
+        try bench.report(try #require(sessions[0].conversation), for: sessions[1].id)
+        sessions[1].readReport()
+        await settle()
+        #expect(heights()[0] == before[0] && heights()[1] < before[1])
+        try bench.report(second, for: sessions[1].id)
+        sessions[1].readReport()
+        await settle()
+        #expect(heights() == before)
+        window.close()
+    }
+
     @Test("a pane that was ended before it started can be started")
     func endedBeforeItStarted() async throws {
         let account = try bench.account("a")

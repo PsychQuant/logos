@@ -46,7 +46,8 @@ extension PaneServices {
             hasTranscript: { configDir, conversation in
                 await Task.detached {
                     ClaudeUsageReader.sessionTranscriptURL(
-                        inConfigDir: configDir, sessionId: conversation) != nil
+                        inConfigDir: configDir, sessionId: conversation)
+                        .map(ClaudeUsageReader.hasContent) ?? false
                 }.value
             },
             makeUsage: {

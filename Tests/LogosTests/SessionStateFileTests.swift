@@ -33,7 +33,7 @@ struct SessionStateFileTests {
         let border = try #require(sessions.activeTab?.layout.borders().first)
         sessions.moveBorder(border.id, to: 0.3)
         let pane = try #require(sessions.activePane?.id)
-        sessions.update(pane: pane) { $0.conversation = "c"; $0.isUsed = true }
+        sessions.update(pane: pane) { $0.conversation = UUID().uuidString.lowercased(); $0.isUsed = true }
         sessions.addTab(in: "/work/alpha")
         sessions.open("/work/beta")
         sessions.open("/work/alpha")
@@ -71,6 +71,7 @@ struct SessionStateFileTests {
         #expect(file.load().accounts["a"]?.projects.map(\.path) == ["/work"])
     }
 
+    // spectra-scenario: session-restore / A file that cannot be used / files that are kept
     @Test("a file in which another pane than the active one fills the tab is not used")
     func hiddenActivePane() throws {
         defer { try? FileManager.default.removeItem(atPath: directory) }
@@ -85,7 +86,36 @@ struct SessionStateFileTests {
         let text = try String(contentsOfFile: path, encoding: .utf8)
         let place = "\"filledPaneID\" : \""
         #expect(text.contains(place + filling.uuidString))
-        try write(text.replacingOccurrences(of: place + filling.uuidString, with: place + first.uuidString))
+        let damaged = text.replacingOccurrences(of: place + filling.uuidString, with: place + first.uuidString)
+        try write(damaged)
+        let kept = try #require(file.load().keptFile)
+        #expect(try String(contentsOfFile: "\(directory)/\(kept)", encoding: .utf8) == damaged)
+    }
+
+    // spectra-scenario: session-restore / A file that cannot be used / files that are kept
+    @Test("a file with something else than an id is not used", arguments: [true, false])
+    func ids(isDamaged: Bool) throws {
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        var sessions = AccountSessions()
+        sessions.addTab(in: "/work/alpha")
+        let id = UUID().uuidString.lowercased()
+        sessions.update(pane: sessions.activePane!.id) { $0.conversation = isDamaged ? "x" : id }
+        try file.save(["account": sessions], frontAccount: nil)
+        #expect((file.load().keptFile != nil) == isDamaged)
+    }
+
+    @Test("a file with one id for two borders is not used")
+    func borders() throws {
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        var sessions = AccountSessions()
+        sessions.addTab(in: "/work/alpha")
+        sessions.split(.right)
+        sessions.split(.down)
+        try file.save(["account": sessions], frontAccount: nil)
+        let borders = try #require(sessions.activeTab?.layout.borders().map(\.id.uuidString))
+        #expect(borders.count == 2)
+        let text = try String(contentsOfFile: path, encoding: .utf8)
+        try write(text.replacingOccurrences(of: borders[0], with: borders[1]))
         #expect(file.load().keptFile != nil)
     }
 

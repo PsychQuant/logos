@@ -44,10 +44,28 @@ final class SessionStoreTests {
         let account = try bench.account("a")
         let alpha = try bench.folder("alpha"), beta = try bench.folder("beta")
         try bench.projects.add([Project(path: alpha, name: "Alpha")])
-        store.openProject(at: beta, in: account)
-        store.openProject(at: beta + "/", in: account)
+        store.openPicked(beta, in: account)
+        store.openPicked(beta + "/", in: account)
         #expect(bench.projects.projects.map(\.name) == ["Alpha", "beta"])
-        #expect(store.sessions(of: account).projects.map(\.tabs.count) == [1])
+        let shown = try #require(store.sessions(of: account).activeProject)
+        #expect(shown.path == beta && shown.tabs.map(\.activePane.folder) == [beta])
+        #expect(store.sessions(of: account).projects.count == 1)
+    }
+
+    @Test("a folder keeps its tabs when the list has another path to it")
+    func anotherPathToTheFolder() throws {
+        let a = try bench.account("a"), real = try bench.folder("real")
+        let link = (real as NSString).deletingLastPathComponent + "/link"
+        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: real)
+        store.openProject(at: link, in: a)
+        let pane = try #require(bench.activePane(a)?.id)
+        try bench.projects.remove(path: link)
+        try bench.projects.add([Project(path: real, name: "")])
+        bench.restart()
+        #expect(bench.store.sessions(of: a).projects.map(\.path) == [real])
+        #expect(bench.store.shownProjects(of: a).map(\.path) == [real])
+        bench.store.openProject(at: link, in: a)
+        #expect(bench.store.sessions(of: a).panes.map(\.id) == [pane])
     }
 
     // spectra-scenario: project-list / Removing a project with sessions / one project in two accounts

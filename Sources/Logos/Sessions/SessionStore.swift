@@ -69,7 +69,12 @@ final class SessionStore {
         self.lastWorkspace = lastWorkspace
         file = SessionStateFile(persistence: persistence)
         let saved = file.load()
-        accounts = saved.accounts
+        // The two files can have been saved at different times.
+        accounts = saved.accounts.mapValues { sessions in
+            var sessions = sessions
+            for project in projects.projects { sessions.respell(as: project.path) }
+            return sessions
+        }
         frontAccount = saved.frontAccount
         isFirstLaunch = saved.isFirstLaunch
         if let name = saved.keptFile {
@@ -185,6 +190,7 @@ final class SessionStore {
         let known = projects.projects.first { RealPath.of($0.path) == RealPath.of(project.path) }
         let path = known?.path ?? project.path
         change(account) {
+            $0.respell(as: path)
             $0.open(path)
             if $0.activeProject?.tabs.isEmpty == true {
                 $0.addTab(in: path, folder: Self.workingFolder(of: path))
