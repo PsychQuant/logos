@@ -76,4 +76,21 @@ final class SessionTabClickTests {
         #expect(bench.store.sessions(of: account).activeProject?.path == alpha)
         window.close()
     }
+
+    @Test("a name is typed and ended with Return")
+    func renaming() async throws {
+        let account = try bench.account("a")
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        let tab = try #require(bench.store.sessions(of: account).activeTab)
+        selection.renaming = .init(tab: tab.id, place: .tabBar)
+        let project = try #require(bench.store.sessions(of: account).activeProject)
+        let window = await show(SessionTabBar(project: project, account: account), size: .init(width: 400, height: 30))
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.insertText("Docs", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        editor.insertNewline(nil)
+        await settle()
+        #expect(bench.store.sessions(of: account).activeTab?.name == "Docs")
+        #expect(selection.renaming == nil)
+        window.close()
+    }
 }

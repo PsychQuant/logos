@@ -22,7 +22,11 @@ struct PaneMessage<Actions: View>: View {
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.7))
             }
-            HStack(spacing: 10) { actions }
+            // A split pane can be narrower than its buttons.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { actions }
+                VStack(spacing: 8) { actions }
+            }
         }
         .multilineTextAlignment(.center)
         .padding(16)
