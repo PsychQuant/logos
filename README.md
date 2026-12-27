@@ -167,6 +167,25 @@ apps, not a defect. No credentials or tokens are written there: account secrets
 live in the macOS Keychain (service `app.getlogos.logos.credentials`), guarded by
 the system's per-item access controls.
 
+## Built with
+
+What you need:
+
+| Software | For |
+|---|---|
+| macOS 15 or later | everything |
+| [Claude Code](https://docs.claude.com/en/docs/claude-code/) (`claude`) | the sessions Logos runs |
+| [claude-swap](https://github.com/realiti4/claude-swap) (`cswap`, MIT) | Logos Switch: comparing the usage of accounts and switching the shared login |
+
+What is built in: [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) and
+[Highlightr](https://github.com/raspu/Highlightr), both as [forks](https://github.com/PsychQuant)
+of ours, and [Yams](https://github.com/jpsim/Yams), all under the MIT license.
+
+**[Orca](https://github.com/stablyai/orca)** (MIT, Lovecast Inc.) is the model for the way Logos
+arranges sessions: projects with tabs and split panes, the shortcuts, and continuing each
+conversation after a relaunch. Logos is written from scratch in Swift; the only thing copied is the
+color palettes, as noted [above](#importing-settings-from-orca). Logos is not affiliated with Orca.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
