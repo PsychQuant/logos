@@ -166,6 +166,12 @@ final class SessionUsageModel {
         watcher = w
     }
 
+    /// Keeps the numbers, for a session that has ended.
+    func stopWatching() {
+        watcher?.stop()
+        watcher = nil
+    }
+
     /// Back to a conversation without an answer, so that the numbers of the one before never
     /// linger (#47 verify, Codex F1).
     private func reset() {

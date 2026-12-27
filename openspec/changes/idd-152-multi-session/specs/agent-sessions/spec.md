@@ -192,7 +192,7 @@ The menus SHALL offer these shortcuts, and each SHALL act on the active pane or 
 | Action | Shortcut |
 | ------ | -------- |
 | New tab | Cmd+T |
-| Close pane, and the tab with its last pane | Cmd+W |
+| Close pane, and the tab with its last pane; without a pane, the window | Cmd+W |
 | Close window | Shift+Cmd+W |
 | Reopen closed tab | Shift+Cmd+T |
 | Rename tab | Cmd+R |

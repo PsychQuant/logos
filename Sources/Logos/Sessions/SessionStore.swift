@@ -23,27 +23,36 @@ final class SessionStore {
     @ObservationIgnored private let services: PaneServices
     @ObservationIgnored private let file: SessionStateFile
     @ObservationIgnored private let lastWorkspace: WorkspacePersistence
-    @ObservationIgnored private let isFirstLaunch: Bool
+    /// An earlier version saved no sessions, and what it had open was not opened yet.
+    @ObservationIgnored private var isFirstLaunch: Bool
     @ObservationIgnored private var hasStartedUp = false
     @ObservationIgnored private var isSavingFailing = false
     /// Panes that were shown.
     @ObservationIgnored private var live: [UUID: PaneSession] = [:]
     /// What still ends after its pane was closed.
     @ObservationIgnored private var ending: [UUID: Task<Void, Never>] = [:]
-    @ObservationIgnored private var closing: [ObjectIdentifier: PaneSession] = [:]
+    @ObservationIgnored private var closing: [ObjectIdentifier: Closing] = [:]
     /// Nothing may start in these while they are being removed.
     @ObservationIgnored private var leavingAccounts: Set<String> = []
-    @ObservationIgnored private var leavingPanes: Set<UUID> = []
+    @ObservationIgnored private var leavingProjects: Set<String> = []
     @ObservationIgnored private var workspaces: [WorkspaceKey: ProjectWorkspace] = [:]
     @ObservationIgnored private(set) var isQuitting = false
     /// The account of the window used last, whose project the Settings window is about.
     var frontAccount: String? {
-        didSet { if frontAccount != oldValue { save() } }
+        // `sessions.json` ends the first launch, so it has to wait for the end of that.
+        didSet { if frontAccount != oldValue, !isFirstLaunch { save() } }
     }
     @ObservationIgnored private var windows: Set<UUID> = []
     /// The account for a window that is not opened for a certain one. While another window is open,
     /// that is up to the settings.
     var accountOfNextWindow: String? { windows.isEmpty ? frontAccount : nil }
+
+    /// A session whose pane is gone. It stays here until its `claude` is gone too.
+    private struct Closing {
+        let session: PaneSession
+        let project: String?
+        let end: Task<Void, Never>
+    }
 
     private struct WorkspaceKey: Hashable {
         let account: String
@@ -65,6 +74,9 @@ final class SessionStore {
         if let name = saved.keptFile {
             notices.append(
                 "The saved tabs could not be read, so Logos starts without them. They are kept as \(name) in the settings folder.")
+        } else if saved.isInTheWay {
+            notices.append(
+                "The saved tabs could not be read, so Logos starts without them. New tabs are not saved as long as sessions.json cannot be moved away in the settings folder.")
         }
     }
 
@@ -84,8 +96,9 @@ final class SessionStore {
             (after, gone) = result(of: edit, in: account)
         }
         guard after != sessions(of: account) else { return }
+        let projects = gone.map { sessions(of: account).projectPath(of: $0) }
         accounts[account] = after
-        for pane in gone { close(pane) }
+        for (pane, project) in zip(gone, projects) { close(pane, in: project) }
         save()
     }
 
@@ -154,11 +167,13 @@ final class SessionStore {
 
     /// Ends the sessions of a project in every account and then takes it off the list.
     func removeProject(at path: String) async {
-        let panes = Set(panes(ofProject: path))
-        leavingPanes.formUnion(panes)
-        defer { leavingPanes.subtract(panes) }
-        await end(live.values.filter { panes.contains($0.id) })
-        guard !isRunning(anyOf: Array(panes)) else {
+        guard leavingProjects.insert(path).inserted else { return }
+        defer { leavingProjects.remove(path) }
+        await end(live.values.filter { project(of: $0) == path })
+        for closing in closing.values where closing.project == path { await closing.end.value }
+        let remaining = live.values.filter { project(of: $0) == path }
+            + closing.values.filter { $0.project == path }.map(\.session)
+        guard !remaining.contains(where: \.isRunning) else {
             notices.append("The project was not removed, because a session in it could not be ended.")
             return
         }
@@ -208,6 +223,12 @@ final class SessionStore {
     func startUp(in account: String, arguments: [String], currentDirectory: String) async {
         guard !hasStartedUp else { return }
         hasStartedUp = true
+        defer {
+            if isFirstLaunch, !isQuitting {
+                isFirstLaunch = false
+                save()
+            }
+        }
         let last = isFirstLaunch ? lastWorkspace.loadLastPath() : nil
         guard let locator = MainScene.resolveLaunchWorkspace(
             arguments: arguments, persisted: last,
@@ -216,8 +237,12 @@ final class SessionStore {
         else { return }
         let before = sessions(of: account)
         let exists = await MainScene.locatorExistsOffMain(locator)
-        // The user can have opened something else meanwhile.
-        if exists, sessions(of: account) == before { openProject(at: locator, in: account) }
+        // Meanwhile the user can have opened something else, removed the account or quit.
+        guard exists, sessions(of: account) == before, !isQuitting,
+              !leavingAccounts.contains(account),
+              services.accounts.accounts.contains(where: { $0.id == account })
+        else { return }
+        openProject(at: locator, in: account)
     }
 
     // MARK: Running
@@ -243,16 +268,22 @@ final class SessionStore {
     /// How many sessions of the account run, in any window or in none.
     func runningCount(of account: String?) -> Int { running.values.count { $0 == account } }
 
-    private func close(_ pane: UUID) {
+    private func project(of session: PaneSession) -> String? {
+        sessions(of: session.accountID).projectPath(of: session.id)
+    }
+
+    /// - Parameter project: The one the pane was in.
+    private func close(_ pane: UUID, in project: String?) {
         guard let session = live.removeValue(forKey: pane) else { return }
-        closing[ObjectIdentifier(session)] = session
-        let end = session.close()
-        ending[pane] = Task { [earlier = ending[pane]] in
+        let closed = session.close()
+        let end = Task { [earlier = ending[pane]] in
             await earlier?.value
-            await end.value
+            await closed.value
             // One that could not be ended is let go when its process is gone.
             if !session.isRunning { closing[ObjectIdentifier(session)] = nil }
         }
+        closing[ObjectIdentifier(session)] = Closing(session: session, project: project, end: end)
+        ending[pane] = end
     }
 
     /// Waits until everything that was closed is gone.
@@ -265,8 +296,14 @@ final class SessionStore {
         isQuitting = true
         await end(Array(live.values))
         await settled()
+        // One more try for those that could not be ended before.
+        await end(closing.values.map(\.session).filter(\.isRunning))
         services.reports.removeAll()
     }
+
+    /// Lets nothing start in the account until `forget` or `keep`.
+    /// - Returns: `false` when the account is being removed already.
+    func startRemoving(_ account: String) -> Bool { leavingAccounts.insert(account).inserted }
 
     /// Ends the sessions of an account, and lets none start until `forget` or `keep`. The tabs
     /// stay, because removing the account can still fail.
@@ -274,7 +311,9 @@ final class SessionStore {
     func endSessions(of account: String) async -> Bool {
         leavingAccounts.insert(account)
         await end(live.values.filter { $0.accountID == account })
-        await settled()
+        for closing in closing.values where closing.session.accountID == account {
+            await closing.end.value
+        }
         return runningCount(of: account) == 0
     }
 
@@ -289,7 +328,9 @@ final class SessionStore {
 
     /// Drops what belongs to an account that is gone.
     func forget(_ account: String) {
-        for (pane, session) in live where session.accountID == account { close(pane) }
+        for (pane, session) in live where session.accountID == account {
+            close(pane, in: project(of: session))
+        }
         for (key, workspace) in workspaces where key.account == account {
             workspace.preview.unbind()
             workspaces[key] = nil
@@ -302,7 +343,7 @@ final class SessionStore {
 extension SessionStore: PaneKeeper {
     func mayStart(_ session: PaneSession) -> Bool {
         !isQuitting && !leavingAccounts.contains(session.accountID)
-            && !leavingPanes.contains(session.id)
+            && !(project(of: session).map(leavingProjects.contains) ?? false)
     }
 
     func record(of session: PaneSession) -> PaneRecord? {
@@ -321,21 +362,18 @@ extension SessionStore: PaneKeeper {
 
     /// One that was closed keeps its conversation until its `claude` is gone.
     func isOpen(_ conversation: String, besides session: PaneSession) -> Bool {
-        (Array(live.values) + closing.values).contains {
-            $0 !== session && $0.conversation == conversation
+        (Array(live.values) + closing.values.map(\.session)).contains {
+            $0 !== session && $0.conversation?.lowercased() == conversation.lowercased()
         }
     }
 
+    func hasPredecessor(_ session: PaneSession) -> Bool {
+        closing.values.contains { $0.session.id == session.id && $0.session.isRunning }
+    }
+
     func runningChanged(_ session: PaneSession) {
-        if session.isRunning {
-            running[session.id] = session.accountID
-        } else {
-            if session.state == .closed { closing[ObjectIdentifier(session)] = nil }
-            // A reopened pane can run already while the last `claude` in it still ended.
-            if live[session.id] === session || live[session.id]?.isRunning != true {
-                running[session.id] = nil
-            }
-        }
+        running[session.id] = session.isRunning ? session.accountID : nil
+        if !session.isRunning { closing[ObjectIdentifier(session)] = nil }
         if running.isEmpty {
             activity.map(ProcessInfo.processInfo.endActivity)
             activity = nil

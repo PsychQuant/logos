@@ -45,6 +45,8 @@ public final class FileWatcher {
             guard let info else { return }
             let me = Unmanaged<FileWatcher>.fromOpaque(info).takeUnretainedValue()
             DispatchQueue.main.async {
+                // It can have been stopped while this waited.
+                guard me.stream != nil else { return }
                 me.handleFSEvent()
             }
         }

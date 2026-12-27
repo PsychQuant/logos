@@ -72,6 +72,8 @@ struct SessionLaunch: Equatable {
                 value = arguments.indices.contains(index + 1) ? arguments[index + 1] : nil
             } else if argument.hasPrefix("--resume=") || argument.hasPrefix("--session-id=") {
                 value = String(argument.drop { $0 != "=" }.dropFirst())
+            } else if isShortResume(argument) {
+                value = String(argument.dropFirst(2))
             } else {
                 continue
             }

@@ -48,6 +48,22 @@ struct FileWatcherDelayTests {
         watcher.stop()
     }
 
+    @Test("nothing is reported after it was stopped")
+    func stopped() async throws {
+        let directory = NSTemporaryDirectory() + "logos-stopped-\(UUID().uuidString)"
+        try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        let count = Count()
+        let watcher = FileWatcher(path: directory + "/x", debounce: 0.01) { count.value += 1 }
+        watcher.start()
+        try Data().write(to: URL(fileURLWithPath: directory + "/x"))
+        // The change arrives while the main thread is busy, and is still waiting at the stop.
+        usleep(400_000)
+        watcher.stop()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(count.value == 0)
+    }
+
     @Test("changes at the same time are reported once")
     func reportsOnce() async throws {
         let count = Count()

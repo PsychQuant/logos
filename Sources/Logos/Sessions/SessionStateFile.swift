@@ -2,7 +2,7 @@ import Foundation
 import os
 
 /// `sessions.json`: the projects, tabs and panes of every account (#152).
-struct SessionStateFile {
+final class SessionStateFile {
 
     struct Loaded: Equatable {
         /// By account id.
@@ -13,6 +13,8 @@ struct SessionStateFile {
         var isFirstLaunch = false
         /// The new name of a file that could not be used.
         var keptFile: String?
+        /// Such a file could not be moved, so nothing is saved for now.
+        var isInTheWay = false
     }
 
     private struct Content: Codable {
@@ -26,7 +28,11 @@ struct SessionStateFile {
     private static let filename = "sessions.json"
     private static let version = 1
 
-    let persistence: SettingsPersistence
+    private let persistence: SettingsPersistence
+    /// `sessions.json` could not be used and is still there. It must not be replaced.
+    private var isInTheWay = false
+
+    init(persistence: SettingsPersistence) { self.persistence = persistence }
 
     func load() -> Loaded {
         do {
@@ -35,26 +41,33 @@ struct SessionStateFile {
             }
             if header.version == Self.version,
                let content: Content = try persistence.load(from: Self.filename) {
-                let panes = content.accounts.values.flatMap(\.panes).map(\.id)
+                let tabs = content.accounts.values.flatMap(\.projects).flatMap(\.tabs)
+                let ids = tabs.map(\.id) + tabs.flatMap(\.panes).map(\.id)
                 // Two places for one pane would share one terminal.
-                guard Set(panes).count == panes.count else { throw CocoaError(.coderInvalidValue) }
+                guard Set(ids).count == ids.count else { throw CocoaError(.coderInvalidValue) }
                 return Loaded(accounts: content.accounts, frontAccount: content.frontAccount)
             }
             Log.session.error("saved sessions have version \(header.version, privacy: .public)")
         } catch {
             Log.session.error("saved sessions could not be read")
         }
-        return Loaded(accounts: [:], keptFile: setAside())
+        let keptFile = setAside()
+        isInTheWay = keptFile == nil
+        return Loaded(accounts: [:], keptFile: keptFile, isInTheWay: isInTheWay)
     }
 
     func save(_ accounts: [String: AccountSessions], frontAccount: String?) throws {
+        if isInTheWay {
+            guard setAside() != nil else { throw CocoaError(.fileWriteNoPermission) }
+            isInTheWay = false
+        }
         try persistence.save(
             Content(version: Self.version, accounts: accounts, frontAccount: frontAccount),
             to: Self.filename, isReplacing: true)
     }
 
     /// Moves the file away, because the next save would replace it.
-    private func setAside() -> String {
+    private func setAside() -> String? {
         let name = "sessions-\(UUID().uuidString.prefix(8)).json"
         do {
             try FileManager.default.moveItem(
@@ -62,9 +75,8 @@ struct SessionStateFile {
                 toPath: "\(persistence.directory)/\(name)")
             return name
         } catch {
-            // What cannot be moved cannot be replaced either.
             Log.session.error("saved sessions could not be set aside")
-            return Self.filename
+            return nil
         }
     }
 }

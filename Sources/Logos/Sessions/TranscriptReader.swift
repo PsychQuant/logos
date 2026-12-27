@@ -49,7 +49,9 @@ actor TranscriptReader {
 
     /// `nil` when nothing is known about the session yet.
     func read(configDir: String, sessionId: String?) -> SessionUsageModel.Snapshot? {
-        let window = statusFile.flatMap(StatusLineChannel.reportedContextWindow(inFile:))
+        let window = statusFile.flatMap {
+            StatusLineChannel.reportedContextWindow(inFile: $0, conversation: sessionId)
+        }
         // The size of the window is known before the first answer.
         let beforeAnswer = window.map {
             SessionUsageModel.Snapshot(contextTokens: 0, contextMax: $0, hasAnswer: false)
@@ -84,6 +86,7 @@ actor TranscriptReader {
     private func find(_ sessionId: String, in configDir: String) -> URL? {
         if let report = conversationFile.flatMap(ConversationReports.report(inFile:)),
            report.conversation == sessionId, let path = report.transcript,
+           (path as NSString).lastPathComponent == "\(sessionId).jsonl",
            FileManager.default.fileExists(atPath: path) { return URL(fileURLWithPath: path) }
         if let folderName {
             let expected = URL(fileURLWithPath: configDir)

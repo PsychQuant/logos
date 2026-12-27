@@ -201,8 +201,9 @@ final class SessionStoreTests {
 
     // spectra-scenario: session-restore / The account of the only window / the account used last
     @Test("the account used last")
-    func accountOfOnlyWindow() throws {
+    func accountOfOnlyWindow() async throws {
         let a = try bench.account("a"), b = try bench.account("b")
+        await store.startUp(in: a, arguments: ["Logos"], currentDirectory: "/")
         store.openProject(at: try bench.folder("alpha"), in: a)
         #expect(store.accountOfNextWindow == nil)
         let first = UUID(), second = UUID()
@@ -271,6 +272,55 @@ final class SessionStoreTests {
         await first.settled()
         #expect(bench.projects.projects.isEmpty)
         #expect(bench.terminals.count == 1)
+    }
+
+    @Test("removing a project also waits for tabs that were just closed, and starts no new ones")
+    func removingWithClosedAndNewTabs() async throws {
+        let a = try bench.account("a"), alpha = try bench.folder("alpha")
+        bench.makeTerminal = {
+            let terminal = FakeTerminal()
+            terminal.isStubborn = true
+            return terminal
+        }
+        store.openProject(at: alpha, in: a)
+        let first = try #require(await bench.show(a).first?.id)
+        store.change(a) { $0.close(pane: first) }
+        let removal = Task { await store.removeProject(at: alpha) }
+        await Task.yield()
+        store.addTab(in: a)
+        let new = try #require(await bench.show(a).first)
+        #expect(new.state == .ended)
+        #expect(bench.projects.projects.count == 1)
+
+        bench.terminals[0].onExit(0)
+        await removal.value
+        #expect(bench.projects.projects.isEmpty)
+        #expect(bench.terminals.count == 1)
+    }
+
+    @Test("quitting before the first launch has finished does not end it")
+    func interruptedFirstLaunch() async throws {
+        let a = try bench.account("a"), alpha = try bench.folder("alpha")
+        bench.workspaceDefaults.saveLastPath(alpha)
+        store.frontAccount = a
+        bench.restart()
+        await bench.store.startUp(in: a, arguments: ["Logos"], currentDirectory: "/")
+        #expect(bench.store.sessions(of: a).projects.map(\.path) == [alpha])
+        // Now it has, and the workspace is not opened again.
+        bench.store.change(a) { $0.remove(project: alpha) }
+        bench.restart()
+        await bench.store.startUp(in: a, arguments: ["Logos"], currentDirectory: "/")
+        #expect(bench.store.sessions(of: a).projects.isEmpty)
+    }
+
+    @Test("an account can be removed once at a time, and opens nothing meanwhile")
+    func removingTwice() async throws {
+        let a = try bench.account("a")
+        #expect(store.startRemoving(a))
+        #expect(!store.startRemoving(a))
+        bench.workspaceDefaults.saveLastPath(try bench.folder("alpha"))
+        await store.startUp(in: a, arguments: ["Logos"], currentDirectory: "/")
+        #expect(store.sessions(of: a).projects.isEmpty)
     }
 
     @Test("no session starts in an account that is being removed, unless it stays")

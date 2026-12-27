@@ -300,6 +300,64 @@ final class PaneSessionTests {
         #expect(session.state == .stopped(.conversationIsGone))
     }
 
+    @Test("nothing starts in a pane whose last claude could not be ended")
+    func predecessor() async throws {
+        bench.grace = .milliseconds(30)
+        bench.forcedGrace = .milliseconds(30)
+        let (account, session) = try await stubbornSession()
+        bench.store.change(account) { $0.close(pane: session.id) }
+        await bench.store.settled()
+        bench.store.change(account) { $0.reopenTab() }
+        let reopened = try #require(await bench.show(account).first)
+        #expect(reopened.state == .stopped(.predecessorRuns))
+        reopened.restart(.anew)
+        await reopened.settled()
+        #expect(bench.terminals.count == 1)
+
+        bench.terminals[0].onExit(nil)
+        reopened.restart(.anew)
+        await reopened.settled()
+        #expect(reopened.state == .running)
+        #expect(bench.store.runningCount(of: account) == 1)
+    }
+
+    @Test("a conversation named by the saved arguments opens once")
+    func conversationOfTheArguments() async throws {
+        let id = "44444444-4444-4444-4444-44444444ABCD"
+        bench.settings.extraArguments = ["--resume=" + id]
+        let account = try bench.account("a")
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        bench.store.change(account) { $0.split(.right) }
+        let sessions = await bench.show(account)
+        #expect(sessions.map(\.state) == [.running, .stopped(.conversationIsOpen)])
+        #expect(bench.terminals.count == 1)
+        sessions[1].restart(.anew)
+        await sessions[1].settled()
+        #expect(bench.terminals[1].argument("--session-id") != nil)
+    }
+
+    @Test("a new conversation that does not start leaves the one before")
+    func failedNewConversation() async throws {
+        let account = try bench.account("a")
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        let session = try #require(await bench.show(account).first)
+        let id = try #require(session.conversation)
+        bench.transcripts = [id]
+        bench.terminals[0].onTitle("Fix login")
+        bench.terminals[0].onExit(0)
+        await session.settled()
+        bench.makeTerminal = {
+            let terminal = FakeTerminal()
+            terminal.fails = true
+            return terminal
+        }
+        session.restart(.anew)
+        await session.settled()
+        #expect(session.state == .stopped(.notStarted))
+        let record = try #require(bench.activePane(account))
+        #expect(record.conversation == id && record.isUsed && record.title == "Fix login")
+    }
+
     @Test("a claude that cannot be started is no session")
     func notStarted() async throws {
         bench.makeTerminal = {

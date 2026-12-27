@@ -13,6 +13,8 @@ protocol PaneKeeper: AnyObject {
     func record(of session: PaneSession) -> PaneRecord?
     func update(_ session: PaneSession, _ change: (inout PaneRecord) -> Void)
     func isOpen(_ conversation: String, besides session: PaneSession) -> Bool
+    /// The `claude` that was in the pane before could not be ended.
+    func hasPredecessor(_ session: PaneSession) -> Bool
     func runningChanged(_ session: PaneSession)
     func focused(_ session: PaneSession)
 }
@@ -45,6 +47,7 @@ final class PaneSession: Identifiable {
         case conversationIsOpen
         case gateway(reason: String)
         case notStarted
+        case predecessorRuns
     }
 
     enum Start {
@@ -160,6 +163,8 @@ final class PaneSession: Identifiable {
     private func launch(_ start: Start, _ attempt: Int) async {
         await predecessor?.value
         guard goesOn(attempt), let keeper, let record = keeper.record(of: self) else { return }
+        // Both would write the reports of this pane.
+        guard !keeper.hasPredecessor(self) else { return state = .stopped(.predecessorRuns) }
         guard services.program() != nil else { return state = .stopped(.noProgram) }
         guard let account = WindowAccountResolver.resolve(
             selected: accountID, accounts: services.accounts.accounts)
@@ -202,6 +207,12 @@ final class PaneSession: Identifiable {
         let arguments = SessionLaunch(
             continuing: continued, newID: UUID().uuidString.lowercased(),
             saved: services.settings.claudeExtraArgs, isAnew: start == .anew)
+        // The saved arguments can name a conversation too.
+        if let chosen = arguments.conversation, keeper.isOpen(chosen, besides: self) {
+            conversation = nil
+            returnGateway()
+            return state = .stopped(.conversationIsOpen)
+        }
         run(program, arguments, in: record.folder, for: account, gatewayURL)
     }
 
@@ -235,6 +246,7 @@ final class PaneSession: Identifiable {
         self.process = process
 
         // A process can end while it starts, so everything it leads to must be ready.
+        let recordBefore = keeper?.record(of: self)
         configDir = account.usageConfigDir
         usage.track(configDir: configDir)
         enter(launch.conversation)
@@ -245,17 +257,16 @@ final class PaneSession: Identifiable {
         reportWatcher?.stop()
         reportWatcher = watcher
         state = .running
-        switch process.start() {
+        let outcome = process.start()
+        guard outcome != .started else { return }
+        leaveProcess()
+        // The conversation before is still the one to continue.
+        keeper?.update(self) { record in recordBefore.map { record = $0 } }
+        switch outcome {
         case .started: break
-        case .heldBack:
-            leaveProcess()
-            state = .starting
-        case .noAccountFolder:
-            leaveProcess()
-            state = .stopped(.noAccountFolder)
-        case .failed:
-            leaveProcess()
-            state = .stopped(.notStarted)
+        case .heldBack: state = .starting
+        case .noAccountFolder: state = .stopped(.noAccountFolder)
+        case .failed: state = .stopped(.notStarted)
         }
     }
 
@@ -313,11 +324,15 @@ final class PaneSession: Identifiable {
         Log.terminal.notice("claude process exited — code=\(code.map { String($0) } ?? "signal", privacy: .public)")
         sessionState.markExited(code)
         leaveProcess()
+        if state == .closed { services.reports.remove(id) }
         notingUse = Task { await noteUse() }
         if state == .running { state = .ended }
     }
 
     private func leaveProcess() {
+        reportWatcher?.stop()
+        reportWatcher = nil
+        usage.stopWatching()
         conversation = nil
         process = nil
         returnGateway()
@@ -338,12 +353,11 @@ final class PaneSession: Identifiable {
         attempt += 1
         state = .closed
         window = nil
-        reportWatcher?.stop()
         usage.track(configDir: nil)
         return Task {
             await stopProcess()
             await settled()
-            services.reports.remove(id)
+            if process == nil { services.reports.remove(id) }
         }
     }
 

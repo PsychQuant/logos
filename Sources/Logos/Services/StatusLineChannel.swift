@@ -167,13 +167,17 @@ enum StatusLineChannel {
     ///
     /// A non-positive size is treated as no signal rather than displayed — the same refusal to
     /// render a nonsensical number that #110 established for the usage bars.
-    static func reportedContextWindow(inFile path: String) -> Int? {
+    /// - Parameter conversation: A report about another one is left over from before a `/clear`.
+    static func reportedContextWindow(inFile path: String, conversation: String? = nil) -> Int? {
         guard let data = FileManager.default.contents(atPath: path),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let window = obj["context_window"] as? [String: Any],
               let size = window["context_window_size"] as? Int,
               size > 0
         else { return nil }
+        if let conversation, let reported = obj["session_id"] as? String, reported != conversation {
+            return nil
+        }
         return size
     }
 }

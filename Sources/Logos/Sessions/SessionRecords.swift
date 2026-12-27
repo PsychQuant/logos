@@ -128,9 +128,10 @@ struct ProjectRecord: Codable, Equatable, Identifiable, Sendable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         path = try values.decode(String.self, forKey: .path)
         checkouts = try values.decode([CheckoutRecord].self, forKey: .checkouts)
-        guard checkouts.count == 1 else {
+        guard checkouts.count == 1, tabs.isEmpty || activeTab != nil else {
             throw DecodingError.dataCorruptedError(
-                forKey: .checkouts, in: values, debugDescription: "one checkout expected")
+                forKey: .checkouts, in: values,
+                debugDescription: "one checkout expected, with an active tab")
         }
     }
 
@@ -162,6 +163,11 @@ struct AccountSessions: Codable, Equatable, Sendable {
     var activeTab: TabRecord? { activeProject?.activeTab }
     var activePane: PaneRecord? { activeTab?.activePane }
     var panes: [PaneRecord] { projects.flatMap(\.tabs).flatMap(\.panes) }
+
+    /// The project with this pane in one of its tabs.
+    func projectPath(of pane: UUID) -> String? {
+        projects.first { $0.tabs.contains { $0.panes.contains { $0.id == pane } } }?.path
+    }
 
     /// Also finds the panes of closed tabs.
     func pane(_ id: UUID) -> PaneRecord? {

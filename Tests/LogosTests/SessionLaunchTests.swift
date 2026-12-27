@@ -44,7 +44,7 @@ struct SessionLaunchTests {
     }
 
     @Test("an id among the saved arguments is known, unless claude makes another one", arguments: [
-        (["--resume", id], id), (["--resume=" + id], id), (["-r", id], id), (["--session-id=" + id], id),
+        (["--resume", id], id), (["--resume=" + id], id), (["-r", id], id), (["-r" + id], id), (["--session-id=" + id], id),
         (["--resume", id, "--fork-session"], nil), (["--resume", "fix login"], nil), (["--resume"], nil)
     ] as [([String], String?)])
     func namedConversation(saved: [String], known: String?) {

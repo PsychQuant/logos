@@ -127,6 +127,7 @@ struct PaneProblemView: View {
         case .conversationIsOpen: Text("This conversation is open in another pane")
         case .gateway: Text("Gateway required but unavailable")
         case .notStarted: Text("claude could not be started")
+        case .predecessorRuns: Text("The last claude in this pane could not be ended")
         }
     }
 
@@ -138,6 +139,7 @@ struct PaneProblemView: View {
         case .folderIsGone: Text("It may have been moved or deleted, or its disk is not connected.")
         case .conversationIsGone:
             Text("claude has no record of it any more. It deletes conversations that were not used for a while.")
+        case .predecessorRuns: Text("Another one can start when it is gone.")
         case .conversationIsOpen: Text("Two copies would lose each other's messages.")
         // Fail-closed: this account has a custom upstream, so running direct would send requests
         // somewhere the operator did not direct them.

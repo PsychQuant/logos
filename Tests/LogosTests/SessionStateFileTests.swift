@@ -61,7 +61,7 @@ struct SessionStateFileTests {
         #expect(!FileManager.default.fileExists(atPath: directory))
     }
 
-    @Test("a file with an impossible tab is not used", arguments: ["activePaneID", "layout"])
+    @Test("a file with an impossible tab is not used", arguments: ["activePaneID", "layout", "activeTabID"])
     func impossibleTab(broken: String) throws {
         defer { try? FileManager.default.removeItem(atPath: directory) }
         var sessions = AccountSessions()
@@ -69,13 +69,36 @@ struct SessionStateFileTests {
         sessions.addTab(in: "/work/alpha")
         try file.save(["account": sessions], frontAccount: nil)
         let text = try String(contentsOfFile: path, encoding: .utf8)
-        let id = try #require(sessions.activePane?.id.uuidString)
+        let id = try #require(
+            broken == "activeTabID" ? sessions.activeTab?.id.uuidString : sessions.activePane?.id.uuidString)
         // The id in one place no longer names a pane of the tab.
-        let place = broken == "layout" ? "\"_0\" : \"\(id)" : "\"activePaneID\" : \"\(id)"
+        let place = broken == "layout" ? "\"_0\" : \"\(id)" : "\"\(broken)\" : \"\(id)"
         #expect(text.contains(place))
         try write(text.replacingOccurrences(
             of: place, with: place.replacingOccurrences(of: id, with: UUID().uuidString)))
         #expect(file.load().keptFile != nil)
+    }
+
+    @Test("a file that cannot be moved away is not replaced")
+    func inTheWay() throws {
+        let files = FileManager.default
+        defer {
+            try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory)
+            try? files.removeItem(atPath: directory)
+        }
+        try write("damaged")
+        try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory)
+        let file = self.file
+        let loaded = file.load()
+        #expect(loaded.keptFile == nil && loaded.isInTheWay)
+        #expect(throws: (any Error).self) { try file.save([:], frontAccount: nil) }
+
+        // As soon as it can be, it is moved and saving works.
+        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory)
+        try file.save([:], frontAccount: "a")
+        let kept = try #require(try otherFiles().first)
+        #expect(try String(contentsOfFile: "\(directory)/\(kept)", encoding: .utf8) == "damaged")
+        #expect(file.load().frontAccount == "a")
     }
 
     @Test("a file with one pane in two places is kept and not used")

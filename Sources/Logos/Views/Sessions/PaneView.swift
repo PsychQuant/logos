@@ -36,10 +36,13 @@ struct PaneView: View {
         case .stopped(let problem):
             PaneProblemView(session: session, problem: problem)
         case .running, .ended:
-            if session.window == window.id, let terminal = session.terminal {
+            if session.window != window.id {
+                PaneElsewhereView { session.show(in: window.id) }
+            } else if let terminal = session.terminal {
                 RunningPaneView(session: session, terminal: terminal, isActive: isActive)
             } else {
-                PaneElsewhereView { session.show(in: window.id) }
+                // It was ended before it had started.
+                PaneEndedView(session: session, isActive: isActive)
             }
         }
     }

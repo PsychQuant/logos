@@ -75,6 +75,26 @@ struct TranscriptReaderTests {
         #expect(scans.value == 0)
     }
 
+    @Test("a report about the conversation before says nothing about this one")
+    func leftOverReports() async throws {
+        defer { try? FileManager.default.removeItem(atPath: configDir) }
+        try write("-work-alpha")
+        let other = UUID().uuidString.lowercased()
+        let status = configDir + "/status.json", report = configDir + "/conversation.json"
+        try #"{"session_id":"\#(other)","context_window":{"context_window_size":1000000}}"#
+            .write(toFile: status, atomically: true, encoding: .utf8)
+        let foreign = "\(configDir)/projects/-work-alpha/\(other).jsonl"
+        try Data().write(to: URL(fileURLWithPath: foreign))
+        try JSONEncoder().encode(["session_id": id, "transcript_path": foreign])
+            .write(to: URL(fileURLWithPath: report))
+        let reader = TranscriptReader(
+            statusFile: status, conversationFile: report, folder: "/work/alpha")
+        let snapshot = try #require(await reader.read(configDir: configDir, sessionId: id))
+        #expect(snapshot.contextTokens == 7)
+        #expect(snapshot.contextMax == 200_000)
+        #expect(await reader.read(configDir: configDir, sessionId: other)?.contextMax == 1_000_000)
+    }
+
     @Test("the size of the context window is known before the first answer")
     func windowBeforeAnswer() async throws {
         defer { try? FileManager.default.removeItem(atPath: configDir) }

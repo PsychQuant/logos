@@ -53,6 +53,15 @@ final class SessionTabClickTests {
         await settle()
     }
 
+    private func pressReturn(in window: Window) throws {
+        let key = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false,
+            keyCode: 36))
+        #expect(window.performKeyEquivalent(with: key))
+    }
+
     @Test("a tab in the bar is selected")
     func tabBar() async throws {
         let account = try bench.account("a")
@@ -89,6 +98,42 @@ final class SessionTabClickTests {
         await settle()
         #expect(bench.terminals.map(\.requests) == [[], []])
         #expect(bench.store.runningCount(of: account) == 2)
+    }
+
+    @Test("Return continues a conversation that has ended")
+    func continuing() async throws {
+        let account = try bench.account("a")
+        selection.accountId = account
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        let window = await show(SessionArea(), size: .init(width: 600, height: 400))
+        let session = bench.store.session(
+            for: try #require(bench.store.sessions(of: account).activePane?.id), of: account)
+        await session.settled()
+        bench.transcripts = [try #require(session.conversation)]
+        for count in 1...2 {
+            bench.terminals.last?.onExit(1)
+            await settle()
+            try pressReturn(in: window)
+            await session.settled()
+            #expect(bench.terminals.count == count + 1)
+            #expect(bench.terminals.last?.argument("--resume") == bench.transcripts.first)
+        }
+        window.close()
+    }
+
+    @Test("a pane that was ended before it started can be started")
+    func endedBeforeItStarted() async throws {
+        let account = try bench.account("a")
+        selection.accountId = account
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        #expect(await bench.store.endSessions(of: account))
+        let window = await show(SessionArea(), size: .init(width: 600, height: 400))
+        #expect(bench.terminals.isEmpty)
+        bench.store.keep(account)
+        try pressReturn(in: window)
+        await settle()
+        #expect(bench.terminals.count == 1)
+        window.close()
     }
 
     @Test("a session in the sidebar is selected, with its project")

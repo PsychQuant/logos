@@ -398,6 +398,7 @@ struct AccountSwitcherSheet: View {
         // spec 2026-07-31: the gateway writes into the account directory that
         // `remove` reaps inline, so it must be stopped first — `AccountRemoval`
         // owns that ordering and is tested for it.
+        guard sessions?.startRemoving(accountId) ?? true else { return }
         Task {
             let removed = await AccountRemoval.perform(
                 accountID: accountId,
@@ -410,7 +411,10 @@ struct AccountSwitcherSheet: View {
                 // #69: English like every sibling message — this was the sheet's only
                 // Chinese string. Localization proper (typed pipeline) stays recorded
                 // debt on #69 until i18n actually lands.
-                setDeleteError("Couldn't remove the account. A session didn't end or the change didn't save. Try again.")
+                setDeleteError(
+                    (sessions?.runningCount(of: accountId) ?? 0) > 0
+                        ? "Couldn't remove the account — a session in it didn't end. Try again."
+                        : "Couldn't remove the account — the change didn't save. Try again.")
                 return
             }
             sessions?.forget(accountId)
