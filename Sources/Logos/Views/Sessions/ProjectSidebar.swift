@@ -49,18 +49,20 @@ private struct ProjectSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 4) {
-                Button {
-                    store.openProject(at: project.path, in: account)
-                } label: {
-                    Label(project.name, systemImage: "folder")
-                        .font(.caption)
-                        .fontWeight(isActive ? .bold : .semibold)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .help(project.path)
+                // Not a button, which would keep the mouse and could not be dragged.
+                Label(project.name, systemImage: "folder")
+                    .font(.caption)
+                    .fontWeight(isActive ? .bold : .semibold)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(.rect)
+                    .onTapGesture(perform: open)
+                    .help(project.path)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction(.default, open)
+                    .accessibilityAction(named: "Move Up") { store.moveProject(at: project.path, by: -1) }
+                    .accessibilityAction(named: "Move Down") { store.moveProject(at: project.path, by: 1) }
                 Button("New Session", systemImage: "plus", action: addSession)
                     .labelStyle(.iconOnly)
                     .buttonStyle(.plain)
@@ -91,6 +93,8 @@ private struct ProjectSection: View {
             }
         }
     }
+
+    private func open() { store.openProject(at: project.path, in: account) }
 
     /// The place in the list; `nil` for a project that is only shown for its sessions.
     private var index: Int? {

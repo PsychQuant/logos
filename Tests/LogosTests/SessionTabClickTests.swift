@@ -22,6 +22,19 @@ final class SessionTabClickTests {
         override var canBecomeKey: Bool { true }
     }
 
+    /// Notes that a drag would begin, instead of beginning it.
+    private final class HostingView<Content: View>: NSHostingView<Content>, DragNoting {
+        var drags = 0
+        override func beginDraggingSession(
+            with items: [NSDraggingItem], event: NSEvent, source: any NSDraggingSource
+        ) -> NSDraggingSession {
+            drags += 1
+            return NSDraggingSession()
+        }
+    }
+
+    @MainActor private protocol DragNoting: AnyObject { var drags: Int { get } }
+
     /// The window is off screen and gets the clicks directly, so nothing moves for the user.
     private func show(
         _ view: some View, size: CGSize, selection: WindowAccountSelection? = nil
@@ -32,7 +45,7 @@ final class SessionTabClickTests {
             defer: false)
         _ = NSApplication.shared
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(
+        window.contentView = HostingView(
             rootView: view.frame(width: size.width, height: size.height)
                 .environment(bench.store).environment(selection)
                 .environment(bench.accounts).environment(terminalConfig))
@@ -54,6 +67,38 @@ final class SessionTabClickTests {
                 context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
         }
         await settle()
+    }
+
+    /// Whether moving the mouse with the button down begins to drag what is at this point.
+    private func drags(from point: CGPoint, in window: Window) async throws -> Bool {
+        let view = try #require(window.contentView as? any DragNoting)
+        let height = try #require(window.contentView?.bounds.height), before = view.drags
+        for step in 0...6 {
+            let type: NSEvent.EventType = step == 0 ? .leftMouseDown : step == 6 ? .leftMouseUp : .leftMouseDragged
+            window.sendEvent(try #require(NSEvent.mouseEvent(
+                with: type, location: CGPoint(x: point.x + CGFloat(step * 4), y: height - point.y),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                pressure: 1)))
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        await settle()
+        return view.drags > before
+    }
+
+    @Test("projects and tabs can be dragged")
+    func dragging() async throws {
+        let account = try bench.account("a")
+        selection.accountId = account
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        bench.store.addTab(in: account)
+        let project = try #require(bench.store.sessions(of: account).activeProject)
+        let bar = await show(SessionTabBar(project: project, account: account), size: .init(width: 400, height: 30))
+        #expect(try await drags(from: CGPoint(x: 25, y: 15), in: bar))
+        bar.close()
+        let sidebar = await show(ProjectSidebar(), size: .init(width: 200, height: 300))
+        #expect(try await drags(from: CGPoint(x: 60, y: 18), in: sidebar))
+        sidebar.close()
     }
 
     private func pressReturn(in window: Window) throws {
@@ -254,6 +299,19 @@ final class SessionTabClickTests {
         let window = await show(ProjectSidebar(), size: .init(width: 200, height: 300))
         // The rows are a heading and one session for each project.
         try await click(CGPoint(x: 80, y: 40), in: window)
+        #expect(bench.store.sessions(of: account).activeProject?.path == alpha)
+        window.close()
+    }
+
+    @Test("a project in the sidebar is opened")
+    func sidebarProject() async throws {
+        let account = try bench.account("a")
+        selection.accountId = account
+        let alpha = try bench.folder("alpha")
+        bench.store.openProject(at: alpha, in: account)
+        bench.store.openProject(at: try bench.folder("beta"), in: account)
+        let window = await show(ProjectSidebar(), size: .init(width: 200, height: 300))
+        try await click(CGPoint(x: 60, y: 18), in: window)
         #expect(bench.store.sessions(of: account).activeProject?.path == alpha)
         window.close()
     }
