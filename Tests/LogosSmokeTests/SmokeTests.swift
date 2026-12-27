@@ -20,10 +20,15 @@ struct SmokeTests {
     func criticalFlowLifecycle() throws {
         let bundle = try Self.requireBundle()
         let workspace = try Self.makeTempWorkspace()
-        defer { try? FileManager.default.removeItem(atPath: workspace) }
+        // Settings of its own, so that the sessions of the user are neither restored nor changed.
+        let settings = NSTemporaryDirectory() + "logos-smoke-settings-\(UUID().uuidString)"
+        defer {
+            try? FileManager.default.removeItem(atPath: workspace)
+            try? FileManager.default.removeItem(atPath: settings)
+        }
 
         let start = Date()
-        try Self.launch(bundle: bundle, workspace: workspace)
+        try Self.launch(bundle: bundle, workspace: workspace, settings: settings)
         defer { Self.quit() }
 
         // Phase 1: launch + workspace + spawn should all appear within the window.
@@ -84,6 +89,9 @@ struct SmokeTests {
             UnifiedLogReader.contains(exitEvents, category: "terminal", message: "claude process exited"),
             "no claude-exit notice after killing the child — observed:\n\(Self.dump(exitEvents))"
         )
+        #expect(
+            FileManager.default.fileExists(atPath: settings + "/sessions.json"),
+            "the sessions were not saved in the settings folder of this test")
     }
 
     // MARK: - Harness
@@ -110,10 +118,12 @@ struct SmokeTests {
         return dir
     }
 
-    private static func launch(bundle: String, workspace: String) throws {
+    private static func launch(bundle: String, workspace: String, settings: String) throws {
         // `open` gives the app proper LaunchServices activation + a window-server
         // context (the terminal view only spawns claude once it is window-attached).
-        try run("/usr/bin/open", [bundle, "--args", "--workspace", workspace])
+        try run("/usr/bin/open", [
+            bundle, "--args", "--workspace", workspace, "--settings-directory", settings
+        ])
     }
 
     private static func quit() {

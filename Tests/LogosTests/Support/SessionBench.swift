@@ -131,7 +131,7 @@ final class SessionBench {
                     return terminal
                 },
                 hasTranscript: { [knobs] _, id in knobs.transcripts.contains(id) },
-                makeUsage: { _ in SessionUsageModel(read: { _, _ in nil }, makeWatcher: { _, _, _ in NoWatcher() }) },
+                makeUsage: { _, _ in SessionUsageModel(read: { _, _ in nil }, makeWatcher: { _, _, _ in NoWatcher() }) },
                 makeWatcher: { _, _, _ in NoWatcher() },
                 grace: { [knobs] in knobs.grace }))
     }

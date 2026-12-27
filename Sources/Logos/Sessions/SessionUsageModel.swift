@@ -104,14 +104,16 @@ final class SessionUsageModel {
 
     @ObservationIgnored private let makeWatcher: MakeWatcher
 
-    /// - Parameter statusFile: Where the session reports its context window.
-    convenience init(statusFile: String?) {
-        let reader = TranscriptReader(statusFile: statusFile)
+    /// - Parameters:
+    ///   - statusFile: Where the session reports its context window.
+    ///   - folder: Where `claude` works.
+    convenience init(statusFile: String?, folder: String?) {
+        let reader = TranscriptReader(statusFile: statusFile, folder: folder)
         self.init(read: { await reader.read(configDir: $0, sessionId: $1) })
     }
 
     init(read: @escaping Reader,
-         makeWatcher: @escaping MakeWatcher = { FileWatcher(path: $0, debounce: $1, callback: $2) }) {
+         makeWatcher: @escaping MakeWatcher = { FileWatcher(path: $0, debounce: $1, maximumDelay: 2, callback: $2) }) {
         self.read = read
         self.makeWatcher = makeWatcher
     }

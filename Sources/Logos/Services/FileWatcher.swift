@@ -6,15 +6,26 @@ public final class FileWatcher {
 
     private let watchPath: String
     private let debounce: TimeInterval
+    private let maximumDelay: TimeInterval?
     private let callback: () -> Void
 
     private var stream: FSEventStreamRef?
     private var debounceTimer: DispatchSourceTimer?
+    /// When the first change came that was not reported yet.
+    private var firstUnreported: DispatchTime?
     private let queue = DispatchQueue(label: "app.getlogos.logos.filewatcher")
 
-    public init(path: String, debounce: TimeInterval = 0.5, callback: @escaping () -> Void) {
+    /// - Parameters:
+    ///   - debounce: How long nothing must change before a change is reported.
+    ///   - maximumDelay: When a change is reported even if others keep coming. Without it, a
+    ///     folder that never rests is never reported.
+    public init(
+        path: String, debounce: TimeInterval = 0.5, maximumDelay: TimeInterval? = nil,
+        callback: @escaping () -> Void
+    ) {
         self.watchPath = path
         self.debounce = debounce
+        self.maximumDelay = maximumDelay
         self.callback = callback
     }
 
@@ -61,13 +72,20 @@ public final class FileWatcher {
         }
         debounceTimer?.cancel()
         debounceTimer = nil
+        firstUnreported = nil
     }
 
-    private func handleFSEvent() {
+    /// Not private for tests, which cannot time real changes.
+    func handleFSEvent() {
+        let first = firstUnreported ?? .now()
+        firstUnreported = first
+        var deadline = DispatchTime.now() + debounce
+        if let maximumDelay { deadline = min(deadline, first + maximumDelay) }
         debounceTimer?.cancel()
         let t = DispatchSource.makeTimerSource(queue: DispatchQueue.main)
-        t.schedule(deadline: .now() + debounce)
+        t.schedule(deadline: deadline)
         t.setEventHandler { [weak self] in
+            self?.firstUnreported = nil
             self?.callback()
         }
         t.resume()

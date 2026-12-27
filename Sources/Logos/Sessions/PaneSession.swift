@@ -92,7 +92,7 @@ final class PaneSession: Identifiable {
         self.services = services
         self.keeper = keeper
         self.predecessor = predecessor
-        usage = services.makeUsage(id)
+        usage = services.makeUsage(id, keeper.record(of: id)?.folder)
         usage.onAnswer = { [weak self] in self?.markUsed() }
     }
 

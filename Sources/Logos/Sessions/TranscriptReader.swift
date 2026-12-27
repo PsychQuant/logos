@@ -19,20 +19,34 @@ actor TranscriptReader {
 
     private static let log = Logger(subsystem: "app.getlogos.logos", category: "window-usage")
 
-    private let statusFile: String?
-    private var content: Content?
+    /// Looking through all folders takes a third of a second in a config dir with 20,000 of them,
+    /// and the dir changes many times a minute.
+    private static let timeBetweenScans = Duration.seconds(60)
 
-    init(statusFile: String?) {
+    private let statusFile: String?
+    private let folderName: String?
+    private let now: @Sendable () -> ContinuousClock.Instant
+    private let onScan: @Sendable () -> Void
+    private var content: Content?
+    private var lastScan: (sessionId: String, time: ContinuousClock.Instant)?
+
+    /// - Parameter folder: Where `claude` works, which tells where its transcript is.
+    init(
+        statusFile: String?, folder: String?,
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
+        onScan: @escaping @Sendable () -> Void = {}
+    ) {
         self.statusFile = statusFile
+        folderName = folder.map(ClaudeUsageReader.transcriptFolderName(of:))
+        self.now = now
+        self.onScan = onScan
     }
 
     /// `nil` when there is no transcript or no answer in it yet.
     func read(configDir: String, sessionId: String?) -> SessionUsageModel.Snapshot? {
         guard let sessionId else { return nil }
         if content?.sessionId != sessionId {
-            guard let url = ClaudeUsageReader.sessionTranscriptURL(
-                inConfigDir: configDir, sessionId: sessionId)
-            else { return nil }
+            guard let url = find(sessionId, in: configDir) else { return nil }
             content = Content(sessionId: sessionId, url: url)
         }
         update()
@@ -55,6 +69,20 @@ actor TranscriptReader {
             effort: usage.effort,
             cliVersion: usage.version,
             gitBranch: usage.gitBranch)
+    }
+
+    private func find(_ sessionId: String, in configDir: String) -> URL? {
+        if let folderName {
+            let expected = URL(fileURLWithPath: configDir)
+                .appending(components: "projects", folderName, "\(sessionId).jsonl")
+            if FileManager.default.fileExists(atPath: expected.path) { return expected }
+        }
+        // `claude` can work in another folder, and shortens a long name.
+        if let lastScan, lastScan.sessionId == sessionId,
+           now() - lastScan.time < Self.timeBetweenScans { return nil }
+        lastScan = (sessionId, now())
+        onScan()
+        return ClaudeUsageReader.sessionTranscriptURL(inConfigDir: configDir, sessionId: sessionId)
     }
 
     /// Keeps what was read before when the file cannot be read now.

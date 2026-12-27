@@ -16,7 +16,7 @@ struct PaneServices {
     let makeTerminal: () -> any PaneTerminal
     /// Whether a config dir has a transcript of this conversation.
     let hasTranscript: (_ configDir: String, _ conversation: String) async -> Bool
-    let makeUsage: (_ pane: UUID) -> SessionUsageModel
+    let makeUsage: (_ pane: UUID, _ folder: String?) -> SessionUsageModel
     let makeWatcher: SessionUsageModel.MakeWatcher
     /// How long `claude` gets to stop by itself.
     let grace: () -> Duration
@@ -47,8 +47,8 @@ extension PaneServices {
                         inConfigDir: configDir, sessionId: conversation) != nil
                 }.value
             },
-            makeUsage: { SessionUsageModel(statusFile: reports.statusFile(of: $0)) },
-            makeWatcher: { FileWatcher(path: $0, debounce: $1, callback: $2) },
+            makeUsage: { SessionUsageModel(statusFile: reports.statusFile(of: $0), folder: $1) },
+            makeWatcher: { FileWatcher(path: $0, debounce: $1, maximumDelay: 2, callback: $2) },
             grace: { .seconds(5) })
     }
 }

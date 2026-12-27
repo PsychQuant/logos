@@ -52,7 +52,7 @@ final class SwiftTermPaneTerminal: PaneTerminal {
         terminal.onClick = { [weak self] in self?.onFocus() }
         terminal.onProcessTerminated = { [weak self] code in
             self?.process = nil
-            self?.onExit(code)
+            self?.onExit(code.flatMap(ProcessStatus.exitCode(of:)))
         }
     }
 
@@ -103,5 +103,13 @@ final class SwiftTermPaneTerminal: PaneTerminal {
         func sizeChanged(source: LocalProcessTerminalView, newCols: Int, newRows: Int) {}
         func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
         func processTerminated(source: TerminalView, exitCode: Int32?) {}
+    }
+}
+
+/// How a process ended, as the system reports it.
+enum ProcessStatus {
+    /// `nil` when a signal ended the process. SwiftTerm hands on the status of `waitpid` as it is.
+    static func exitCode(of status: Int32) -> Int32? {
+        status & 0x7F == 0 ? (status >> 8) & 0xFF : nil
     }
 }

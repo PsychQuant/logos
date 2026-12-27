@@ -51,7 +51,7 @@ struct SessionStatusBar: View {
     @Environment(SessionStore.self) private var store
     @Environment(WindowAccountSelection.self) private var window
     /// Shown while no pane is active.
-    @State private var nothing = SessionUsageModel(statusFile: nil)
+    @State private var nothing = SessionUsageModel(statusFile: nil, folder: nil)
 
     var body: some View {
         let account = window.accountId

@@ -202,7 +202,7 @@ struct SessionUsageModelTests {
         let decoy = #"{"type":"assistant","message":{"model":"claude-opus-4-8","usage":{"input_tokens":777,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":1}}}"# + "\n"
         try Data(decoy.utf8).write(to: proj.appendingPathComponent("decoy-other-session.jsonl"))
 
-        let model = SessionUsageModel(statusFile: nil)   // the production reader
+        let model = SessionUsageModel(statusFile: nil, folder: nil)   // the production reader
         model.track(configDir: root.path)          // unbound refresh — pre-#89 would read the decoy
         await model.inFlightRefresh?.value
         model.setSessionId("fresh-uuid-with-no-file")   // bound to an id whose .jsonl doesn't exist
@@ -262,7 +262,7 @@ struct SessionUsageModelTests {
             .write(to: root.appendingPathComponent("settings.json"))
         defer { try? fm.removeItem(at: root) }
 
-        let model = SessionUsageModel(statusFile: nil)   // the production reader
+        let model = SessionUsageModel(statusFile: nil, folder: nil)   // the production reader
         model.track(configDir: root.path)       // no transcript, but settings.json selects [1m]
         await model.inFlightRefresh?.value
 

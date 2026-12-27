@@ -262,19 +262,31 @@ enum ClaudeUsageReader {
         return sessionTranscriptURL(inConfigDir: configDir, sessionId: sessionId)
     }
 
-    /// Recursively locate `<sessionId>.jsonl` under `<configDir>/projects/` — the exact file
-    /// claude writes for a session started with `--session-id`. It lives one level down under
-    /// a URL-encoded-cwd folder whose name we cannot predict, so this searches the tree by
-    /// file name rather than joining a fixed path. `nil` until claude first materializes it.
+    /// Locate `<sessionId>.jsonl` under `<configDir>/projects/` — the exact file claude writes for a
+    /// session started with `--session-id`. It lives in one of the folders there, usually the one
+    /// `transcriptFolderName(of:)` gives. `nil` until claude first materializes it. Never looks
+    /// deeper: a folder holds the files of subagents too, and they can be hundreds of thousands.
     static func sessionTranscriptURL(inConfigDir configDir: String, sessionId: String) -> URL? {
         let projects = URL(fileURLWithPath: configDir).appendingPathComponent("projects")
         let fm = FileManager.default
-        let target = sessionId + ".jsonl"
-        guard let enumerator = fm.enumerator(at: projects, includingPropertiesForKeys: nil)
-        else { return nil }
-        for case let url as URL in enumerator where url.lastPathComponent == target {
-            return url
+        for folder in (try? fm.contentsOfDirectory(atPath: projects.path)) ?? [] {
+            let url = projects.appending(components: folder, sessionId + ".jsonl")
+            if fm.fileExists(atPath: url.path) { return url }
         }
         return nil
+    }
+
+    /// The folder in which claude keeps the transcripts of sessions that work in this one.
+    static func transcriptFolderName(of folder: String) -> String {
+        // The process sees its folder without symbolic links.
+        let resolved = realpath(folder, nil)
+        defer { free(resolved) }
+        let path = resolved.map { String(cString: $0) } ?? folder
+        let kept = path.precomposedStringWithCanonicalMapping.utf16.map { unit -> Character in
+            guard let scalar = Unicode.Scalar(unit), scalar.isASCII,
+                  scalar.properties.isAlphabetic || ("0"..."9").contains(scalar) else { return "-" }
+            return Character(scalar)
+        }
+        return String(kept)
     }
 }
