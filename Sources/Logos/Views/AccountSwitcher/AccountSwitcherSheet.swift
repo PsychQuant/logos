@@ -401,15 +401,16 @@ struct AccountSwitcherSheet: View {
         Task {
             let removed = await AccountRemoval.perform(
                 accountID: accountId,
-                endSessions: { await sessions?.endSessions(of: $0) },
+                endSessions: { await sessions?.endSessions(of: $0) ?? true },
                 stopGateway: { await gatewayPool.shutdown(accountID: $0) },
                 removeFromRegistry: { mgr.remove(accountId: $0) }
             )
             guard removed else {
+                sessions?.keep(accountId)
                 // #69: English like every sibling message — this was the sheet's only
                 // Chinese string. Localization proper (typed pipeline) stays recorded
                 // debt on #69 until i18n actually lands.
-                setDeleteError("Couldn't remove the account — the change didn't save. Try again.")
+                setDeleteError("Couldn't remove the account. A session didn't end or the change didn't save. Try again.")
                 return
             }
             sessions?.forget(accountId)

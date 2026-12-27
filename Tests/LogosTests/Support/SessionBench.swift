@@ -19,19 +19,26 @@ final class FakeTerminal: PaneTerminal {
     /// `stop` and `force`, in the order they were asked for.
     private(set) var requests: [String] = []
 
-    func start(_ config: ClaudeProcessConfig) { started = config }
+    /// Asking it to stop does nothing. `onExit` ends it.
+    var isStubborn = false
+    var fails = false
+
+    func start(_ config: ClaudeProcessConfig) -> Bool {
+        if !fails { started = config }
+        return !fails
+    }
     func send(_ bytes: [UInt8]) { sent += bytes }
     func focus() {}
     func show(_ appearance: ResolvedTerminalAppearance) {}
 
     func askToStop() {
         requests.append("stop")
-        onExit(0)
+        if !isStubborn { onExit(0) }
     }
 
     func forceStop() {
         requests.append("force")
-        onExit(nil)
+        if !isStubborn { onExit(nil) }
     }
 
     /// The value after this argument.
@@ -65,6 +72,7 @@ final class SessionBench {
         var transcripts: Set<String> = []
         var makeTerminal: @MainActor () -> any PaneTerminal = { FakeTerminal() }
         var grace = Duration.seconds(5)
+        var forcedGrace = Duration.seconds(3)
         var usageFolders: [String?] = []
     }
 
@@ -85,6 +93,11 @@ final class SessionBench {
     var grace: Duration {
         get { knobs.grace }
         set { knobs.grace = newValue }
+    }
+
+    var forcedGrace: Duration {
+        get { knobs.forcedGrace }
+        set { knobs.forcedGrace = newValue }
     }
 
     /// What happened, in order; also reachable from the pool, which is not on the main actor.
@@ -141,7 +154,8 @@ final class SessionBench {
                         read: { _, _ in nil }, makeWatcher: { _, _, _ in NoWatcher() })
                 },
                 makeWatcher: { _, _, _ in NoWatcher() },
-                grace: { [knobs] in knobs.grace }))
+                grace: { [knobs] in knobs.grace },
+                forcedGrace: { [knobs] in knobs.forcedGrace }))
     }
 
     /// Leaves a report as the hook of `claude` does.

@@ -98,7 +98,7 @@ Closing a pane, a tab or a project's sessions SHALL end every `claude` in it, as
 
 ### Requirement: Tabs can be added, closed, renamed, moved and reopened
 
-A new tab SHALL go to the end of its project and become active. When the active tab is closed, the one to its right SHALL become active, or else the one to its left. A tab SHALL show the name the user gave it, or else the title `claude` gave its terminal; an empty name SHALL return it to that title. A closed tab SHALL be reopened at its former position with its panes, names and conversations, the last closed first.
+A new tab SHALL go to the end of its project and become active. When the active tab is closed, the one to its right SHALL become active, or else the one to its left. A tab SHALL show the name the user gave it, or else the title `claude` gave its terminal; an empty name SHALL return it to that title. A closed tab SHALL be reopened at its former position with its panes, names and conversations. This SHALL work for the 20 tabs closed last in the project that is shown, the last closed first, until Logos quits.
 
 #### Scenario: Closing and reopening
 

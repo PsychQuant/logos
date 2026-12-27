@@ -55,7 +55,7 @@ final class SessionStoreTests {
             store.openProject(at: alpha, in: account)
             await bench.show(account)
         }
-        store.removeProject(at: alpha)
+        await store.removeProject(at: alpha)
         await store.settled()
         #expect(bench.terminals.map(\.requests) == [["stop"], ["stop"]])
         #expect(bench.projects.projects.isEmpty)
@@ -187,6 +187,7 @@ final class SessionStoreTests {
 
         let pane = try #require(store.sessions(of: a).activeProject?.tabs[0].panes[0].id)
         store.change(a) { $0.close(pane: pane) }
+        await store.settled()
         #expect(store.runningCount(of: a) == 1)
     }
 
@@ -243,6 +244,78 @@ final class SessionStoreTests {
         await bench.show(a)
         #expect(bench.terminals.map(\.started?.executablePath) == ["/bin/claude", "/opt/claude-next"])
         #expect(bench.terminals[0].requests.isEmpty)
+    }
+
+    @Test("a project stays in the list until its sessions have ended, and none starts meanwhile")
+    func removingWaits() async throws {
+        let a = try bench.account("a"), alpha = try bench.folder("alpha")
+        bench.makeTerminal = { [bench] in
+            let terminal = FakeTerminal()
+            terminal.isStubborn = bench.terminals.isEmpty
+            return terminal
+        }
+        store.openProject(at: alpha, in: a)
+        let first = try #require(await bench.show(a).first)
+        store.change(a) { $0.split(.right) }
+        let second = try #require(store.sessions(of: a).activePane?.id)
+        let removal = Task { await store.removeProject(at: alpha) }
+        while bench.terminals[0].requests.isEmpty { await Task.yield() }
+        #expect(bench.projects.projects.count == 1)
+        let late = store.session(for: second, of: a)
+        late.show(in: UUID())
+        await late.settled()
+        #expect(late.state == .ended)
+
+        bench.terminals[0].onExit(0)
+        await removal.value
+        await first.settled()
+        #expect(bench.projects.projects.isEmpty)
+        #expect(bench.terminals.count == 1)
+    }
+
+    @Test("no session starts in an account that is being removed, unless it stays")
+    func removingAnAccount() async throws {
+        let a = try bench.account("a")
+        store.openProject(at: try bench.folder("alpha"), in: a)
+        await bench.show(a)
+        #expect(await store.endSessions(of: a))
+        store.addTab(in: a)
+        let late = try #require(await bench.show(a).first)
+        #expect(late.state == .ended)
+        #expect(bench.terminals.count == 1)
+        store.keep(a)
+        late.restart(.continuing)
+        await late.settled()
+        #expect(late.state == .running)
+    }
+
+    @Test("an account is not removed while a claude of it cannot be ended")
+    func unendingSession() async throws {
+        bench.grace = .milliseconds(50)
+        bench.forcedGrace = .milliseconds(50)
+        bench.makeTerminal = {
+            let terminal = FakeTerminal()
+            terminal.isStubborn = true
+            return terminal
+        }
+        let a = try bench.account("a")
+        store.openProject(at: try bench.folder("alpha"), in: a)
+        await bench.show(a)
+        #expect(await !store.endSessions(of: a))
+        #expect(bench.terminals[0].requests == ["stop", "force"])
+        store.keep(a)
+
+        let project = try #require(bench.projects.projects.first?.path)
+        await store.removeProject(at: project)
+        #expect(bench.projects.projects.count == 1)
+        #expect(store.notices.count == 1)
+
+        // Closed, it still counts and keeps its conversation until it is gone.
+        store.change(a) { $0.close(tab: $0.activeTab!.id) }
+        await store.settled()
+        #expect(store.runningCount(of: a) == 1)
+        bench.terminals[0].onExit(nil)
+        #expect(store.runningCount(of: a) == 0)
     }
 
     @Test("quitting ends every session and keeps the arrangement")

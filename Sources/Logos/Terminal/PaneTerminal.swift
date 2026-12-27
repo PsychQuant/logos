@@ -14,7 +14,8 @@ protocol PaneTerminal: AnyObject {
     var onFocus: () -> Void { get set }
     var view: NSView? { get }
 
-    func start(_ config: ClaudeProcessConfig)
+    /// Whether there is a process now. If not, `onExit` is not called.
+    func start(_ config: ClaudeProcessConfig) -> Bool
     func send(_ bytes: [UInt8])
     func show(_ appearance: ResolvedTerminalAppearance)
     func focus()
@@ -56,7 +57,7 @@ final class SwiftTermPaneTerminal: PaneTerminal {
         }
     }
 
-    func start(_ config: ClaudeProcessConfig) {
+    func start(_ config: ClaudeProcessConfig) -> Bool {
         terminal.startProcess(
             executable: config.executablePath,
             args: config.arguments,
@@ -64,11 +65,8 @@ final class SwiftTermPaneTerminal: PaneTerminal {
             execName: nil,
             currentDirectory: config.workingDirectory)
         let id = terminal.process.shellPid
-        if id > 0 {
-            process = id
-        } else {
-            onExit(nil)
-        }
+        if id > 0 { process = id }
+        return process != nil
     }
 
     func send(_ bytes: [UInt8]) { terminal.process.send(data: bytes[...]) }

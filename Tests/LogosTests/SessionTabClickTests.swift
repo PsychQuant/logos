@@ -12,6 +12,8 @@ final class SessionTabClickTests {
 
     private let bench = SessionBench()
     private let selection = WindowAccountSelection()
+    private lazy var terminalConfig = TerminalConfig(
+        persistence: SettingsPersistence(directory: bench.directory + "/settings"))
     deinit { try? FileManager.default.removeItem(atPath: bench.directory) }
 
     /// Takes clicks although it is not in front.
@@ -29,7 +31,8 @@ final class SessionTabClickTests {
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(
             rootView: view.frame(width: size.width, height: size.height)
-                .environment(bench.store).environment(selection))
+                .environment(bench.store).environment(selection)
+                .environment(bench.accounts).environment(terminalConfig))
         window.setFrameOrigin(CGPoint(x: -20_000, y: -20_000))
         window.orderFrontRegardless()
         await settle()
@@ -61,6 +64,31 @@ final class SessionTabClickTests {
         try await click(CGPoint(x: 25, y: 15), in: window)
         #expect(bench.store.sessions(of: account).activeTab?.id == project.tabs[0].id)
         window.close()
+    }
+
+    @Test("changing the tab starts what is new and ends nothing")
+    func changingTheTab() async throws {
+        let account = try bench.account("a")
+        selection.accountId = account
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        let window = await show(SessionArea(), size: .init(width: 600, height: 400))
+        let first = try #require(bench.store.sessions(of: account).activeProject?.tabs.first)
+        let session = bench.store.session(for: first.activePaneID, of: account)
+        await session.settled()
+        #expect(session.state == .running)
+        bench.store.addTab(in: account)
+        await settle()
+        #expect(session.window == nil)
+        let second = try #require(bench.store.sessions(of: account).activePane?.id)
+        await bench.store.session(for: second, of: account).settled()
+        #expect(bench.terminals.count == 2)
+
+        try await click(CGPoint(x: 25, y: 15), in: window)
+        #expect(session.window == selection.id)
+        window.close()
+        await settle()
+        #expect(bench.terminals.map(\.requests) == [[], []])
+        #expect(bench.store.runningCount(of: account) == 2)
     }
 
     @Test("a session in the sidebar is selected, with its project")

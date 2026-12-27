@@ -166,11 +166,12 @@ struct AdvancedSettingsTests {
         #expect(s.claudeExtraArgs == row.passed)
 
         // The next launch, up to the call that starts the process.
-        let terminal = FakeTerminal()
+        let terminal = FakeTerminal(), saved = AdvancedSettings(persistence: p)
+        let launch = SessionLaunch(continuing: nil, newID: "1", saved: saved.claudeExtraArgs)
         let process = PaneProcess(
-            config: AdvancedSettings(persistence: p).processConfig(
+            config: saved.processConfig(
                 executablePath: "/bin/claude", account: nil,
-                sessionArguments: ["--session-id", "1"], workingDirectory: nil,
+                arguments: launch.arguments, workingDirectory: nil,
                 baseEnvironment: [:], gatewayBaseURL: nil),
             terminal: terminal,
             engine: AutoHandleEngine(rules: [], persistence: nil),
@@ -180,7 +181,8 @@ struct AdvancedSettingsTests {
             sessionState: TerminalSessionState(),
             isHostedUnitTesting: false)
         #expect(process.start() == .started)
-        #expect(terminal.started?.arguments == ["--session-id", "1"] + row.passed)
+        #expect(terminal.started?.arguments
+            == ["--session-id", "1", "--settings", ConversationReports.settings] + row.passed)
     }
 
     // spectra-scenario: claude-launch-arguments / Arguments shown in Settings / lines and arguments

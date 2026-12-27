@@ -20,6 +20,8 @@ struct PaneServices {
     let makeWatcher: SessionUsageModel.MakeWatcher
     /// How long `claude` gets to stop by itself.
     let grace: () -> Duration
+    /// How long it gets to disappear when it is forced to.
+    let forcedGrace: () -> Duration
 }
 
 extension PaneServices {
@@ -47,8 +49,12 @@ extension PaneServices {
                         inConfigDir: configDir, sessionId: conversation) != nil
                 }.value
             },
-            makeUsage: { SessionUsageModel(statusFile: reports.statusFile(of: $0), folder: $1) },
+            makeUsage: {
+                SessionUsageModel(
+                    statusFile: reports.statusFile(of: $0),
+                    conversationFile: reports.conversationFile(of: $0), folder: $1)
+            },
             makeWatcher: { FileWatcher(path: $0, debounce: $1, maximumDelay: 2, callback: $2) },
-            grace: { .seconds(5) })
+            grace: { .seconds(5) }, forcedGrace: { .seconds(3) })
     }
 }

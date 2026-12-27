@@ -146,23 +146,36 @@ enum SessionClosing {
     }
 
     static func remove(project: Project, in store: SessionStore) {
-        confirm(store.panes(ofProject: project.path), in: store,
-                title: "Remove “\(project.name)” from the list?",
-                consequence: "claude is still running in it, and its tabs will close in every account. The folder itself stays.") {
-            store.removeProject(at: project.path)
-        }
+        let panes = store.panes(ofProject: project.path)
+        let runs = store.isRunning(anyOf: panes)
+        guard panes.isEmpty || agrees(
+            to: "Remove “\(project.name)” from the list?",
+            consequence: runs
+                ? "claude is still running in it, and its tabs will close in every account. The folder itself stays."
+                : "Its tabs will close in every account. The folder itself stays.",
+            action: "Remove")
+        else { return }
+        Task { await store.removeProject(at: project.path) }
     }
 
     private static func confirm(
         _ panes: [UUID], in store: SessionStore, title: LocalizedStringResource,
         consequence: LocalizedStringResource, _ action: () -> Void
     ) {
-        guard store.isRunning(anyOf: panes) else { return action() }
+        if !store.isRunning(anyOf: panes) || agrees(to: title, consequence: consequence, action: "Close") {
+            action()
+        }
+    }
+
+    private static func agrees(
+        to title: LocalizedStringResource, consequence: LocalizedStringResource,
+        action: LocalizedStringResource
+    ) -> Bool {
         let alert = NSAlert()
         alert.messageText = String(localized: title)
         alert.informativeText = String(localized: consequence)
-        alert.addButton(withTitle: String(localized: "Close"))
+        alert.addButton(withTitle: String(localized: action))
         alert.addButton(withTitle: String(localized: "Cancel"))
-        if alert.runModal() == .alertFirstButtonReturn { action() }
+        return alert.runModal() == .alertFirstButtonReturn
     }
 }

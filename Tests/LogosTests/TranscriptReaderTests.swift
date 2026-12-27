@@ -60,6 +60,34 @@ struct TranscriptReaderTests {
         #expect(await reader.read(configDir: configDir, sessionId: id)?.contextTokens == 7)
     }
 
+    @Test("the path in the report of claude is used")
+    func reported() async throws {
+        defer { try? FileManager.default.removeItem(atPath: configDir) }
+        try write("a-name-that-claude-shortened")
+        let report = configDir + "/conversation.json"
+        let transcript = "\(configDir)/projects/a-name-that-claude-shortened/\(id).jsonl"
+        try JSONEncoder().encode(["session_id": id, "transcript_path": transcript])
+            .write(to: URL(fileURLWithPath: report))
+        let scans = Counter()
+        let reader = TranscriptReader(
+            statusFile: nil, conversationFile: report, folder: "/no/such.folder", onScan: scans.add)
+        #expect(await reader.read(configDir: configDir, sessionId: id)?.contextTokens == 7)
+        #expect(scans.value == 0)
+    }
+
+    @Test("the size of the context window is known before the first answer")
+    func windowBeforeAnswer() async throws {
+        defer { try? FileManager.default.removeItem(atPath: configDir) }
+        try FileManager.default.createDirectory(atPath: configDir, withIntermediateDirectories: true)
+        let status = configDir + "/status.json"
+        try #"{"context_window":{"context_window_size":1000000}}"#
+            .write(toFile: status, atomically: true, encoding: .utf8)
+        let reader = TranscriptReader(statusFile: status, folder: nil)
+        let snapshot = try #require(await reader.read(configDir: configDir, sessionId: id))
+        #expect(snapshot.contextMax == 1_000_000)
+        #expect(!snapshot.hasAnswer)
+    }
+
     @Test("another conversation is looked for at once")
     func anotherConversation() async throws {
         defer { try? FileManager.default.removeItem(atPath: configDir) }

@@ -34,7 +34,7 @@ private final class StepRecorder: @unchecked Sendable {
 
         let removed = await AccountRemoval.perform(
             accountID: "ACC-1",
-            endSessions: { _ in },
+            endSessions: { _ in true },
             stopGateway: { _ in recorder.record("stop") },
             removeFromRegistry: { _ in
                 recorder.record("remove")
@@ -49,7 +49,7 @@ private final class StepRecorder: @unchecked Sendable {
     @Test func propagatesTheRegistryResult() async {
         let failed = await AccountRemoval.perform(
             accountID: "ACC-1",
-            endSessions: { _ in },
+            endSessions: { _ in true },
             stopGateway: { _ in },
             removeFromRegistry: { _ in false }
         )
@@ -64,7 +64,7 @@ private final class StepRecorder: @unchecked Sendable {
 
         _ = await AccountRemoval.perform(
             accountID: "ACC-1",
-            endSessions: { _ in },
+            endSessions: { _ in true },
             stopGateway: { id in recorder.record("stop:\(id)") },
             removeFromRegistry: { _ in false }
         )
@@ -79,7 +79,10 @@ private final class StepRecorder: @unchecked Sendable {
 
         _ = await AccountRemoval.perform(
             accountID: "ACC-XYZ",
-            endSessions: { id in recorder.record("end:\(id)") },
+            endSessions: { id in
+                recorder.record("end:\(id)")
+                return true
+            },
             stopGateway: { id in recorder.record("stop:\(id)") },
             removeFromRegistry: { id in
                 recorder.record("remove:\(id)")
@@ -88,6 +91,21 @@ private final class StepRecorder: @unchecked Sendable {
         )
 
         #expect(recorder.steps == ["end:ACC-XYZ", "stop:ACC-XYZ", "remove:ACC-XYZ"])
+    }
+
+    @Test func keepsAnAccountWhoseSessionsDoNotEnd() async {
+        let recorder = StepRecorder()
+        let removed = await AccountRemoval.perform(
+            accountID: "ACC-1",
+            endSessions: { _ in false },
+            stopGateway: { _ in recorder.record("stop") },
+            removeFromRegistry: { _ in
+                recorder.record("remove")
+                return true
+            }
+        )
+        #expect(!removed)
+        #expect(recorder.steps.isEmpty)
     }
 
     // spectra-scenario: agent-sessions / An account with running sessions / order of the steps
@@ -104,8 +122,9 @@ private final class StepRecorder: @unchecked Sendable {
         let removed = await AccountRemoval.perform(
             accountID: account,
             endSessions: {
-                await store.endSessions(of: $0)
+                let haveEnded = await store.endSessions(of: $0)
                 recorder.record("end \(sessions.count { $0.state == .ended })")
+                return haveEnded
             },
             stopGateway: {
                 await bench.gateways.shutdown(accountID: $0)

@@ -13,6 +13,7 @@ final class PaneProcess {
         /// The app runs unit tests, where no `claude` may start (#78).
         case heldBack
         case noAccountFolder
+        case failed
     }
 
     private let id = UUID()
@@ -72,10 +73,13 @@ final class PaneProcess {
         }
 
         terminal.onChunk = { [weak self] in self?.handleChunk($0) }
+        guard terminal.start(config) else {
+            Log.terminal.error("claude could not be started")
+            return .failed
+        }
         // Scalars only (#22): the executable, the environment and the conversation stay off the
-        // log. It is written first because a process can end at once.
+        // log.
         Log.terminal.notice("spawned claude — args=\(self.config.arguments.count, privacy: .public) dangerous=\(self.config.arguments.contains(PermissionBypass.flag), privacy: .public) account=\(self.config.account != nil, privacy: .public)")
-        terminal.start(config)
         return .started
     }
 

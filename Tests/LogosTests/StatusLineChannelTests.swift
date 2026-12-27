@@ -120,18 +120,21 @@ struct StatusLineChannelTests {
 
     // spectra-scenario: agent-sessions / Two sessions of one account / 200,000 and 1,000,000
     @Test("200,000 and 1,000,000")
-    func reportOfEachSession() throws {
-        let dir = try tempDir()
-        defer { try? FileManager.default.removeItem(at: dir) }
+    @MainActor func reportOfEachSession() async throws {
+        let root = try tempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let dir = root.appending(path: "O'Brien")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         _ = StatusLineChannel.install(inConfigDir: dir.path)
         let reports = ConversationReports(directory: dir.path + "/reports")
         let panes = [(UUID(), 200_000), (UUID(), 1_000_000)]
-        for (pane, size) in panes {
-            try reports.prepare(pane)
+        // The third is a session that was not started by a pane.
+        for (pane, size) in panes.map({ ($0.0 as UUID?, $0.1) }) + [(nil, 500_000)] {
+            if let pane { try reports.prepare(pane) }
             let process = Process(), input = Pipe()
             process.executableURL = URL(
                 fileURLWithPath: StatusLineChannel.helperPath(inConfigDir: dir.path))
-            process.environment = reports.environment(for: pane)
+            process.environment = pane.map(reports.environment(for:)) ?? [:]
             process.standardInput = input
             try process.run()
             input.fileHandleForWriting.write(
@@ -139,8 +142,15 @@ struct StatusLineChannelTests {
             try input.fileHandleForWriting.close()
             process.waitUntilExit()
         }
-        #expect(panes.map { StatusLineChannel.reportedContextWindow(inFile: reports.statusFile(of: $0.0)) }
-            == panes.map(\.1))
+        for (pane, size) in panes {
+            let usage = SessionUsageModel(statusFile: reports.statusFile(of: pane), folder: nil)
+            usage.track(configDir: dir.path)
+            await usage.inFlightRefresh?.value
+            #expect(usage.contextMax == size)
+            usage.track(configDir: nil)
+        }
+        #expect(StatusLineChannel.reportedContextWindow(
+            inFile: StatusLineChannel.reportPath(inConfigDir: dir.path)) == 500_000)
     }
 
     // MARK: - Uninstalling

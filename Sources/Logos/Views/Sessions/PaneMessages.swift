@@ -126,6 +126,7 @@ struct PaneProblemView: View {
         case .conversationIsGone: Text("The conversation no longer exists")
         case .conversationIsOpen: Text("This conversation is open in another pane")
         case .gateway: Text("Gateway required but unavailable")
+        case .notStarted: Text("claude could not be started")
         }
     }
 
@@ -133,7 +134,7 @@ struct PaneProblemView: View {
         switch problem {
         case .noProgram:
             Text("Install Claude Code and ensure 'claude' is in your $PATH, or set the path explicitly in Settings → Advanced.")
-        case .noAccount, .noAccountFolder: nil
+        case .noAccount, .noAccountFolder, .notStarted: nil
         case .folderIsGone: Text("It may have been moved or deleted, or its disk is not connected.")
         case .conversationIsGone:
             Text("claude has no record of it any more. It deletes conversations that were not used for a while.")

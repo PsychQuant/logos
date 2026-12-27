@@ -163,7 +163,11 @@ struct AccountSessions: Codable, Equatable, Sendable {
     var activePane: PaneRecord? { activeTab?.activePane }
     var panes: [PaneRecord] { projects.flatMap(\.tabs).flatMap(\.panes) }
 
-    func pane(_ id: UUID) -> PaneRecord? { panes.first { $0.id == id } }
+    /// Also finds the panes of closed tabs.
+    func pane(_ id: UUID) -> PaneRecord? {
+        panes.first { $0.id == id }
+            ?? projects.flatMap(\.closedTabs).flatMap(\.tab.panes).first { $0.id == id }
+    }
 
     // MARK: Projects
 
@@ -293,9 +297,14 @@ struct AccountSessions: Codable, Equatable, Sendable {
         }
     }
 
+    /// Also reaches the panes of closed tabs, whose `claude` can still report when it ends.
     mutating func update(pane: UUID, _ change: (inout PaneRecord) -> Void) {
-        guard let tab = tab(of: pane) else { return }
-        self.change(tab: tab.id) { $0.update(pane, change) }
+        if let tab = tab(of: pane) { return self.change(tab: tab.id) { $0.update(pane, change) } }
+        for project in projects.indices {
+            for index in projects[project].closedTabs.indices {
+                projects[project].closedTabs[index].tab.update(pane, change)
+            }
+        }
     }
 
     // MARK: Lookup

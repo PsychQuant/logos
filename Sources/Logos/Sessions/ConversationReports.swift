@@ -56,12 +56,16 @@ struct ConversationReports: Sendable {
 
     /// The conversation `claude` last reported for this pane.
     func conversation(of pane: UUID) -> String? {
-        guard let data = FileManager.default.contents(atPath: conversationFile(of: pane)),
+        Self.report(inFile: conversationFile(of: pane))?.conversation
+    }
+
+    static func report(inFile path: String) -> (conversation: String, transcript: String?)? {
+        guard let data = FileManager.default.contents(atPath: path),
               let report = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               // It becomes an argument and part of a file name.
               let id = report["session_id"] as? String, UUID(uuidString: id) != nil
         else { return nil }
-        return id
+        return (id, report["transcript_path"] as? String)
     }
 
     private func folder(of pane: UUID) -> String { "\(directory)/\(pane.uuidString)" }

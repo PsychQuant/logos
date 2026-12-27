@@ -77,4 +77,17 @@ struct SessionStateFileTests {
             of: place, with: place.replacingOccurrences(of: id, with: UUID().uuidString)))
         #expect(file.load().keptFile != nil)
     }
+
+    @Test("a file with one pane in two places is kept and not used")
+    func onePaneTwice() throws {
+        let directory = NSTemporaryDirectory() + "logos-twice-\(UUID().uuidString)"
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        let file = SessionStateFile(persistence: SettingsPersistence(directory: directory))
+        var sessions = AccountSessions()
+        sessions.addTab(in: "/work/alpha")
+        try file.save(["a": sessions, "b": sessions], frontAccount: nil)
+        let loaded = file.load()
+        #expect(loaded.accounts.isEmpty)
+        #expect(loaded.keptFile != nil)
+    }
 }

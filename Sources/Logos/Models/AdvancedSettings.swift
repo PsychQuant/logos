@@ -105,15 +105,15 @@ public final class AdvancedSettings {
     }
 
     /// What a terminal starts with these settings.
-    /// - Parameter sessionArguments: See `SessionLaunch`.
+    /// - Parameter arguments: The saved ones if there are no others; see `SessionLaunch`.
     func processConfig(
-        executablePath: String, account: Account?, sessionArguments: [String] = [],
+        executablePath: String, account: Account?, arguments: [String]? = nil,
         workingDirectory: String?,
         baseEnvironment: [String: String], gatewayBaseURL: URL?
     ) -> ClaudeProcessConfig {
         ClaudeProcessConfig(
             executablePath: executablePath, account: account,
-            extraArgs: sessionArguments + claudeExtraArgs,
+            extraArgs: arguments ?? claudeExtraArgs,
             workingDirectory: workingDirectory, baseEnvironment: baseEnvironment,
             gatewayBaseURL: gatewayBaseURL)
     }

@@ -35,6 +35,9 @@ struct SessionStateFile {
             }
             if header.version == Self.version,
                let content: Content = try persistence.load(from: Self.filename) {
+                let panes = content.accounts.values.flatMap(\.panes).map(\.id)
+                // Two places for one pane would share one terminal.
+                guard Set(panes).count == panes.count else { throw CocoaError(.coderInvalidValue) }
                 return Loaded(accounts: content.accounts, frontAccount: content.frontAccount)
             }
             Log.session.error("saved sessions have version \(header.version, privacy: .public)")

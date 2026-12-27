@@ -74,6 +74,8 @@ final class SessionUsageModel {
     struct Snapshot: Equatable, Sendable {
         var contextTokens: Int
         var contextMax: Int
+        /// `claude` has answered, so the numbers are those of its answers.
+        var hasAnswer = true
         /// #48: cost fields default so existing `Snapshot(contextTokens:contextMax:)` call sites
         /// (and any pre-#48 reader) keep compiling; a real read fills them in.
         var sessionCostUSD: Decimal = 0
@@ -106,9 +108,11 @@ final class SessionUsageModel {
 
     /// - Parameters:
     ///   - statusFile: Where the session reports its context window.
+    ///   - conversationFile: Where it reports its conversation.
     ///   - folder: Where `claude` works.
-    convenience init(statusFile: String?, folder: String?) {
-        let reader = TranscriptReader(statusFile: statusFile, folder: folder)
+    convenience init(statusFile: String?, conversationFile: String? = nil, folder: String?) {
+        let reader = TranscriptReader(
+            statusFile: statusFile, conversationFile: conversationFile, folder: folder)
         self.init(read: { await reader.read(configDir: $0, sessionId: $1) })
     }
 
@@ -219,7 +223,7 @@ final class SessionUsageModel {
             self.gitBranch = snapshot.gitBranch
             self.sessionCostUSD = snapshot.sessionCostUSD
             self.hasUnpricedModel = snapshot.hasUnpricedModel
-            self.onAnswer()
+            if snapshot.hasAnswer { self.onAnswer() }
         }
     }
 

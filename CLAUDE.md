@@ -246,7 +246,8 @@ Since #152 a running session belongs to the app and not to a view (design doc §
 `openspec/specs/agent-sessions`, `openspec/specs/session-restore`). What to know before changing it:
 
 - **`SessionStore.change(account) { … }` is the only way to change the arrangement.** It saves, and it
-  ends what runs in panes that are gone. Views never start or end a `claude`.
+  ends what runs in panes that are gone. Views only say what they show, which starts a `claude` the
+  first time.
 - **`PaneSession` owns the terminal**, the process, its share of the gateway and its usage. A
   terminal view can be in one window only; `PaneSession.window` says in which.
 - **Tests must not use the settings of the user**: `--settings-directory <path>` moves every settings

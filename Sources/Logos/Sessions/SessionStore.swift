@@ -30,6 +30,10 @@ final class SessionStore {
     @ObservationIgnored private var live: [UUID: PaneSession] = [:]
     /// What still ends after its pane was closed.
     @ObservationIgnored private var ending: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var closing: [ObjectIdentifier: PaneSession] = [:]
+    /// Nothing may start in these while they are being removed.
+    @ObservationIgnored private var leavingAccounts: Set<String> = []
+    @ObservationIgnored private var leavingPanes: Set<UUID> = []
     @ObservationIgnored private var workspaces: [WorkspaceKey: ProjectWorkspace] = [:]
     @ObservationIgnored private(set) var isQuitting = false
     /// The account of the window used last, whose project the Settings window is about.
@@ -73,14 +77,26 @@ final class SessionStore {
 
     /// Changes the arrangement of an account, ends what runs in panes that are gone, and saves.
     func change(_ account: String, _ edit: (inout AccountSessions) -> Void) {
+        var (after, gone) = result(of: edit, in: account)
+        if !gone.isEmpty {
+            // A tab can be reopened, and then needs the conversation it was in last.
+            for pane in gone { live[pane]?.readReport() }
+            (after, gone) = result(of: edit, in: account)
+        }
+        guard after != sessions(of: account) else { return }
+        accounts[account] = after
+        for pane in gone { close(pane) }
+        save()
+    }
+
+    private func result(
+        of edit: (inout AccountSessions) -> Void, in account: String
+    ) -> (AccountSessions, gone: [UUID]) {
         let before = sessions(of: account)
         var after = before
         edit(&after)
-        guard after != before else { return }
-        accounts[account] = after
         let kept = Set(after.panes.map(\.id))
-        for pane in before.panes where !kept.contains(pane.id) { close(pane.id) }
-        save()
+        return (after, before.panes.map(\.id).filter { !kept.contains($0) })
     }
 
     private func save() {
@@ -136,8 +152,16 @@ final class SessionStore {
         }
     }
 
-    /// Takes a project off the list and ends its sessions in every account.
-    func removeProject(at path: String) {
+    /// Ends the sessions of a project in every account and then takes it off the list.
+    func removeProject(at path: String) async {
+        let panes = Set(panes(ofProject: path))
+        leavingPanes.formUnion(panes)
+        defer { leavingPanes.subtract(panes) }
+        await end(live.values.filter { panes.contains($0.id) })
+        guard !isRunning(anyOf: Array(panes)) else {
+            notices.append("The project was not removed, because a session in it could not be ended.")
+            return
+        }
         do {
             try projects.remove(path: path)
         } catch {
@@ -190,7 +214,10 @@ final class SessionStore {
             cwd: isFirstLaunch ? currentDirectory : "/",
             isSystem: { WorkspaceLoader.isSystemPath(WorkspaceLoader.canonical($0)) })
         else { return }
-        if await MainScene.locatorExistsOffMain(locator) { openProject(at: locator, in: account) }
+        let before = sessions(of: account)
+        let exists = await MainScene.locatorExistsOffMain(locator)
+        // The user can have opened something else meanwhile.
+        if exists, sessions(of: account) == before { openProject(at: locator, in: account) }
     }
 
     // MARK: Running
@@ -218,7 +245,14 @@ final class SessionStore {
 
     private func close(_ pane: UUID) {
         guard let session = live.removeValue(forKey: pane) else { return }
-        ending[pane] = session.close()
+        closing[ObjectIdentifier(session)] = session
+        let end = session.close()
+        ending[pane] = Task { [earlier = ending[pane]] in
+            await earlier?.value
+            await end.value
+            // One that could not be ended is let go when its process is gone.
+            if !session.isRunning { closing[ObjectIdentifier(session)] = nil }
+        }
     }
 
     /// Waits until everything that was closed is gone.
@@ -234,11 +268,18 @@ final class SessionStore {
         services.reports.removeAll()
     }
 
-    /// Ends the sessions of an account but keeps its tabs, which can continue.
-    func endSessions(of account: String) async {
+    /// Ends the sessions of an account, and lets none start until `forget` or `keep`. The tabs
+    /// stay, because removing the account can still fail.
+    /// - Returns: Whether nothing of the account runs any more.
+    func endSessions(of account: String) async -> Bool {
+        leavingAccounts.insert(account)
         await end(live.values.filter { $0.accountID == account })
         await settled()
+        return runningCount(of: account) == 0
     }
+
+    /// The account was not removed after all.
+    func keep(_ account: String) { leavingAccounts.remove(account) }
 
     private func end(_ sessions: [PaneSession]) async {
         await withTaskGroup(of: Void.self) { group in
@@ -253,27 +294,48 @@ final class SessionStore {
             workspace.preview.unbind()
             workspaces[key] = nil
         }
+        leavingAccounts.remove(account)
         if accounts.removeValue(forKey: account) != nil { save() }
     }
 }
 
 extension SessionStore: PaneKeeper {
-    func record(of pane: UUID) -> PaneRecord? {
-        guard let account = live[pane]?.accountID else { return nil }
-        return sessions(of: account).pane(pane)
+    func mayStart(_ session: PaneSession) -> Bool {
+        !isQuitting && !leavingAccounts.contains(session.accountID)
+            && !leavingPanes.contains(session.id)
     }
 
-    func update(_ pane: UUID, _ change: (inout PaneRecord) -> Void) {
-        guard let account = live[pane]?.accountID else { return }
-        self.change(account) { $0.update(pane: pane, change) }
+    func record(of session: PaneSession) -> PaneRecord? {
+        sessions(of: session.accountID).pane(session.id)
     }
 
-    func isOpen(_ conversation: String, besides pane: UUID) -> Bool {
-        live.values.contains { $0.id != pane && $0.conversation == conversation }
+    func update(_ session: PaneSession, _ change: (inout PaneRecord) -> Void) {
+        let account = session.accountID
+        if sessions(of: account).tab(of: session.id) != nil {
+            self.change(account) { $0.update(pane: session.id, change) }
+        } else {
+            // A closed tab is not saved.
+            accounts[account]?.update(pane: session.id, change)
+        }
+    }
+
+    /// One that was closed keeps its conversation until its `claude` is gone.
+    func isOpen(_ conversation: String, besides session: PaneSession) -> Bool {
+        (Array(live.values) + closing.values).contains {
+            $0 !== session && $0.conversation == conversation
+        }
     }
 
     func runningChanged(_ session: PaneSession) {
-        running[session.id] = session.isRunning ? session.accountID : nil
+        if session.isRunning {
+            running[session.id] = session.accountID
+        } else {
+            if session.state == .closed { closing[ObjectIdentifier(session)] = nil }
+            // A reopened pane can run already while the last `claude` in it still ended.
+            if live[session.id] === session || live[session.id]?.isRunning != true {
+                running[session.id] = nil
+            }
+        }
         if running.isEmpty {
             activity.map(ProcessInfo.processInfo.endActivity)
             activity = nil

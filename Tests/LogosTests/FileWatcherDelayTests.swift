@@ -36,6 +36,18 @@ struct FileWatcherDelayTests {
         #expect(try await calls(maximumDelay: nil) == 0)
     }
 
+    @Test("it also reports in time when its timer never gets a turn")
+    func reportsWithoutTimer() async throws {
+        let count = Count()
+        let watcher = FileWatcher(
+            path: NSTemporaryDirectory() + "logos-busy", debounce: 0.1, maximumDelay: 0.2
+        ) { count.value += 1 }
+        let start = Date()
+        while Date().timeIntervalSince(start) < 0.5 { watcher.handleFSEvent() }
+        #expect((1...4).contains(count.value))
+        watcher.stop()
+    }
+
     @Test("changes at the same time are reported once")
     func reportsOnce() async throws {
         let count = Count()

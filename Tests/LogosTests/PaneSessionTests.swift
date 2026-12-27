@@ -93,7 +93,7 @@ final class PaneSessionTests {
         let view: NSView? = nil
         let process = Process()
 
-        func start(_ config: ClaudeProcessConfig) {
+        func start(_ config: ClaudeProcessConfig) -> Bool {
             let ready = Pipe()
             process.executableURL = URL(fileURLWithPath: "/bin/sh")
             process.arguments = ["-c", "trap '' TERM; echo ready; while :; do sleep 0.1; done"]
@@ -103,6 +103,7 @@ final class PaneSessionTests {
             }
             try? process.run()
             _ = ready.fileHandleForReading.availableData
+            return true
         }
 
         func send(_ bytes: [UInt8]) {}
@@ -226,6 +227,92 @@ final class PaneSessionTests {
         await bench.show(account)
         #expect(bench.terminals[0].requests == ["stop"])
         #expect(bench.terminals[1].argument("--resume") == id)
+    }
+
+    /// An account with one project whose `claude` does not react to being asked to stop.
+    private func stubbornSession() async throws -> (account: String, session: PaneSession) {
+        bench.makeTerminal = {
+            let terminal = FakeTerminal()
+            terminal.isStubborn = true
+            return terminal
+        }
+        let account = try bench.account("a")
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        return (account, try #require(await bench.show(account).first))
+    }
+
+    @Test("a report just before closing counts for the reopened tab")
+    func reportBeforeClosing() async throws {
+        let (account, session) = try await stubbornSession()
+        let cleared = "22222222-2222-2222-2222-222222222222", last = "33333333-3333-3333-3333-333333333333"
+        try bench.report(cleared, for: session.id)
+        bench.store.change(account) { $0.close(pane: session.id) }
+        #expect(bench.store.sessions(of: account).pane(session.id)?.conversation == cleared)
+
+        // It can also change after that, for as long as claude ends.
+        try bench.report(last, for: session.id)
+        bench.transcripts = [last]
+        bench.store.change(account) { $0.reopenTab() }
+        let reopened = bench.store.session(for: session.id, of: account)
+        reopened.show(in: UUID())
+        #expect(bench.terminals.count == 1)
+        bench.terminals[0].onExit(0)
+        await reopened.settled()
+        #expect(bench.terminals.last?.argument("--resume") == last)
+    }
+
+    @Test("a conversation stays taken until the claude in it is gone")
+    func takenWhileClosing() async throws {
+        let (account, session) = try await stubbornSession()
+        let id = try #require(session.conversation)
+        bench.transcripts = [id]
+        bench.store.change(account) { $0.addTab(in: $0.activeProject!.path) }
+        bench.store.change(account) { sessions in
+            sessions.update(pane: sessions.activePane!.id) { $0.conversation = id }
+        }
+        bench.store.change(account) { $0.close(pane: session.id) }
+        let other = try #require(await bench.show(account).first)
+        #expect(other.state == .stopped(.conversationIsOpen))
+        #expect(bench.store.runningCount(of: account) == 1)
+        #expect(bench.store.activity != nil)
+
+        bench.terminals[0].onExit(0)
+        #expect(bench.store.runningCount(of: account) == 0)
+        #expect(bench.store.activity == nil)
+        await bench.store.settled()
+        other.restart(.continuing)
+        await other.settled()
+        #expect(bench.terminals.last?.argument("--resume") == id)
+    }
+
+    @Test("a conversation in which claude never answered is used too")
+    func usedWithoutAnswer() async throws {
+        let account = try bench.account("a")
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        let session = try #require(await bench.show(account).first)
+        bench.transcripts = [try #require(session.conversation)]
+        bench.terminals[0].onExit(0)
+        await session.settled()
+        #expect(bench.activePane(account)?.isUsed == true)
+        bench.transcripts = []
+        session.restart(.continuing)
+        await session.settled()
+        #expect(session.state == .stopped(.conversationIsGone))
+    }
+
+    @Test("a claude that cannot be started is no session")
+    func notStarted() async throws {
+        bench.makeTerminal = {
+            let terminal = FakeTerminal()
+            terminal.fails = true
+            return terminal
+        }
+        let account = try bench.account("a")
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        let session = try #require(await bench.show(account).first)
+        #expect(session.state == .stopped(.notStarted))
+        #expect(bench.store.runningCount(of: account) == 0)
+        #expect(bench.gatewayLog.all == ["start", "stop"])
     }
 
     @Test("a conversation counts as used once claude has answered")

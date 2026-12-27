@@ -5,6 +5,8 @@ import Testing
 @Suite("Arguments for a conversation")
 struct SessionLaunchTests {
 
+    private static let id = "55555555-5555-5555-5555-555555555555"
+
     struct Row: Sendable {
         let conversation: String?
         let saved: [String]
@@ -20,12 +22,13 @@ struct SessionLaunchTests {
         Row(conversation: nil, saved: ["--settings", "s.json"], added: ["--session-id", "new"], asksForReports: false, known: "new"),
         Row(conversation: nil, saved: ["--session-id", "3333"], added: [], asksForReports: true, known: nil),
         Row(conversation: "1111", saved: ["--continue"], added: [], asksForReports: true, known: nil),
-        Row(conversation: "1111", saved: ["--resume=4444"], added: [], asksForReports: true, known: nil)
+        Row(conversation: "1111", saved: ["--resume=4444"], added: [], asksForReports: true, known: nil),
+        Row(conversation: "1111", saved: ["--settings", "s.json", "--session-id", id], added: [], asksForReports: false, known: id)
     ])
     func argumentsBySituation(_ row: Row) {
         let launch = SessionLaunch(continuing: row.conversation, newID: "new", saved: row.saved)
         let reports = row.asksForReports ? ["--settings", ConversationReports.settings] : []
-        #expect(launch.arguments == row.added + reports)
+        #expect(launch.arguments == row.added + reports + row.saved)
         #expect(launch.conversation == row.known)
         #expect(launch.asksForReports == row.asksForReports)
     }
@@ -36,7 +39,30 @@ struct SessionLaunchTests {
     func otherSpellings(_ argument: String) {
         let launch = SessionLaunch(continuing: "1111", newID: "new", saved: ["--verbose", argument])
         #expect(launch.conversation == nil)
-        #expect(!launch.arguments.contains("--resume"))
+        #expect(launch.arguments.suffix(2) == ["--verbose", argument])
+        #expect(!launch.arguments.dropLast(2).contains("--resume"))
+    }
+
+    @Test("an id among the saved arguments is known, unless claude makes another one", arguments: [
+        (["--resume", id], id), (["--resume=" + id], id), (["-r", id], id), (["--session-id=" + id], id),
+        (["--resume", id, "--fork-session"], nil), (["--resume", "fix login"], nil), (["--resume"], nil)
+    ] as [([String], String?)])
+    func namedConversation(saved: [String], known: String?) {
+        #expect(SessionLaunch(continuing: nil, newID: "new", saved: saved).conversation == known)
+    }
+
+    @Test("a new conversation goes before the saved arguments", arguments: [
+        ["--continue"], ["-c"], ["--resume", id], ["--resume=" + id], ["-r" + id], ["--session-id", id],
+        ["--from-pr", "12", "--fork-session"]
+    ])
+    func anew(saved: [String]) {
+        let launch = SessionLaunch(
+            continuing: nil, newID: "new", saved: ["--verbose"] + saved + ["--model", "opus"], isAnew: true)
+        #expect(launch.conversation == "new")
+        #expect(launch.arguments == [
+            "--session-id", "new", "--settings", ConversationReports.settings,
+            "--verbose", "--model", "opus"
+        ])
     }
 
     @Test("an argument that only starts the same decides nothing")

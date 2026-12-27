@@ -24,33 +24,43 @@ actor TranscriptReader {
     private static let timeBetweenScans = Duration.seconds(60)
 
     private let statusFile: String?
+    private let conversationFile: String?
     private let folderName: String?
     private let now: @Sendable () -> ContinuousClock.Instant
     private let onScan: @Sendable () -> Void
     private var content: Content?
     private var lastScan: (sessionId: String, time: ContinuousClock.Instant)?
 
-    /// - Parameter folder: Where `claude` works, which tells where its transcript is.
+    /// - Parameters:
+    ///   - statusFile: Where the session reports its context window.
+    ///   - conversationFile: Where it reports its conversation, and the path of the transcript.
+    ///   - folder: Where `claude` works, which tells where its transcript is without a report.
     init(
-        statusFile: String?, folder: String?,
+        statusFile: String?, conversationFile: String? = nil, folder: String?,
         now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
         onScan: @escaping @Sendable () -> Void = {}
     ) {
         self.statusFile = statusFile
+        self.conversationFile = conversationFile
         folderName = folder.map(ClaudeUsageReader.transcriptFolderName(of:))
         self.now = now
         self.onScan = onScan
     }
 
-    /// `nil` when there is no transcript or no answer in it yet.
+    /// `nil` when nothing is known about the session yet.
     func read(configDir: String, sessionId: String?) -> SessionUsageModel.Snapshot? {
-        guard let sessionId else { return nil }
+        let window = statusFile.flatMap(StatusLineChannel.reportedContextWindow(inFile:))
+        // The size of the window is known before the first answer.
+        let beforeAnswer = window.map {
+            SessionUsageModel.Snapshot(contextTokens: 0, contextMax: $0, hasAnswer: false)
+        }
+        guard let sessionId else { return beforeAnswer }
         if content?.sessionId != sessionId {
-            guard let url = find(sessionId, in: configDir) else { return nil }
-            content = Content(sessionId: sessionId, url: url)
+            content = find(sessionId, in: configDir).map { Content(sessionId: sessionId, url: $0) }
         }
         update()
-        guard let content, let usage = content.usage, let cost = content.cost else { return nil }
+        guard let content, let usage = content.usage, let cost = content.cost
+        else { return beforeAnswer }
         return SessionUsageModel.Snapshot(
             contextTokens: usage.contextTokens,
             // #95: derive the window from the model, not a hardcoded default. The transcript's
@@ -62,7 +72,7 @@ actor TranscriptReader {
                 observedTokens: usage.contextTokens,
                 // #113: what the session itself reported, when the channel is installed for this
                 // account. nil for the system-default account, where Logos does not write.
-                reportedWindow: statusFile.flatMap(StatusLineChannel.reportedContextWindow(inFile:))),
+                reportedWindow: window),
             sessionCostUSD: cost.usd,
             hasUnpricedModel: cost.hasUnpricedModel,
             modelID: usage.model,
@@ -72,6 +82,9 @@ actor TranscriptReader {
     }
 
     private func find(_ sessionId: String, in configDir: String) -> URL? {
+        if let report = conversationFile.flatMap(ConversationReports.report(inFile:)),
+           report.conversation == sessionId, let path = report.transcript,
+           FileManager.default.fileExists(atPath: path) { return URL(fileURLWithPath: path) }
         if let folderName {
             let expected = URL(fileURLWithPath: configDir)
                 .appending(components: "projects", folderName, "\(sessionId).jsonl")

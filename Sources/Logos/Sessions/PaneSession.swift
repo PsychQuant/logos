@@ -7,10 +7,12 @@ import os
 /// Keeps the records of the panes and knows the other panes.
 @MainActor
 protocol PaneKeeper: AnyObject {
-    var isQuitting: Bool { get }
-    func record(of pane: UUID) -> PaneRecord?
-    func update(_ pane: UUID, _ change: (inout PaneRecord) -> Void)
-    func isOpen(_ conversation: String, besides pane: UUID) -> Bool
+    /// Not while Logos quits, or while the account or the project is being removed.
+    func mayStart(_ session: PaneSession) -> Bool
+    /// Also when the pane is closed but its `claude` still ends.
+    func record(of session: PaneSession) -> PaneRecord?
+    func update(_ session: PaneSession, _ change: (inout PaneRecord) -> Void)
+    func isOpen(_ conversation: String, besides session: PaneSession) -> Bool
     func runningChanged(_ session: PaneSession)
     func focused(_ session: PaneSession)
 }
@@ -42,6 +44,7 @@ final class PaneSession: Identifiable {
         case conversationIsGone
         case conversationIsOpen
         case gateway(reason: String)
+        case notStarted
     }
 
     enum Start {
@@ -55,9 +58,7 @@ final class PaneSession: Identifiable {
     let usage: SessionUsageModel
     let sessionState = TerminalSessionState()
 
-    private(set) var state = State.idle {
-        didSet { if (oldValue == .running) != isRunning { keeper?.runningChanged(self) } }
-    }
+    private(set) var state = State.idle
     private(set) var terminal: (any PaneTerminal)?
     /// The window that shows the terminal, which can be in one place only.
     private(set) var window: UUID?
@@ -72,7 +73,11 @@ final class PaneSession: Identifiable {
     @ObservationIgnored private let services: PaneServices
     @ObservationIgnored private weak var keeper: (any PaneKeeper)?
     @ObservationIgnored private var predecessor: Task<Void, Never>?
-    @ObservationIgnored private var process: PaneProcess?
+    @ObservationIgnored private var process: PaneProcess? {
+        didSet { if (oldValue == nil) != (process == nil) { keeper?.runningChanged(self) } }
+    }
+    @ObservationIgnored private var configDir: String?
+    @ObservationIgnored private var notingUse: Task<Void, Never>?
     @ObservationIgnored private var reportWatcher: (any UsageWatching)?
     /// The present attempt to start. One that was overtaken must change nothing any more.
     @ObservationIgnored private var attempt = 0
@@ -97,11 +102,13 @@ final class PaneSession: Identifiable {
         usage.onAnswer = { [weak self] in self?.markUsed() }
     }
 
-    var isRunning: Bool { state == .running }
+    /// Until the process is gone, also when the pane was closed before.
+    var isRunning: Bool { process != nil }
 
     /// Waits for what goes on in the background.
     func settled() async {
         await starting?.value
+        await notingUse?.value
         await returningGateway?.value
     }
 
@@ -138,23 +145,34 @@ final class PaneSession: Identifiable {
         attempt == self.attempt && state == .starting
     }
 
+    /// Asked after everything that takes time, because anything can happen meanwhile.
+    private func goesOn(_ attempt: Int) -> Bool {
+        guard isCurrent(attempt) else { return false }
+        guard keeper?.mayStart(self) == true else {
+            conversation = nil
+            returnGateway()
+            state = .ended
+            return false
+        }
+        return true
+    }
+
     private func launch(_ start: Start, _ attempt: Int) async {
         await predecessor?.value
-        guard isCurrent(attempt), let keeper, !keeper.isQuitting, let record = keeper.record(of: id)
-        else { return }
-        guard let program = services.program() else { return state = .stopped(.noProgram) }
+        guard goesOn(attempt), let keeper, let record = keeper.record(of: self) else { return }
+        guard services.program() != nil else { return state = .stopped(.noProgram) }
         guard let account = WindowAccountResolver.resolve(
             selected: accountID, accounts: services.accounts.accounts)
         else { return state = .stopped(.noAccount) }
         let hasFolder = await MainScene.directoryExistsOffMain(record.folder)
-        guard isCurrent(attempt) else { return }
+        guard goesOn(attempt) else { return }
         guard hasFolder else { return state = .stopped(.folderIsGone) }
 
         var continued: String?
         if start == .continuing, let saved = record.conversation {
             let exists = await services.hasTranscript(account.usageConfigDir, saved)
-            guard isCurrent(attempt) else { return }
-            if keeper.isOpen(saved, besides: id) {
+            guard goesOn(attempt) else { return }
+            if keeper.isOpen(saved, besides: self) {
                 return state = .stopped(.conversationIsOpen)
             }
             if exists {
@@ -167,7 +185,7 @@ final class PaneSession: Identifiable {
         conversation = continued
 
         let gateway = await acquireGateway(for: account, attempt)
-        guard isCurrent(attempt) else { return }
+        guard goesOn(attempt) else { return }
         guard case .resolved(let gatewayURL) = gateway else {
             conversation = nil
             if case .blocked(let reason) = gateway { state = .stopped(.gateway(reason: reason)) }
@@ -175,16 +193,22 @@ final class PaneSession: Identifiable {
         }
         // The system-default account is excluded because it is SUPPOSED to have no gateway.
         isUnpaced = gatewayURL == nil && services.settings.gatewayEnabled && !account.isSystemDefault
-        run(program, in: record.folder, for: account, gatewayURL, continuing: continued)
+        // It can be another one by now.
+        guard let program = services.program() else {
+            conversation = nil
+            returnGateway()
+            return state = .stopped(.noProgram)
+        }
+        let arguments = SessionLaunch(
+            continuing: continued, newID: UUID().uuidString.lowercased(),
+            saved: services.settings.claudeExtraArgs, isAnew: start == .anew)
+        run(program, arguments, in: record.folder, for: account, gatewayURL)
     }
 
     private func run(
-        _ program: String, in folder: String, for account: Account, _ gatewayURL: URL?,
-        continuing: String?
+        _ program: String, _ launch: SessionLaunch, in folder: String, for account: Account,
+        _ gatewayURL: URL?
     ) {
-        let launch = SessionLaunch(
-            continuing: continuing, newID: UUID().uuidString.lowercased(),
-            saved: services.settings.claudeExtraArgs)
         do {
             try services.reports.prepare(id)
         } catch {
@@ -192,7 +216,7 @@ final class PaneSession: Identifiable {
             Log.session.error("no folder for session reports: \(String(describing: error))")
         }
         let config = services.settings.processConfig(
-            executablePath: program, account: account, sessionArguments: launch.arguments,
+            executablePath: program, account: account, arguments: launch.arguments,
             workingDirectory: folder,
             baseEnvironment: services.baseEnvironment()
                 .merging(services.reports.environment(for: id)) { $1 },
@@ -211,7 +235,8 @@ final class PaneSession: Identifiable {
         self.process = process
 
         // A process can end while it starts, so everything it leads to must be ready.
-        usage.track(configDir: account.usageConfigDir)
+        configDir = account.usageConfigDir
+        usage.track(configDir: configDir)
         enter(launch.conversation)
         let watcher = services.makeWatcher(services.reports.conversationFile(of: id), 0.2) {
             [weak self] in self?.readReport()
@@ -222,10 +247,15 @@ final class PaneSession: Identifiable {
         state = .running
         switch process.start() {
         case .started: break
-        case .heldBack: state = .starting
+        case .heldBack:
+            leaveProcess()
+            state = .starting
         case .noAccountFolder:
             leaveProcess()
             state = .stopped(.noAccountFolder)
+        case .failed:
+            leaveProcess()
+            state = .stopped(.notStarted)
         }
     }
 
@@ -233,7 +263,7 @@ final class PaneSession: Identifiable {
 
     /// Follows `claude` into another conversation. Called when a report arrives.
     func readReport() {
-        guard isRunning else { return }
+        guard process != nil else { return }
         if let reported = services.reports.conversation(of: id), reported != conversation {
             enter(reported)
         }
@@ -244,8 +274,8 @@ final class PaneSession: Identifiable {
     private func enter(_ conversation: String?) {
         self.conversation = conversation
         usage.setSessionId(conversation)
-        guard keeper?.record(of: id)?.conversation != conversation else { return }
-        keeper?.update(id) {
+        guard keeper?.record(of: self)?.conversation != conversation else { return }
+        keeper?.update(self) {
             $0.conversation = conversation
             $0.isUsed = false
             $0.title = nil
@@ -253,8 +283,18 @@ final class PaneSession: Identifiable {
     }
 
     private func markUsed() {
-        guard keeper?.record(of: id)?.isUsed == false else { return }
-        keeper?.update(id) { $0.isUsed = true }
+        guard keeper?.record(of: self)?.isUsed == false else { return }
+        keeper?.update(self) { $0.isUsed = true }
+    }
+
+    /// A conversation is also used when `claude` never answered: what the user wrote is in it.
+    private func noteUse() async {
+        guard let configDir, let record = keeper?.record(of: self), !record.isUsed,
+              let conversation = record.conversation,
+              await services.hasTranscript(configDir, conversation),
+              keeper?.record(of: self)?.conversation == conversation
+        else { return }
+        markUsed()
     }
 
     /// Keeps the title of the terminal, without the sign that moves while `claude` works.
@@ -263,8 +303,8 @@ final class PaneSession: Identifiable {
         let shown = title.dropFirst(signs.count).trimmingCharacters(in: .whitespaces)
         // Until the conversation is about something, `claude` gives its own name.
         guard !shown.isEmpty, shown != "Claude Code" else { return }
-        guard let record = keeper?.record(of: id), record.title != shown else { return }
-        keeper?.update(id) { $0.title = shown }
+        guard let record = keeper?.record(of: self), record.title != shown else { return }
+        keeper?.update(self) { $0.title = shown }
     }
 
     private func handleExit(_ code: Int32?) {
@@ -273,18 +313,19 @@ final class PaneSession: Identifiable {
         Log.terminal.notice("claude process exited — code=\(code.map { String($0) } ?? "signal", privacy: .public)")
         sessionState.markExited(code)
         leaveProcess()
+        notingUse = Task { await noteUse() }
         if state == .running { state = .ended }
     }
 
     private func leaveProcess() {
-        process = nil
         conversation = nil
+        process = nil
         returnGateway()
     }
 
     // MARK: Ending
 
-    /// Ends `claude` but keeps the pane.
+    /// Ends `claude` but keeps the pane. Look at `isRunning` for whether that worked.
     func end() async {
         attempt += 1
         if state == .starting { state = .ended }
@@ -312,7 +353,9 @@ final class PaneSession: Identifiable {
         if await !hasEnded(within: services.grace()) {
             Log.terminal.notice("claude did not stop when asked, forcing it")
             terminal.forceStop()
-            _ = await hasEnded(within: .seconds(1))
+            if await !hasEnded(within: services.forcedGrace()) {
+                Log.terminal.error("claude could not be ended")
+            }
         }
     }
 

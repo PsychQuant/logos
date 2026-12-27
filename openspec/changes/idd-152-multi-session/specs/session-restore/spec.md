@@ -67,7 +67,7 @@ Logos SHALL save the projects, tabs, panes, sizes, names, active tab and pane, f
 
 ### Requirement: Logos knows the conversation of each pane
 
-Logos SHALL follow the conversation a pane is in, also after the user clears, resumes or branches it inside `claude`. It SHALL do so with settings given to that launch only, and SHALL NOT write to a settings file of the user. When the saved launch arguments contain `--settings`, which `claude` accepts once, Logos SHALL leave them as they are and know only the conversation it started.
+Logos SHALL follow the conversation a pane is in, also after the user clears, resumes or branches it inside `claude`. It SHALL do so with settings given to that launch only, and SHALL NOT write to a settings file of the user. When the saved launch arguments contain `--settings`, which `claude` accepts once, Logos SHALL leave them as they are and know only the conversation `claude` started in. An id that the saved arguments give is that conversation, unless they also branch it. When the user asks for a new conversation, the saved arguments that name one SHALL be left out of that launch.
 
 #### Scenario: A cleared conversation
 
@@ -95,6 +95,7 @@ Logos SHALL follow the conversation a pane is in, also after the user clears, re
 | new | `--session-id`, `3333…` | (none added) | yes |
 | with a conversation | `--continue` | (none added) | yes |
 | with a conversation | `--resume=4444…` | (none added) | yes |
+| with a conversation | `--settings`, `s.json`, `--session-id`, `5555…` | (none added) | no |
 
 ### Requirement: A conversation continues when its pane is shown
 

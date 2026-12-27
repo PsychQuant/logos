@@ -71,7 +71,8 @@ enum StatusLineChannel {
     /// this is a data channel, not a second status bar. Logos already renders the readout, and
     /// emitting text here would insert a row into the user's terminal that they never asked for.
     private static func helperScript(reportPath: String) -> String {
-        """
+        let quoted = "'" + reportPath.replacingOccurrences(of: "'", with: #"'\''"#) + "'"
+        return """
         #!/bin/sh
         # Installed by Logos (#113) — captures the context-window size claude pushes to
         # statusLine, which is the only place that number is observable from outside the
@@ -79,7 +80,7 @@ enum StatusLineChannel {
         # bar, so emitting text here would add an unrequested row to the terminal.
         # Remove the "statusLine" key from this account's settings.json to disable.
         report="$\(reportVariable)"
-        [ -n "$report" ] || report='\(reportPath)'
+        [ -n "$report" ] || report=\(quoted)
         cat > "$report.$$" 2>/dev/null && mv -f "$report.$$" "$report" 2>/dev/null
         exit 0
         """

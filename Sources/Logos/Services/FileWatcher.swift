@@ -75,19 +75,25 @@ public final class FileWatcher {
         firstUnreported = nil
     }
 
+    private func report() {
+        debounceTimer?.cancel()
+        debounceTimer = nil
+        firstUnreported = nil
+        callback()
+    }
+
     /// Not private for tests, which cannot time real changes.
     func handleFSEvent() {
         let first = firstUnreported ?? .now()
+        // The timer can be due already but wait behind more changes.
+        if let maximumDelay, .now() >= first + maximumDelay, firstUnreported != nil { return report() }
         firstUnreported = first
         var deadline = DispatchTime.now() + debounce
         if let maximumDelay { deadline = min(deadline, first + maximumDelay) }
         debounceTimer?.cancel()
         let t = DispatchSource.makeTimerSource(queue: DispatchQueue.main)
         t.schedule(deadline: deadline)
-        t.setEventHandler { [weak self] in
-            self?.firstUnreported = nil
-            self?.callback()
-        }
+        t.setEventHandler { [weak self] in self?.report() }
         t.resume()
         debounceTimer = t
     }

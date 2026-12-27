@@ -22,7 +22,7 @@ import Foundation
 /// loosened a guarantee those tests deliberately pin.
 public enum AccountRemoval {
 
-    /// Run the steps in order and report whether the registry removal succeeded.
+    /// Run the steps in order and report whether the account was removed.
     ///
     /// The sessions and the gateway are stopped even when the removal then fails (a rolled-back
     /// persist). That is the deliberate trade: both are recoverable — a session
@@ -35,11 +35,12 @@ public enum AccountRemoval {
     @MainActor
     public static func perform(
         accountID: String,
-        endSessions: (String) async -> Void,
+        endSessions: (String) async -> Bool,
         stopGateway: (String) async -> Void,
         removeFromRegistry: (String) -> Bool
     ) async -> Bool {
-        await endSessions(accountID)
+        // A `claude` that cannot be ended still writes into the directory.
+        guard await endSessions(accountID) else { return false }
         await stopGateway(accountID)
         return removeFromRegistry(accountID)
     }
