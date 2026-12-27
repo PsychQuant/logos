@@ -178,7 +178,8 @@ final class SessionTabClickTests {
         #expect(bench.terminals.count == 1)
     }
 
-    @Test("the keys go to the pane that focus moves to")
+    // spectra-scenario: agent-sessions / Moving focus / four panes in a square
+    @Test("four panes in a square")
     func focusInFourPanes() async throws {
         let account = try bench.account("a")
         selection.accountId = account
@@ -201,11 +202,15 @@ final class SessionTabClickTests {
         func focused() -> UUID? {
             sessions.first { $0.terminal?.view === window.firstResponder }?.id
         }
+        let ids = sessions.map(\.id)
+        #expect(focused() == ids[0])
+        var visited: [Int?] = []
         for command in [SessionCommand.focusRight, .focusDown, .focusLeft, .focusLeft] {
             command.perform(in: bench.store, selection)
             await settle()
-            #expect(focused() == bench.activePane(account)?.id, "\(command)")
+            visited.append(focused().flatMap(ids.firstIndex))
         }
+        #expect(visited == [3, 2, 1, 1])
         window.close()
     }
 
@@ -336,6 +341,28 @@ final class SessionTabClickTests {
         let window = await show(ProjectSidebar(), size: .init(width: 200, height: 300))
         try await click(CGPoint(x: 60, y: 18), in: window)
         #expect(bench.store.sessions(of: account).activeProject?.path == alpha)
+        window.close()
+    }
+
+    // spectra-scenario: agent-sessions / Renaming a tab that is not shown / a tab of another project
+    @Test("a tab of another project")
+    func renamingInTheSidebar() async throws {
+        let account = try bench.account("a")
+        selection.accountId = account
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        let tab = try #require(bench.store.sessions(of: account).activeTab)
+        let beta = try bench.folder("beta")
+        bench.store.openProject(at: beta, in: account)
+        let window = await show(ProjectSidebar(), size: .init(width: 200, height: 300))
+        selection.renaming = .init(tab: tab.id, place: .sidebar)
+        await settle()
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.insertText("Docs", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        editor.insertNewline(nil)
+        await settle()
+        let sessions = bench.store.sessions(of: account)
+        #expect(sessions.projects.first?.tabs.first?.name == "Docs")
+        #expect(sessions.activeProject?.path == beta && bench.terminals.isEmpty)
         window.close()
     }
 

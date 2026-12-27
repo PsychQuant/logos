@@ -143,7 +143,8 @@ final class SessionStore {
     /// The listed projects, and those that only have sessions, for example because the list was
     /// lost.
     func shownProjects(of account: String) -> [Project] {
-        projects.adding(sessions(of: account).projects.map { Project(path: $0.path, name: "") })
+        projects.adding(sessions(of: account).projects.filter { !$0.tabs.isEmpty }
+            .map { Project(path: $0.path, name: "") })
     }
 
     /// Moves a listed project up (-1) or down (1).
@@ -161,7 +162,7 @@ final class SessionStore {
         }
     }
 
-    /// Opens what the user picked in the open panel, and reads it again when it is open already.
+    /// Opens what the user picked in the open panel or in the menu, and reads it again when it is open already.
     func openPicked(_ locator: String, in account: String) {
         let path = openProject(at: locator, in: account)
         // One that is new is read when it is shown.

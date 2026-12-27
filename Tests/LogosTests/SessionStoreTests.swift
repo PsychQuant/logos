@@ -2,6 +2,7 @@ import Foundation
 import LogosOrcaImport
 @testable import LogosUsage
 import LogosAccounts
+import SwiftUI
 import Testing
 @testable import Logos
 
@@ -194,11 +195,22 @@ final class SessionStoreTests {
         #expect([a, b].map(shown) == [2, 0])
         #expect([2, 1, 0].map { AccountHeader.activeChipText($0)?._resolveText(in: .init()) }
             == ["使用中 ×2", "使用中 ×1", nil])
+        // The rows as they are drawn, for one account so that only the number differs.
+        func drawn(_ id: String) -> Data? {
+            let row = AccountUsageWindow.row(for: AccountUsageModel(
+                account: DiscoveredAccount(
+                    configDir: URL(fileURLWithPath: "/tmp/x"), isDefault: false, identity: nil),
+                registryAccountId: id), in: store)
+            return ImageRenderer(content: row.frame(width: 400)).nsImage?.tiffRepresentation
+        }
+        let two = try #require(drawn(a)), none = try #require(drawn(b))
+        #expect(two != none && none == drawn("not running"))
 
         let pane = try #require(store.sessions(of: a).activeProject?.tabs[0].panes[0].id)
         store.change(a) { $0.close(pane: pane) }
         await store.settled()
         #expect(shown(a) == 1)
+        #expect(drawn(a) != two && drawn(a) != none)
     }
 
     @Test("the usage of a pane is read for the folder in which its claude works")
@@ -217,10 +229,15 @@ final class SessionStoreTests {
         store.openProject(at: try bench.folder("alpha"), in: a)
         #expect(store.accountOfNextWindow == nil)
         let first = UUID(), second = UUID()
+        // What the windows do when they are used.
+        func use(_ account: String, isKey: Bool = true) {
+            WindowRoot.noteFrontAccount(account, isKey: isKey, store: store, accounts: bench.accounts)
+        }
         store.windowOpened(first)
-        store.frontAccount = a
+        use(a)
         store.windowOpened(second)
-        store.frontAccount = b
+        use(b)
+        use(a, isKey: false)
         // Another window shows the default account.
         #expect(store.accountOfNextWindow == nil)
         store.windowClosed(first)
@@ -302,6 +319,22 @@ final class SessionStoreTests {
         for _ in 0..<100 where names().isEmpty { try await Task.sleep(for: .milliseconds(20)) }
         #expect(names() == ["new.txt"])
         #expect(store.sessions(of: a).activeProject?.tabs.count == 1)
+    }
+
+    @Test("a folder that is not in the list leaves the sidebar with its last tab")
+    func unsavedProject() throws {
+        let a = try bench.account("a"), alpha = try bench.folder("alpha")
+        let settings = bench.directory + "/settings"
+        try FileManager.default.createDirectory(atPath: settings, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: settings)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: settings)
+        }
+        store.openProject(at: alpha, in: a)
+        #expect(store.projects.projects.isEmpty)
+        #expect(store.shownProjects(of: a).map(\.path) == [alpha])
+        store.change(a) { $0.close(tab: $0.activeTab!.id) }
+        #expect(store.shownProjects(of: a).isEmpty)
     }
 
     // spectra-scenario: project-list / Picking what could not be read / a workspace file that was repaired

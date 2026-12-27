@@ -9,6 +9,7 @@ struct SessionStateFileTests {
     private var file: SessionStateFile {
         SessionStateFile(persistence: SettingsPersistence(directory: directory))
     }
+    private static let project = #"{"path": "/work", "checkouts": [{"tabs": [], "closedTabs": []}]}"#
     private var path: String { "\(directory)/sessions.json" }
 
     private func write(_ text: String) throws {
@@ -44,7 +45,8 @@ struct SessionStateFileTests {
     // spectra-scenario: session-restore / A file that cannot be used / files that are kept
     @Test("files that are kept", arguments: [
         #"{"version": 1, "acc"#, #"{"version": 99, "accounts": {}}"#,
-        #"{"version": 1, "accounts": {"a": {"projects": [], "activeProjectPath": "/gone"}}}"#, nil
+        #"{"version": 1, "accounts": {"a": {"projects": [], "activeProjectPath": "/gone"}}}"#,
+        #"{"version": 1, "accounts": {"a": {"projects": [\#(project), \#(project)], "activeProjectPath": "/work"}}}"#, nil
     ])
     func unusableFiles(content: String?) throws {
         defer { try? FileManager.default.removeItem(atPath: directory) }
@@ -60,6 +62,20 @@ struct SessionStateFileTests {
         #expect(try String(contentsOfFile: "\(directory)/\(kept)", encoding: .utf8) == content)
         #expect(!loaded.isFirstLaunch)
         #expect(!FileManager.default.fileExists(atPath: path))
+    }
+
+    // spectra-scenario: session-restore / A file that cannot be used / files that are kept
+    @Test("a file with a pane without a size is not used", arguments: ["0", "1", "0.5"])
+    func paneWithoutSize(fraction: String) throws {
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        var sessions = AccountSessions()
+        sessions.addTab(in: "/work/alpha")
+        sessions.split(.right)
+        try file.save(["account": sessions], frontAccount: nil)
+        let text = try String(contentsOfFile: path, encoding: .utf8)
+        #expect(text.contains(#""fraction" : 0.5"#))
+        try write(text.replacingOccurrences(of: #""fraction" : 0.5"#, with: #""fraction" : \#(fraction)"#))
+        #expect((file.load().keptFile == nil) == (fraction == "0.5"))
     }
 
     @Test("a file with an impossible tab is not used", arguments: ["activePaneID", "layout", "activeTabID"])

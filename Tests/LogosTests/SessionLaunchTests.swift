@@ -8,6 +8,10 @@ struct SessionLaunchTests {
     private static let id = "55555555-5555-5555-5555-555555555555"
     private static let other = "33333333-3333-3333-3333-333333333333"
 
+    private static let first = "11111111-1111-1111-1111-111111111111"
+    private static let fourth = "44444444-4444-4444-4444-444444444444"
+    private static let fresh = "99999999-9999-9999-9999-999999999999"
+
     struct Row: Sendable {
         let conversation: String?
         /// It has a conversation, which was never used.
@@ -22,18 +26,18 @@ struct SessionLaunchTests {
 
     // spectra-scenario: session-restore / Arguments at launch / arguments by situation
     @Test("arguments by situation", arguments: [
-        Row(conversation: nil, saved: [], added: ["--session-id", "new"], asksForReports: true, known: "new"),
-        Row(conversation: "1111", saved: [], added: ["--resume", "1111"], asksForReports: true, known: "1111"),
-        Row(conversation: nil, saved: ["--settings", "s.json"], added: ["--session-id", "new"], asksForReports: false, known: "new"),
+        Row(conversation: nil, saved: [], added: ["--session-id", fresh], asksForReports: true, known: fresh),
+        Row(conversation: first, saved: [], added: ["--resume", first], asksForReports: true, known: first),
+        Row(conversation: nil, saved: ["--settings", "s.json"], added: ["--session-id", fresh], asksForReports: false, known: fresh),
         Row(conversation: nil, saved: ["--session-id", other], added: [], asksForReports: true, known: other),
-        Row(conversation: "1111", saved: ["--continue"], added: ["--resume", "1111"], left: [], asksForReports: true, known: "1111"),
-        Row(conversation: "1111", saved: ["--resume=4444"], added: ["--resume", "1111"], left: [], asksForReports: true, known: "1111"),
+        Row(conversation: first, saved: ["--continue"], added: ["--resume", first], left: [], asksForReports: true, known: first),
+        Row(conversation: first, saved: ["--resume=" + fourth], added: ["--resume", first], left: [], asksForReports: true, known: first),
         Row(conversation: nil, saved: ["--continue"], added: [], asksForReports: true, known: nil),
         Row(conversation: nil, saved: ["--settings", "s.json", "--session-id", id], added: [], asksForReports: false, known: id),
-        Row(conversation: nil, isUnused: true, saved: ["--continue"], added: ["--session-id", "new"], left: [], asksForReports: true, known: "new")
+        Row(conversation: nil, isUnused: true, saved: ["--continue"], added: ["--session-id", fresh], left: [], asksForReports: true, known: fresh)
     ])
     func argumentsBySituation(_ row: Row) {
-        let launch = SessionLaunch(continuing: row.conversation, newID: "new", saved: row.saved, isAnew: row.isUnused)
+        let launch = SessionLaunch(continuing: row.conversation, newID: Self.fresh, saved: row.saved, isAnew: row.isUnused)
         let reports = row.asksForReports ? ["--settings", ConversationReports.settings] : []
         #expect(launch.arguments == row.added + reports + (row.left ?? row.saved))
         #expect(launch.conversation == row.known)

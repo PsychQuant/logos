@@ -465,6 +465,41 @@ final class PaneSessionTests {
         #expect(bench.terminals[0].argument("--session-id") == bench.activePane(account)?.conversation)
     }
 
+    @Test("a new conversation is saved with its first message, before there is an answer")
+    func firstMessage() async throws {
+        let account = try bench.account("a")
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        let session = try #require(await bench.show(account).first)
+        let old = try #require(session.conversation)
+        bench.transcripts = [old]
+        bench.terminals[0].onExit(0)
+        await session.settled()
+        session.restart(.anew)
+        await session.settled()
+        #expect(bench.activePane(account)?.conversation == old)
+        session.usage.onTranscript()
+        #expect(bench.activePane(account)?.conversation == session.conversation)
+        #expect(session.conversation != old && bench.activePane(account)?.isUsed == true)
+    }
+
+    @Test("a pane whose conversation claude picked goes back to the saved arguments")
+    func unknownConversation() async throws {
+        let account = try bench.account("a")
+        bench.settings.extraArguments = ["--continue", "--settings", "s.json"]
+        bench.store.openProject(at: try bench.folder("alpha"), in: account)
+        let session = try #require(await bench.show(account).first)
+        #expect(bench.activePane(account)?.conversation == nil)
+        bench.terminals[0].onExit(0)
+        session.restart(.anew)
+        await session.settled()
+        #expect(bench.terminals[1].argument("--session-id") != nil)
+        bench.terminals[1].onExit(1)
+        await session.settled()
+        session.restart(.continuing)
+        await session.settled()
+        #expect(bench.terminals[2].started?.arguments.contains("--continue") == true)
+    }
+
     @Test("a claude that cannot be started is no session")
     func notStarted() async throws {
         bench.makeTerminal = {
@@ -480,13 +515,13 @@ final class PaneSessionTests {
         #expect(bench.gatewayLog.all == ["start", "stop"])
     }
 
-    @Test("a conversation counts as used once claude has answered")
+    @Test("a conversation counts as used once it has a transcript")
     func used() async throws {
         let account = try bench.account("a")
         bench.store.openProject(at: try bench.folder("alpha"), in: account)
         let session = try #require(await bench.show(account).first)
         #expect(bench.activePane(account)?.isUsed == false)
-        session.usage.onAnswer()
+        session.usage.onTranscript()
         #expect(bench.activePane(account)?.isUsed == true)
     }
 

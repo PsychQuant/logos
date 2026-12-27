@@ -105,14 +105,9 @@ struct SessionActions: ViewModifier {
     func body(content: Content) -> some View {
         content
             .contextMenu {
-                Button("Rename…", action: rename)
+                Button("Rename…") { window.renaming = .init(tab: tab.id, place: place) }
                 Button("Close") { SessionClosing.close(tab: tab, of: account, in: store) }
             }
-    }
-
-    private func rename() {
-        store.change(account) { $0.select(tab: tab.id) }
-        window.renaming = .init(tab: tab.id, place: place)
     }
 }
 
@@ -152,7 +147,9 @@ struct SessionNameEditor: View {
         // An unchanged title of the terminal does not become a name.
         if let name, name != tab.title { store.change(account) { $0.rename(tab: tab.id, to: name) } }
         window.renaming = nil
-        store.session(for: tab.activePaneID, of: account).requestFocus()
+        // Of the tab that is shown, which need not be this one.
+        guard let shown = store.sessions(of: account).activePane else { return }
+        store.session(for: shown.id, of: account).requestFocus()
     }
 }
 

@@ -87,7 +87,7 @@ struct TranscriptReaderTests {
         }
     }
 
-    @Test("once claude has reported where the transcript will be, the other folders are looked through once")
+    @Test("once claude has reported where the transcript will be, the other folders are looked through only when something changes")
     func reportedButNotWritten() async throws {
         defer { try? FileManager.default.removeItem(atPath: configDir) }
         try FileManager.default.createDirectory(atPath: configDir, withIntermediateDirectories: true)
@@ -101,11 +101,15 @@ struct TranscriptReaderTests {
             statusFile: nil, conversationFile: report, folder: "/no/such.folder",
             now: { clock.now }, onScan: scans.add)
         #expect(await reader.read(configDir: configDir, sessionId: id) == nil)
-        #expect(await reader.read(configDir: configDir, sessionId: id) == nil)
+        // A change within the minute can be the transcript in another folder.
+        #expect(await reader.read(configDir: configDir, sessionId: id)?.retryAfter == .seconds(60))
         #expect(scans.value == 1)
+        clock.advance(by: .seconds(61))
+        #expect(await reader.read(configDir: configDir, sessionId: id) == nil)
+        #expect(scans.value == 2)
         try write("-work")
         #expect(await reader.read(configDir: configDir, sessionId: id)?.contextTokens == 7)
-        #expect(scans.value == 1)
+        #expect(scans.value == 2)
     }
 
     @Test("a transcript that is no longer where claude reported it is found")

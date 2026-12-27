@@ -78,6 +78,8 @@ final class SessionUsageModel {
         var contextMax: Int?
         /// `claude` has answered, so the numbers are those of its answers.
         var hasAnswer = true
+        /// There is a transcript, which `claude` makes with the first message.
+        var isWritten = true
         /// When to look again, although nothing may change until then.
         var retryAfter: Duration?
         /// #48: cost fields default so existing `Snapshot(contextTokens:contextMax:)` call sites
@@ -101,8 +103,8 @@ final class SessionUsageModel {
 
     @ObservationIgnored private let read: Reader
 
-    /// Called whenever an answer of `claude` was read from the transcript.
-    @ObservationIgnored var onAnswer: () -> Void = {}
+    /// Called whenever there is a transcript, also before the first answer.
+    @ObservationIgnored var onTranscript: () -> Void = {}
 
     /// #91: builds the `FileWatcher` for an account dir. Injected so a test can substitute a spy
     /// and assert `stop()` fires on teardown/deinit; defaults to a real `FileWatcher`.
@@ -226,6 +228,7 @@ final class SessionUsageModel {
             // Not for a session that ended meanwhile.
             if let delay = snapshot.retryAfter, self.watcher != nil { self.retry(after: delay) }
             if let contextMax = snapshot.contextMax { self.contextMax = contextMax }
+            if snapshot.isWritten { self.onTranscript() }
             guard snapshot.hasAnswer else { return }
             self.contextTokens = snapshot.contextTokens
             self.modelID = snapshot.modelID
@@ -234,7 +237,6 @@ final class SessionUsageModel {
             self.gitBranch = snapshot.gitBranch
             self.sessionCostUSD = snapshot.sessionCostUSD
             self.hasUnpricedModel = snapshot.hasUnpricedModel
-            self.onAnswer()
         }
     }
 

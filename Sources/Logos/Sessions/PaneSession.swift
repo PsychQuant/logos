@@ -115,7 +115,7 @@ final class PaneSession: Identifiable {
         self.keeper = keeper
         self.predecessor = predecessor
         usage = services.makeUsage(id, folder)
-        usage.onAnswer = { [weak self] in self?.markUsed() }
+        usage.onTranscript = { [weak self] in self?.markUsed() }
     }
 
     /// Until the process is gone, also when the pane was closed before.
@@ -233,7 +233,8 @@ final class PaneSession: Identifiable {
             returnGateway()
             return state = .stopped(.conversationIsOpen)
         }
-        isProvisional = arguments.conversation != record.conversation && record.conversation != nil
+        // Without an id, there can still be a conversation that the saved arguments lead to.
+        isProvisional = arguments.conversation != record.conversation
             && (record.isUsed || start == .anew)
         run(program, arguments, in: record.folder, for: account, gatewayURL)
     }

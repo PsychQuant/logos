@@ -27,7 +27,7 @@ struct SessionMenus: Commands {
                 .disabled(window?.accountId == nil)
             OpenProjectMenu(store: store, canOpen: window?.accountId != nil) { project in
                 guard let account = window?.accountId else { return }
-                store.openProject(at: project.path, in: account)
+                store.openPicked(project.path, in: account)
                 onOpen()
             }
             NewWindowForAccountMenu(accountManager: accounts)

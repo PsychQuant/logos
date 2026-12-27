@@ -90,7 +90,7 @@ extension TabRecord {
         activePaneID = try values.decode(UUID.self, forKey: .activePaneID)
         filledPaneID = try values.decodeIfPresent(UUID.self, forKey: .filledPaneID)
         let ids = Set(panes.map(\.id))
-        guard ids.count == panes.count, ids.count == layout.paneIDs.count,
+        guard layout.isShowable, ids.count == panes.count, ids.count == layout.paneIDs.count,
               ids == Set(layout.paneIDs), ids.contains(activePaneID),
               filledPaneID.map(ids.contains) ?? true
         else {
@@ -162,7 +162,8 @@ struct AccountSessions: Codable, Equatable, Sendable {
     var activeProject: ProjectRecord? { projects.first { $0.path == activeProjectPath } }
     /// What was read from a file can name an active project that is not there.
     var isConsistent: Bool {
-        activeProjectPath == projects.first { $0.path == activeProjectPath }?.path
+        Set(projects.map(\.path)).count == projects.count
+            && activeProjectPath == projects.first { $0.path == activeProjectPath }?.path
             && (activeProjectPath != nil || projects.isEmpty)
     }
     var activeTab: TabRecord? { activeProject?.activeTab }

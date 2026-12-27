@@ -55,7 +55,7 @@ actor TranscriptReader {
             StatusLineChannel.reportedContextWindow(inFile: $0, conversation: sessionId)
         }
         guard let sessionId else {
-            return window.map { .init(contextTokens: 0, contextMax: $0, hasAnswer: false) }
+            return window.map { .init(contextTokens: 0, contextMax: $0, hasAnswer: false, isWritten: false) }
         }
         retryAfter = nil
         if content?.sessionId != sessionId {
@@ -64,8 +64,10 @@ actor TranscriptReader {
         update()
         guard let content, let usage = content.usage, let cost = content.cost else {
             // The size of the window is known before the first answer.
-            return window == nil && retryAfter == nil ? nil : SessionUsageModel.Snapshot(
-                contextTokens: 0, contextMax: window, hasAnswer: false, retryAfter: retryAfter)
+            return window == nil && retryAfter == nil && content == nil ? nil
+                : SessionUsageModel.Snapshot(
+                    contextTokens: 0, contextMax: window, hasAnswer: false, isWritten: content != nil,
+                    retryAfter: retryAfter)
         }
         return SessionUsageModel.Snapshot(
             contextTokens: usage.contextTokens,
@@ -106,7 +108,7 @@ actor TranscriptReader {
         // `claude` can work in another folder, and shortens a long name.
         if let lastScan, lastScan.sessionId == sessionId,
            now() - lastScan.time < Self.timeBetweenScans {
-            if !isReported { retryAfter = Self.timeBetweenScans - (now() - lastScan.time) }
+            retryAfter = Self.timeBetweenScans - (now() - lastScan.time)
             return nil
         }
         lastScan = (sessionId, now())

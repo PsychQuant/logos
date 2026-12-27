@@ -88,8 +88,7 @@ struct PaneLayoutTests {
         #expect(abs((frames[one]?.width ?? 0) - 1.0 / 3) < 1e-9)
     }
 
-    // spectra-scenario: agent-sessions / Moving focus / four panes in a square
-    @Test("four panes in a square")
+    @Test("focus moves to the nearest pane in a direction")
     func nearestInDirection() {
         let layout = PaneLayout.pane(one)
             .splitting(one, .right, adding: two)

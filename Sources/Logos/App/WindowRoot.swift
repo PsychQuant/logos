@@ -69,9 +69,17 @@ struct WindowRoot: View {
     }
 
     private func noteFrontAccount() {
+        Self.noteFrontAccount(
+            selection.accountId, isKey: activeState == .key, store: store, accounts: accountManager)
+    }
+
+    /// Notes the account of the window that is used, or of any when the noted one is gone.
+    static func noteFrontAccount(
+        _ account: String?, isKey: Bool, store: SessionStore, accounts: AccountManager
+    ) {
         let isKnown = WindowAccountResolver.resolve(
-            selected: store.frontAccount, accounts: accountManager.accounts) != nil
-        if activeState == .key || !isKnown { store.frontAccount = selection.accountId }
+            selected: store.frontAccount, accounts: accounts.accounts) != nil
+        if isKey || !isKnown { store.frontAccount = account }
     }
 
     /// #113: make sure this window's account reports its own context window.

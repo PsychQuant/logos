@@ -119,7 +119,7 @@ final class ProjectListTests {
         // The menu as the File menu shows it, and the action of its second item.
         _ = NSApplication.shared
         let menu = NSHostingMenu(rootView: OpenProjectMenu(store: store, canOpen: true) {
-            store.openProject(at: $0.path, in: account)
+            store.openPicked($0.path, in: account)
         })
         menu.update()
         let items = try #require(menu.items.first?.submenu)

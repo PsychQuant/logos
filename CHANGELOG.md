@@ -29,7 +29,7 @@ All notable changes to Logos are documented here. Format loosely follows
 - **Saved launch arguments such as `--continue` are for new sessions** (#152). A pane that has a
   conversation continues that one.
 - **Opening a workspace or project from the menu shows the projects in the sidebar** (#152), no longer
-  the files.
+  the files, and Logos starts with them.
 - **Without a project, a window offers to open a folder** (#152) instead of starting `claude` in the
   folder of the system.
 - **"In use" in the usage window counts running sessions**, not windows (#152).
