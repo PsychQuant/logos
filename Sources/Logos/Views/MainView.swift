@@ -25,6 +25,13 @@ private struct ProjectView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // Above the rest, not over it: the way to another project must stay open.
+            SessionNoticeBanner()
+            // #9: surface load failures instead of a silent blank state.
+            if let error = workspace.lastError {
+                errorBanner(error.message)
+            }
+
             HStack(spacing: 0) {
                 ActivityBarView()
 
@@ -55,15 +62,6 @@ private struct ProjectView: View {
             Divider()
             SessionStatusBar()
         }
-        .overlay(alignment: .top) {
-            VStack(spacing: 0) {
-                SessionNoticeBanner()
-                // #9: surface load failures instead of a silent blank state.
-                if let error = workspace.lastError {
-                    errorBanner(error.message)
-                }
-            }
-        }
         // #100: a workspace that opens brings back a sidebar that was dragged shut, which nothing
         // else would at launch. It observes the monotonic loadCount — not `roots` — so a
         // same-path reopen also fires. The panel stays the one the user chose (#152).
@@ -90,7 +88,7 @@ private struct ProjectView: View {
         }
         .bannerStyle(material: .thinMaterial)
         .padding(.horizontal, 12)
-        .padding(.top, 8)
+        .padding(.vertical, 8)
         .transition(.move(edge: .top).combined(with: .opacity))
     }
 }

@@ -82,7 +82,7 @@ struct SessionNoticeBanner: View {
             }
             .bannerStyle(material: .thinMaterial)
             .padding(.horizontal, 12)
-            .padding(.top, 8)
+            .padding(.vertical, 8)
             .accessibilityIdentifier("logos.sessions.notice")
         }
     }
