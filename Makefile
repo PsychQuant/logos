@@ -1,4 +1,4 @@
-.PHONY: help build bundle run install uninstall clean release-signed sign-check tests smoke coverage hosted-tests
+.PHONY: help build bundle switcher-bundle switcher-installer switcher-installer-ci run install uninstall clean release-signed sign-check tests smoke coverage hosted-tests
 
 APP_NAME        := Logos
 BINARY_NAME     := Logos
@@ -6,6 +6,9 @@ BUILD_DIR       := .build
 RELEASE_BIN     := $(BUILD_DIR)/release/$(BINARY_NAME)
 APP_BUNDLE      := $(BUILD_DIR)/$(APP_NAME).app
 INSTALL_PATH    := /Applications/$(APP_NAME).app
+SWITCHER_BUNDLE := $(BUILD_DIR)/Logos Switch.app
+# Native SwiftPM copies the shader source when Xcode's optional Metal compiler is absent.
+SWITCHER_BUILD = swift build -c release $(shell xcrun metal --version >/dev/null 2>&1 || echo --build-system native)
 
 # Developer ID notarization config (from ~/.claude/CLAUDE.md).
 # Override at command line: make release-signed DEVELOPER_ID=...
@@ -49,7 +52,24 @@ hosted-tests: ## Generate xcodeproj + run hosted (renderer+snapshot) + UI tests 
 		-destination 'platform=macOS' -allowProvisioningUpdates
 
 build: ## Release build
-	swift build -c release
+	swift build -c release --product $(BINARY_NAME)
+
+switcher-bundle: ## 建置獨立的 Logos Switch 選單列工具，不安裝或啟動
+	$(SWITCHER_BUILD) --product LogosBar
+	@mkdir -p "$(SWITCHER_BUNDLE)/Contents/MacOS" "$(SWITCHER_BUNDLE)/Contents/Resources"
+	@install -m 755 "$(BUILD_DIR)/release/LogosBar" "$(SWITCHER_BUNDLE)/Contents/MacOS/LogosBar"
+	@cp LogosBar-Info.plist "$(SWITCHER_BUNDLE)/Contents/Info.plist"
+	@cp Resources/AppIcon.icns "$(SWITCHER_BUNDLE)/Contents/Resources/AppIcon.icns"
+	@ditto "$(BUILD_DIR)/release/SwiftTerm_SwiftTerm.bundle" "$(SWITCHER_BUNDLE)/Contents/Resources/SwiftTerm_SwiftTerm.bundle"
+	@install -m 644 "$(BUILD_DIR)/checkouts/SwiftTerm/LICENSE" "$(SWITCHER_BUNDLE)/Contents/Resources/SwiftTerm-LICENSE"
+	@codesign --force --sign - "$(SWITCHER_BUNDLE)"
+	@echo "已建置 $(SWITCHER_BUNDLE)"
+
+switcher-installer: ## 用 Developer ID 封裝並驗證「安裝 Logos Switch」，不上傳或安裝
+	@/bin/bash Tools/build-switcher-installer.sh "$(DEVELOPER_ID)"
+
+switcher-installer-ci: ## 僅測試封裝，產物無法執行安裝
+	@/bin/bash Tools/build-switcher-installer.sh -
 
 bundle: build ## Build + assemble .app bundle (ad-hoc signed)
 	@rm -rf $(APP_BUNDLE)

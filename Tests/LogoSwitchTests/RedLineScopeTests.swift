@@ -12,7 +12,7 @@ import Testing
 /// - **Scope** ("Security framework usage is confined to the audited usage
 ///   target"): the same forbidden-token scan applies to `Sources/LogosAccounts`
 ///   ("The registry target is structurally credential-free") and
-///   `Sources/Logos` (the app must not grow ad-hoc keychain code); a
+///   `Sources/Logos` and `Sources/LogosBar` (both apps stay credential-free). A
 ///   package-wide scan proves `import Security` appears only under
 ///   `Sources/LogosUsage`.
 /// - **Read-only** ("Keychain writes are structurally forbidden
@@ -75,10 +75,35 @@ import Testing
 
     /// Targets that must remain structurally credential-free. (`Sources/MultiStats` was
     /// retired in #92 — the red line now covers the registry layer + the app.)
-    static let credentialFreeTargets = ["Sources/LogosAccounts", "Sources/Logos"]
+    static let credentialFreeTargets = ["Sources/LogosAccounts", "Sources/Logos", "Sources/LogosBar"]
+
+    /// The switcher shares quota math with LogosUsage. Its only data source is cswap.
+    static func forbiddenAccess(in target: String, source: String) -> [String] {
+        let liveReaders = [
+            "ClaudeKeychain", "KeychainReader", "KeychainCredentialsReader",
+            "UsageClient", "LiveUsageFetcher", "AccountUsageModel", "RegistryUsageModel",
+            "AccountsModel", "URLSession", ".credentials.json",
+        ]
+        let tokens = target == "Sources/LogosBar" ? forbidden + liveReaders : forbidden
+        return forbiddenTokens(tokens, appearingIn: source)
+    }
 
     /// The single target permitted to import Security.
     static let auditedUsageTarget = "Sources/LogosUsage"
+
+    // spectra-scenario: account-credential-isolation / Source audit has a failing control
+    @Test func switcherAuditRejectsDirectOrIndirectCredentialAccess() {
+        let target = "Sources/LogosBar"
+        #expect(Self.credentialFreeTargets.contains(target))
+        let fixture = """
+        import Security
+        let result = SecItemCopyMatching(query, nil)
+        let reader = KeychainCredentialsReader()
+        let client = LiveUsageFetcher()
+        """
+        let hits = Self.forbiddenAccess(in: target, source: fixture)
+        #expect(Set(hits) == ["import Security", "SecItem", "KeychainCredentialsReader", "LiveUsageFetcher"])
+    }
 
     @Test func credentialFreeTargetsContainNoCredentialAccess() throws {
         for target in Self.credentialFreeTargets {
@@ -86,13 +111,8 @@ import Testing
             let files = try Self.swiftFiles(in: dir)
             #expect(!files.isEmpty, "expected at least one .swift file under \(dir.path)")
             for file in files {
-                let code = Self.strippingComments(try String(contentsOf: file, encoding: .utf8))
-                for token in Self.forbidden {
-                    #expect(
-                        !code.contains(token),
-                        "RED-LINE VIOLATION: \(target)/\(file.lastPathComponent) contains '\(token)' in code (not a comment). Credential access belongs only in LogosUsage."
-                    )
-                }
+                let hits = Self.forbiddenAccess(in: target, source: try String(contentsOf: file, encoding: .utf8))
+                #expect(hits.isEmpty, "RED-LINE VIOLATION: \(target)/\(file.lastPathComponent) contains \(hits)")
             }
         }
     }
@@ -122,6 +142,8 @@ import Testing
         #expect(usageImportsSecurity, "expected \(Self.auditedUsageTarget) to be the live Security importer")
     }
 
+    // spectra-scenario: account-credential-isolation / Plain-terminal claude is unaffected
+    // spectra-scenario: account-credential-isolation / Usage refresh leaves the bare entry untouched
     @Test func keychainWritesAreForbiddenPackageWide() throws {
         let sourcesRoot = Self.repoRoot().appendingPathComponent("Sources", isDirectory: true)
         for file in try Self.swiftFiles(in: sourcesRoot) {

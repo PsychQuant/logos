@@ -1,5 +1,109 @@
 # Logos
 
+## Logos Switch（macOS 帳號切換工具）
+
+用 Logos Switch 比較多個 Claude Code 帳號的用量，並透過 `cswap` 切換**共用的預設登入**。原版 Logos 的 `⌘K` 只切換目前視窗的帳號。兩個程式可以分開使用。
+
+**搭配 Orca** 時，請將 Claude 帳號設為「系統預設」（System default）。Orca 自行管理的帳號和使用獨立設定目錄（`CLAUDE_CONFIG_DIR`）的工作階段不會跟著切換。
+
+### 安裝與更新
+
+需要 Apple Silicon 與 macOS 15 以上版本。請先安裝 [claude-swap](https://github.com/realiti4/claude-swap)，登入及執行 Claude Code 也需要本機的 Claude Code。Logos Switch 以 `cswap` 1.7.0 的 JSON 格式第 1 版為準，依序尋找 `~/.local/bin/cswap`、`/opt/homebrew/bin/cswap`、`/usr/local/bin/cswap`。
+
+**[下載「安裝 Logos Switch」](https://github.com/PsychQuant/logos/releases/download/logos-switch-v0.2.2/Install-Logos-Switch-0.2.2.zip)** · [只下載 App](https://github.com/PsychQuant/logos/releases/download/logos-switch-v0.2.2/Logos-Switch-0.2.2.zip) · [SHA-256 校驗檔](https://github.com/PsychQuant/logos/releases/download/logos-switch-v0.2.2/SHA256SUMS)
+
+[0.2.2（建置編號 6）](https://github.com/PsychQuant/logos/releases/tag/logos-switch-v0.2.2) 的安裝程式和 App 均已使用 Developer ID 簽署、通過 Apple 公證並附加票證。舊版 [0.2.1](https://github.com/PsychQuant/logos/releases/tag/logos-switch-v0.2.1)、[0.2.0](https://github.com/PsychQuant/logos/releases/tag/logos-switch-v0.2.0)、[0.1.2](https://github.com/PsychQuant/logos/releases/tag/logos-switch-v0.1.2) 與 [0.1.1](https://github.com/PsychQuant/logos/releases/tag/logos-switch-v0.1.1) 仍可下載。
+
+解壓縮後，開啟「安裝 Logos Switch.app」。首次安裝放在個人的「應用程式」資料夾（`~/Applications`），已有一份正式簽署的 App 時沿用原位置。同版重開只會啟動現有 App。
+
+**從 Dock 找回視窗**　Logos Switch 執行時會在 Dock 顯示圖示。點一下即可回到已開啟或縮到最小的管理視窗，接續登入或編輯表單。沒有開啟管理視窗時，會顯示帳號面板。關閉視窗後程式會繼續執行。要結束程式，請先完成或取消進行中的操作，再按 `⌘Q`。
+
+更新前請先結束管理視窗中的工作，等候帳號切換完成。安裝程式會確認身分與版本，準備好完整新版後才要求舊版正常結束。更新不會變更偏好設定、`cswap` 帳號或原版 `Logos.app`。新版啟動失敗會嘗試回復舊版，若無法安全回復，請保留視窗中顯示的備份資料夾。
+
+以下情況會停止安裝。
+
+- 兩個「應用程式」資料夾都有同名副本，或另一個位置有執行中的副本。請先確認要保留的位置。
+- 同名檔案身分不符、是符號連結、屬於臨時簽章的開發版，或已安裝的版本較新。安裝程式不會覆蓋它。若之前手動放入 0.1.0 開發版，可先確認來源、結束並移到其他資料夾保留，再開啟安裝程式。
+- 無法寫入原位置或舊版無法結束。安裝程式不會要求提高權限或強制結束。
+
+### 本機建置與發行準備
+
+開發時在專案根目錄執行下列指令，可獨立建置並啟動臨時簽章版，不需要 Logos 主程式。
+
+```bash
+make switcher-bundle
+open ".build/Logos Switch.app"
+```
+
+具備專案 Developer ID Application 憑證時，執行 `make switcher-installer`，產物位於 `.build/switcher-release/0.3.0-7/`。該指令會一併封裝 SwiftTerm 資源和授權文件，分別簽署 App 和安裝程式，核對兩個 ZIP，並保留既有版本目錄。發行新內容時請同步調整 `LogosBar-Info.plist` 的版本和建置編號。CI 執行 `make switcher-installer-ci`，只驗證封裝，臨時簽章不能用來取代已安裝的 App。
+
+在產物目錄內可執行以下檢查，不會啟動安裝。校驗檔包含兩個 ZIP，請將兩者放在同一目錄。
+
+```bash
+shasum -a 256 -c SHA256SUMS
+"安裝 Logos Switch.app/Contents/MacOS/LogosBarInstaller" --verify-only
+```
+
+本機建置與 CI 不會上傳檔案。取得發布授權後，依 [Apple 公證流程](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) 在獨立目錄處理發行副本。
+
+1. 先用 `xcrun notarytool submit` 提交獨立 App 的 ZIP。取得 Accepted 後，對獨立 App 與安裝程式內的同一份 App 執行 `xcrun stapler staple`，核對兩份內容及外層簽章。
+2. 重新封裝安裝程式送交公證，取得 Accepted 後對安裝程式附加票證。用 `ditto -c -k --sequesterRsrc --keepParent` 建立兩份最終 ZIP，重新計算 SHA-256。
+3. 解壓縮後，對安裝程式、內含 App 和獨立 App 執行 `codesign --verify --deep --strict`、`xcrun stapler validate` 和 `spctl --assess --type execute`，並執行上面的 `--verify-only`。發布後從公開連結重新下載核對，保留舊版連結與校驗值。
+
+### 選擇帳號
+
+1. **開啟面板**可按 `⌃⌥⌘L`、點選單列的循環箭頭，或從「視窗」選單選「顯示帳號面板」。按 `Esc` 收起面板。
+2. **搜尋帳號**可用別名、信箱、組織或編號。輸入 `#7` 只會顯示第 7 號帳號。按 `↑`、`↓` 移動焦點，搜尋時按 Return 不會切換。
+3. **比較用量**時，可查看五小時與每週的已用比例和重置時間。「帳號順序」沿用 `cswap` 的排列。「重置緊迫度」以每週剩餘額度除以距重置的小時數，越少越靠前。整體與個別模型的每週額度取最吃緊的一項，五小時用量不影響排序。
+4. **試算建議**會讓 `cswap` 依設定推薦帳號。按「查看建議帳號」只會篩選清單。核對編號、信箱和組織後，按該列的「切換共用登入」才會變更登入。
+
+若 `cswap` 回報有效的每週用量且未列出五小時限制，面板會省略整個五小時欄位。仍有限制但缺少數值時顯示「未知」，實際用量為 0% 時照常顯示。
+
+切換後，已開啟的工具可能因快取而稍晚更新。若顯示「切換仍在進行」，請先等候。若顯示「切換結果尚未確認」，按 `⌘R` 重新整理，查看面板頂端的「共用登入」。
+
+結束 Logos Switch 不會自動還原。要換回原帳號，請在原帳號那一列再按「切換共用登入」。
+
+### 用量上限與帳號操作（0.3.0 起）
+
+按 `⌃⌥⌘L`，選「用量上限」，或在「管理」搜尋「上限」、「切換門檻」或 `threshold`。這裡設定的是 cswap 自動輪替時評估切換帳號的**已用百分比**。儲存設定不會自行開啟輪替、切換共用登入或提高 Claude 方案額度。
+
+| 設定 | 可用範圍 | 套用方式 |
+| --- | --- | --- |
+| 共用上限 | 40–99.9% | 沒有個別設定的帳號沿用此值。 |
+| 個別上限 | 40–99.9% | 指定帳號優先使用此值，可還原為共用上限。 |
+| 每週上限 | 50–99.9% | 另設時優先套用至所有帳號的週額度與納入輪替的模型週額度，未另設時各自沿用個別或共用上限。 |
+
+例如共用設為 90%、某帳號設為 80%，該帳號預設在五小時或每週用量達 80% 時評估切換。另設每週 95% 後，五小時仍用 80%，每週改用 95%。只有週額度的帳號此時只看 95%。
+
+按「調整」輸入百分比，或選擇還原設定，再按「儲存」並確認。每次只修改一項，App 會重新讀取 cswap 的實際設定。若看到無法核對的提示，請先按「重新整理」。按「自動輪替…」可先試算，實際切換還會考慮其他帳號的可用額度與切換間隔。
+
+每個帳號旁的「⋯」提供上限、優先順序、別名、暫停或恢復輪替、重新登入、指定帳號執行 Claude Code、遠端控制、Claude Desktop、資料夾對應、編號管理和匯出。選取後會先帶入帳號，確認表單再執行。
+
+管理視窗也能搜尋 \`cswap threshold\` 等指令和 \`ls\`、\`rm\`、\`update\` 等別名。搜尋只會篩選操作，不會執行指令或帶入貼上的參數。
+
+### 登入與管理 cswap
+
+- **重新登入**　按帳號列的「重新登入」會開啟已選好帳號的表單。確認信箱和組織，選好登入方式，再按「開始登入」。需要單一登入時可勾選 SSO。完成後 App 會重新讀取用量，不會另行執行帳號切換。
+- **手動開啟連結（預設）**　按「複製登入連結」，在正確的瀏覽器使用者視窗或私密視窗貼上網址，完成授權後將授權碼貼回管理視窗的互動區，按 Return。若尚未出現完整連結，請稍後再試，或選取連結按 `⌘C`。確定預設瀏覽器已登入正確帳號時，也能選「預設瀏覽器」。
+- **開錯視窗或關掉授權分頁**　按 `⌃⌥⌘L`，選「回到登入」接續操作，或按「取消登入」。管理視窗也有「取消登入」。若登入程序仍在等候，兩秒後可按「再次取消登入」。程式結束並重新讀取清單後，按「重新選擇登入方式」再開始，使用新連結。先前的授權分頁可以關閉。
+- **加入帳號**　尚無帳號時可直接按「新增登入」，或從「管理」選擇「新增登入」。若已登入 Claude Code，可選「加入目前帳號」。
+- **其他操作**　在「管理」搜尋中文名稱或指令，可使用 `cswap` 1.7.0 的 32 個公開子指令、查詢版本及調整 17 項設定。帳號、額度、輪替、工作階段、資料和工具各有操作表單。匯出、覆寫、刪除等操作會先顯示影響，預設按鈕為「取消」。
+
+互動提示會出現在管理視窗。密碼與金鑰只在 `cswap` 提示時輸入。按「中斷（Ctrl-C）」可要求停止長時間工作，等程序結束後再繼續。Logos Switch 不儲存終端機內容，亦未開放 `--debug` 記錄選項。
+
+「cswap 選單列」是另一個可選工具，需安裝 `claude-swap[menubar]`。一般登入和切換不需要這個套件。Logos Switch 不會自動安裝常駐服務或開啟自動輪替。
+
+### 驗證面板
+
+登入 macOS 桌面後，可分別執行下列測試。測試用模擬帳號與測試用執行檔操作隱藏視窗，涵蓋快速切換、重新登入、管理表單、取消確認及互動式終端機。若 Xcode 未安裝原版 Logos 所需的 Metal 編譯工具，可在 `swift test` 後加上 `--build-system native`。
+
+```bash
+LOGOS_SWITCH_UI=1 swift test --filter PanelSmokeTests
+LOGOS_SWITCH_TERMINAL_UI=1 swift test --filter CswapTerminalTests
+```
+
+## Logos 主程式
+
 > Native macOS app that hosts Claude Code with auto-recovery, multi-account, and zero render tearing.
 
 **Status**: Sub-plans A + B + D complete ✅ — real `claude` CLI runs in native Mac terminal pane, with 5-rule auto-handle intercepting permission/rate-limit/trust prompts.

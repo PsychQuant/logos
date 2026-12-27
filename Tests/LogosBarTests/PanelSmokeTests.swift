@@ -1,0 +1,626 @@
+import SwiftUI
+import Testing
+@testable import LogosBar
+
+/// Opt in only on a Mac with a window server. Exercise SwiftUI's actual controls
+/// without capturing the keyboard, registering shortcuts or running a real CLI.
+@MainActor
+@Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["LOGOS_SWITCH_UI"] == "1"))
+struct PanelSmokeTests {
+    private static let application: NSApplication = {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        // Schedule the event loop outside the main dispatch queue. SwiftPM
+        // ends this isolated test process when the suite has finished.
+        RunLoop.main.perform { MainActor.assumeIsolated { NSApp.run() } }
+        return app
+    }()
+
+    // spectra-scenario: switcher-dock-access / Foreground application
+    @Test func applicationMenuSupportsStandardActionsWithoutClosingTheAppWithItsWindow() throws {
+        let app = Self.application
+        let original = app.mainMenu
+        app.mainMenu = nil
+        defer { app.mainMenu = original }
+        let delegate: any NSApplicationDelegate = LogosBarApp()
+        delegate.applicationWillFinishLaunching?(Notification(name: NSApplication.willFinishLaunchingNotification,
+                                                              object: app))
+        let menu = try #require(app.mainMenu)
+        let commands = menu.items.compactMap(\.submenu).flatMap(\.items)
+        #expect(commands.contains { $0.action == #selector(NSApplication.terminate(_:)) && $0.keyEquivalent == "q" })
+        #expect(commands.contains { $0.action == #selector(NSApplication.hide(_:)) && $0.keyEquivalent == "h" })
+        #expect(commands.contains { $0.action == #selector(NSText.paste(_:)) && $0.keyEquivalent == "v" })
+        #expect(commands.contains { $0.action == #selector(NSWindow.performClose(_:)) && $0.keyEquivalent == "w" })
+        #expect(delegate.applicationShouldTerminateAfterLastWindowClosed?(app) != true)
+    }
+
+    // spectra-scenario: switcher-dock-access / Reopen the panel
+    @Test func dockReopenShowsPanelWithoutTogglingOrClearingSearch() async throws {
+        let app = Self.application
+        let fake = ScriptedCswap([.list(), .list()])
+        let model = SwitcherModel { fake }
+        let controller = MenuBarController(model: model, item: nil)
+        let panel = controller.panel
+        try #require(!panel.canBecomeKey)
+        panel.alphaValue = 0
+        panel.ignoresMouseEvents = true
+        defer { panel.orderOut(nil) }
+        let delegate: any NSApplicationDelegate = LogosBarApp(controller: controller)
+        let handled = delegate.applicationShouldHandleReopen?(app, hasVisibleWindows: false)
+        try #require(handled == false)
+        try await wait { panel.isVisible && model.canAct }
+        model.query = "#7"
+        #expect(delegate.applicationShouldHandleReopen?(app, hasVisibleWindows: true) == false)
+        #expect(panel.isVisible && model.query == "#7")
+        #expect(await fake.commands == [.list])
+        controller.toggle()
+        #expect(!panel.isVisible)
+        controller.toggle()
+        try await wait { await fake.commands.count == 2 && model.canAct }
+        #expect(panel.isVisible && model.query.isEmpty)
+        #expect(!panel.isKeyWindow)
+        #expect(await fake.commands == [.list, .list])
+        panel.performClose(nil)
+        #expect(!panel.isVisible)
+    }
+
+    // spectra-scenario: switcher-dock-access / Resume management
+    @Test func dockReopenRestoresMinimizedManagementWithFormIntact() async throws {
+        let app = Self.application
+        let fake = ScriptedCswap([.list(), .list()])
+        let model = SwitcherModel { fake }
+        await model.refresh()
+        let controller = MenuBarController(model: model, item: nil)
+        let delegate = LogosBarApp(controller: controller)
+        let tools = controller.tools
+        let window = tools.window
+        for surface in [controller.panel, window] {
+            try #require(!surface.canBecomeKey)
+            surface.alphaValue = 0
+            surface.ignoresMouseEvents = true
+        }
+        defer { window.orderOut(nil); controller.panel.orderOut(nil) }
+        tools.prepare(try #require(model.rows.last?.id))
+        tools.workspace.set("alias", to: "work")
+        window.orderBack(nil)
+        #expect(!delegate.applicationShouldHandleReopen(app, hasVisibleWindows: true))
+        #expect(window.isVisible && !controller.panel.isVisible)
+        window.miniaturize(nil)
+        try await wait { window.isMiniaturized }
+        #expect(!delegate.applicationShouldHandleReopen(app, hasVisibleWindows: false))
+        try await wait { !window.isMiniaturized && window.isVisible }
+        #expect(controller.tools === tools)
+        #expect(try tools.workspace.request().arguments == ["login", "7", "--alias", "work"])
+        #expect(!tools.workspace.busy && tools.workspace.terminal == nil)
+        #expect(await fake.commands == [.list])
+        // Hiding the app or changing Spaces need not close the form.
+        window.orderOut(nil)
+        #expect(!delegate.applicationShouldHandleReopen(app, hasVisibleWindows: false))
+        try #require(window.isVisible && !controller.panel.isVisible)
+        #expect(try tools.workspace.request().arguments == ["login", "7", "--alias", "work"])
+        window.close()
+        #expect(!delegate.applicationShouldHandleReopen(app, hasVisibleWindows: false))
+        try await wait { await fake.commands.count == 2 && controller.panel.isVisible }
+        #expect(!window.isVisible)
+    }
+
+    @Test func dockReopenResumesSameLoginWithoutRunningItTwice() async throws {
+        let app = Self.application
+        let fake = try FakeCswap(script: #"""
+            printf '%s\n' "$*" >> "$0.events"
+            case "$*" in
+              'list --json')
+                printf '{"schemaVersion":1,"activeAccountNumber":null,"accounts":[{"number":4,"email":"demo@example.org","organizationUuid":"demo","active":false,"usageStatus":"relogin_required"}]}\n' ;;
+              'login 4')
+                echo waiting
+                touch "$0.waiting"
+                read -r input ;;
+              *) exit 9 ;;
+            esac
+            """#)
+        let model = SwitcherModel { CswapClient(executable: fake.executable) }
+        await model.refresh()
+        let controller = MenuBarController(model: model, item: nil)
+        let delegate = LogosBarApp(controller: controller)
+        let tools = controller.tools
+        let ui = tools.workspace
+        for surface in [controller.panel, tools.window] {
+            try #require(!surface.canBecomeKey)
+            surface.alphaValue = 0
+            surface.ignoresMouseEvents = true
+        }
+        defer { ui.interrupt(); tools.window.orderOut(nil); controller.panel.orderOut(nil) }
+        tools.prepare(try #require(model.rows.first?.id))
+        tools.run()
+        try await wait { FileManager.default.fileExists(atPath: fake.executable.path + ".waiting") }
+        let terminal = try #require(ui.terminal)
+        #expect(delegate.applicationShouldTerminate(app) == .terminateCancel)
+        #expect(!delegate.applicationShouldHandleReopen(app, hasVisibleWindows: false))
+        #expect(!delegate.applicationShouldHandleReopen(app, hasVisibleWindows: true))
+        try await wait { tools.window.isVisible }
+        #expect(ui.terminal === terminal && terminal.isRunning)
+        #expect(!controller.panel.isVisible)
+        ui.interrupt()
+        try await wait { ui.result == .cancelled }
+        #expect(delegate.applicationShouldTerminate(app) == .terminateNow)
+        #expect(try String(contentsOf: fake.executable.appendingPathExtension("events"), encoding: .utf8)
+                == "list --json\nlist --json\nlogin 4\nlist --json\n")
+    }
+
+    private func withPanel(_ model: SwitcherModel, workspace: ToolWorkspace? = nil,
+                           shortcut: @escaping (CswapTool, CswapIdentity?) -> Void = { _,_ in },
+                           manage: @escaping (CswapIdentity?) -> Void = { _ in },
+                           check: (NSView) async throws -> Void) async throws {
+        try await wait { Self.application.isRunning }
+
+        let panel = SwitcherPanel(model: model)
+        let view = NSHostingView(rootView: SwitcherView(workspace: workspace ?? ToolWorkspace(switcher: model),
+                                                        hasShortcut: false, shortcut: shortcut, manage: manage))
+        panel.contentView = view
+        panel.alphaValue = 0
+        panel.ignoresMouseEvents = true
+        panel.setContentSize(NSSize(width: 586, height: 634))
+        panel.orderBack(nil)
+        defer { panel.orderOut(nil) }
+        try #require(!panel.canBecomeKey && !panel.isKeyWindow)
+        // SwiftUI creates its accessibility tree lazily. Ask only our own
+        // test process for its windows, without activating any of them.
+        var windows: CFTypeRef?
+        let ownApp = AXUIElementCreateApplication(getpid())
+        _ = AXUIElementCopyAttributeValue(ownApp, kAXWindowsAttribute as CFString, &windows)
+        await model.refresh()
+        try await wait { control("switcher.shortcutUnavailable", in: view) != nil }
+        try await check(view)
+        #expect(!panel.isKeyWindow)
+    }
+
+    // spectra-scenario: switcher-usage-limits / Discover and use the limit editor
+    @Test func panelHasLimitControlsAndAccountActions() async throws {
+        let fake = ScriptedCswap([.list()])
+        let model = SwitcherModel { fake }
+        let workspace = ToolWorkspace(switcher: model)
+        try await withPanel(model, workspace: workspace, shortcut: workspace.selectShortcut) { view in
+            try await wait { control("switcher.switch.7", in: view) != nil }
+            #expect(control("switcher.limits", in: view) != nil)
+            #expect(control("switcher.actions.2", in: view) != nil)
+            #expect(control("switcher.actions.7", in: view) != nil)
+            try await press("switcher.limits", in: view)
+            try await wait { workspace.tool == .threshold }
+            #expect(await fake.commands == [.list])
+        }
+    }
+
+    @Test func nativeLimitEditorLoadsAndChangesOnlyTheChosenAccount() async throws {
+        let fake = try FakeCswap(script: #"""
+            set -eu
+            printf '%s\n' "$*" >> "$0.events"
+            case "$*" in
+                "list --json")
+                    field=''
+                    if [ -e "$0.saved" ]; then field='"threshold":82.5,'; fi
+                    printf '{"schemaVersion":1,"activeAccountNumber":null,"accounts":[{"number":7,"email":"team@example.org","organizationUuid":"g","active":false,%s"usageStatus":"ok","usage":{"sevenDay":{"pct":40}}}]}\n' "$field" ;;
+                "config list --json")
+                    echo '{"schemaVersion":1,"settings":[{"key":"autoswitch.threshold","value":90,"isSet":false},{"key":"autoswitch.weeklyThreshold","value":null,"isSet":false}]}' ;;
+                "threshold 7 82.5") touch "$0.saved" ;;
+                *) exit 12 ;;
+            esac
+            """#)
+        let model = SwitcherModel { CswapClient(executable: fake.executable) }
+        let ui = ToolWorkspace(switcher: model)
+        try await withPanel(model, workspace: ui) { _ in
+            let tools = ToolWindowController(workspace: ui)
+            let window = tools.window
+            try #require(!window.canBecomeKey)
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
+            window.orderBack(nil)
+            defer { window.orderOut(nil) }
+            let view = try #require(window.contentView)
+            ui.select(.threshold)
+            try await wait { control("limits.edit.7", in: view) != nil }
+            #expect(control("limits.edit.common", in: view) != nil)
+            #expect(control("limits.edit.weekly", in: view) != nil)
+            #expect(control("limits.fiveHour.7", in: view) == nil)
+            #expect(control("limits.weekly.7", in: view) != nil)
+            #expect(model.limits?.common == 90)
+            try await press("limits.edit.7", in: view)
+            try await wait { control("limits.value", in: view) != nil }
+            ui.set("value", to: "82.5")
+            #expect(try ui.request().arguments == ["threshold", "7", "82.5"])
+            try await press("limits.save", in: view)
+            try await wait { window.attachedSheet?.defaultButtonCell != nil }
+            let cancel = try #require(window.attachedSheet?.defaultButtonCell)
+            cancel.performClick(nil)
+            try await wait { !ui.busy }
+            #expect(!FileManager.default.fileExists(atPath: fake.executable.path + ".saved"))
+            await ui.runInTerminal(confirm: { _ in true })
+            #expect(ui.result == .completed)
+            #expect(model.rows.first?.account.threshold == .custom(82.5))
+            #expect(ui.terminal == nil)
+            let calls = try String(contentsOf: fake.executable.appendingPathExtension("events"), encoding: .utf8)
+            #expect(calls.split(separator:"\n").filter { $0 == "threshold 7 82.5" }.count == 1)
+            #expect(!calls.contains("switch ") && !calls.contains("auto "))
+        }
+    }
+
+    @Test func accountShortcutExplainsWeeklyPrecedenceAndProtectsBusyForm() async throws {
+        _ = Self.application
+        let data = Data(#"{"schemaVersion":1,"activeAccountNumber":null,"accounts":[{"number":7,"email":"team@example.org","organizationUuid":"g","active":false,"threshold":80,"usageStatus":"ok","usage":{"sevenDay":{"pct":40}}}]}"#.utf8)
+        let limits = Data(#"{"schemaVersion":1,"settings":[{"key":"autoswitch.threshold","value":90,"isSet":false},{"key":"autoswitch.weeklyThreshold","value":95,"isSet":true}]}"#.utf8)
+        let fake = ScriptedCswap([.reply(data), .reply(limits)])
+        let model = SwitcherModel { fake }
+        let controller = MenuBarController(model: model, item: nil)
+        let tools = controller.tools
+        let ui = tools.workspace
+        let window = tools.window
+        try #require(!window.canBecomeKey && !controller.panel.canBecomeKey)
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        defer { window.orderOut(nil) }
+        try await withPanel(model, workspace: ui) { _ in
+            let account = try #require(model.rows.first?.id)
+            controller.showShortcut(.threshold, account: account)
+            let view = try #require(window.contentView)
+            try await wait { control("limits.value", in: view) != nil }
+            #expect(control("limits.weeklyOverrideNotice", in: view) != nil)
+            #expect(ui.limitTarget == .account(account))
+            #expect(ui.values["value"] == "80")
+            let gate = CswapGate()
+            let task = Task { await ui.run(confirm: { _ in
+                await gate.pause()
+                return false
+            }) { _ in Issue.record("Cancelled command should not start"); return 0 } }
+            await gate.waitForArrival()
+            controller.showShortcut(.alias, account: account)
+            #expect(ui.tool == .threshold && ui.busy)
+            await gate.resume()
+            await task.value
+            #expect(ui.result == nil)
+            #expect(await fake.commands == [.list, .limitSettings])
+            try await press("limits.cancel", in: view)
+            try await press("limits.rotation", in: view)
+            try await wait { ui.tool == .auto }
+            #expect(try ui.request().arguments == ["auto", "--once", "--dry-run"])
+            #expect(!ui.busy && ui.terminal == nil)
+        }
+    }
+
+    // spectra-scenario: cswap-switcher / Weekly-only account
+    // spectra-scenario: cswap-switcher / Login is required
+    @Test func metersOnlyAppearForApplicableWindows() async throws {
+        let data = Data("""
+        {"schemaVersion":1,"activeAccountNumber":1,"accounts":[
+          {"number":1,"email":"lab@example.org","organizationUuid":"","active":true,"usageStatus":"ok",
+           "usage":{"sevenDay":{"pct":44},"scoped":[{"name":"Fable","pct":20}]}},
+          {"number":2,"email":"team@example.org","organizationUuid":"","active":false,"usageStatus":"ok",
+           "usage":{"fiveHour":{"pct":0},"sevenDay":{"pct":44}}},
+          {"number":4,"email":"art@example.org","organizationUuid":"","active":false,
+           "usageStatus":"relogin_required","lastGoodUsage":{"sevenDay":{"pct":44}}}
+        ]}
+        """.utf8)
+        let fake = ScriptedCswap([.reply(data)])
+        let model = SwitcherModel { fake }
+        var routes: [CswapIdentity?] = []
+        try await withPanel(model, manage: { routes.append($0) }) { view in
+            try await wait { control("quota.2.fiveHour", in: view) != nil }
+            #expect(control("quota.1.fiveHour", in: view) == nil)
+            #expect(control("quota.1.sevenDay", in: view) != nil)
+            #expect(control("quota.1.model.Fable", in: view) != nil)
+            #expect(control("quota.4.relogin", in: view) != nil)
+            #expect(control("quota.4.fiveHour", in: view) == nil)
+            #expect(control("quota.4.sevenDay", in: view) == nil)
+            #expect(control("switcher.switch.4", in: view) == nil)
+            try await press("switcher.relogin.4", in: view)
+            try await wait { routes.count == 1 }
+            #expect(routes.first.flatMap { $0 } == model.rows.last?.id)
+            try await press("switcher.manage", in: view)
+            try await wait { routes.count == 2 }
+            #expect(routes[1] == nil)
+            #expect(await fake.commands == [.list])
+        }
+    }
+
+    @Test func emptyListHasAddLoginAction() async throws {
+        let fake = ScriptedCswap([.reply(Data(#"{"schemaVersion":1,"activeAccountNumber":null,"accounts":[]}"#.utf8))])
+        let model = SwitcherModel { fake }
+        var requestedNewLogin = false
+        try await withPanel(model, manage: { requestedNewLogin = $0 == nil }) { view in
+            try await press("switcher.newLogin", in: view)
+            try await wait { requestedNewLogin }
+            #expect(await fake.commands == [.list])
+        }
+    }
+
+    // spectra-scenario: cswap-switcher / Open without a workspace
+    // spectra-scenario: cswap-switcher / Unavailable shortcut
+    @Test func panelWorksWhenShortcutRegistrationFails() async throws {
+        let fake = ScriptedCswap([.list(), .list(), .suggestion, .list(), .success, .list(7)])
+        let model = SwitcherModel { fake }
+        try await withPanel(model) { view in
+            #expect(control("switcher.quit", in: view) != nil)
+            try await press("switcher.refresh", in: view)
+            try await wait { await fake.commands.count == 2 && !model.refreshing }
+            try await press("switcher.preview", in: view)
+            try await wait { model.suggestion == .result(.suggested(7)) }
+            try await press("switcher.showSuggestion", in: view)
+            try await wait { model.visibleRows.map(\.id.number) == [7] }
+            #expect(model.active?.id.number == 2)
+            #expect(await fake.commands == [.list, .list, .preview])
+            try await press("switcher.switch.7", in: view)
+            try await wait { model.status == .confirmed }
+            #expect(model.active?.id.number == 7)
+            #expect(await fake.commands == [.list, .list, .preview, .list, .switchAccount(7), .list])
+        }
+    }
+
+    private func wait(source: SourceLocation = #_sourceLocation, until condition: () async -> Bool) async throws {
+        let end = ContinuousClock.now + .seconds(6)
+        while !(await condition()) && ContinuousClock.now < end {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try #require(await condition(), sourceLocation: source)
+    }
+
+    private func press(_ identifier: String, in view: NSView) async throws {
+        try await wait { control(identifier, in: view) != nil }
+        let node = try #require(control(identifier, in: view))
+        let pressed = node.accessibilityPerformPress?()
+        try #require(pressed == true)
+    }
+
+    // SwiftUI nodes implement the Objective-C accessors without necessarily
+    // declaring NSAccessibilityProtocol conformance.
+    private func control(_ identifier: String, in node: AnyObject, depth: Int = 0) -> AnyObject? {
+        guard depth < 24 else { return nil }
+        if node.accessibilityIdentifier?() == identifier { return node }
+        for child in node.accessibilityChildren?() ?? [] {
+            if let match = control(identifier, in: child as AnyObject, depth: depth + 1) { return match }
+        }
+        return nil
+    }
+
+    // spectra-scenario: cswap-management / Relogin an expired row
+    // spectra-scenario: cswap-login-recovery / Select before launching
+    @Test func quickLoginUsesEmbeddedTerminalAndReadsBackTheSameSlot() async throws {
+        let fake = try FakeCswap(script: #"""
+            set -eu
+            printf '%s\n' "$*" >> "$0.events"
+            case "$*" in
+              "list --json")
+                state=relogin_required
+                if [ -e "$0.done" ]; then state=ok; fi
+                printf '{"schemaVersion":1,"activeAccountNumber":null,"accounts":[{"number":4,"email":"demo@example.org","organizationUuid":"demo","active":false,"usageStatus":"%s"}]}\n' "$state" ;;
+              "login 4")
+                test -t 0 && test -t 1 && test "$TERM" = xterm-256color || exit 9
+                touch "$0.done"
+                echo 'demo complete' ;;
+              *) exit 12 ;;
+            esac
+            """#)
+        let model = SwitcherModel { CswapClient(executable: fake.executable) }
+        var selected: CswapIdentity?
+        try await withPanel(model, manage: { selected = $0 }) { view in
+            try await press("switcher.relogin.4", in: view)
+            try await wait { selected != nil }
+            let controller = ToolWindowController(workspace: ToolWorkspace(switcher: model))
+            let window = controller.window
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
+            window.orderBack(nil)
+            defer { window.orderOut(nil) }
+            let account = try #require(selected)
+            controller.prepare(account)
+            let tools = try #require(window.contentView)
+            try await wait { control("field.browser", in: tools) != nil }
+            #expect(try controller.workspace.request().arguments == ["login", "4"])
+            #expect(!controller.workspace.busy && controller.workspace.result == nil)
+            #expect(try String(contentsOf: fake.executable.appendingPathExtension("events"), encoding: .utf8)
+                    == "list --json\n")
+            try await press("tools.run", in: tools)
+            try await wait { controller.workspace.result != nil }
+            #expect(controller.workspace.result == .loginVerified)
+            #expect(controller.workspace.terminal == nil)
+            #expect(model.active == nil)
+            #expect(model.rows.first?.account.usageStatus == "ok")
+            try await wait { control("switcher.switch.4", in: view) != nil }
+            #expect(control("switcher.relogin.4", in: view) == nil)
+            #expect(try String(contentsOf: fake.executable.appendingPathExtension("events"), encoding: .utf8)
+                    == "list --json\nlist --json\nlogin 4\nlist --json\n")
+        }
+    }
+
+    // spectra-scenario: cswap-login-recovery / Cancel from the panel
+    @Test func abandonBrowserFromPanelAndRetryWithSameAccountManually() async throws {
+        let fake = try FakeCswap(script: #"""
+            set -eu
+            printf '%s\n' "$*" >> "$0.events"
+            case "$*" in
+              "list --json")
+                state=relogin_required
+                if [ -e "$0.done" ]; then state=ok; fi
+                printf '{"schemaVersion":1,"activeAccountNumber":1,"accounts":[{"number":1,"email":"primary@example.org","organizationUuid":"p","active":true,"usageStatus":"ok"},{"number":4,"email":"demo@example.org","organizationUuid":"demo","active":false,"usageStatus":"%s"}]}\n' "$state" ;;
+              "login 4 --browser")
+                trap 'touch "$0.stopping"; /bin/sleep 0.25; exit 0' INT
+                touch "$0.waiting"
+                read -r input ;;
+              "login 4") touch "$0.done" ;;
+              *) exit 9 ;;
+            esac
+            """#)
+        let model = SwitcherModel { CswapClient(executable: fake.executable) }
+        let ui = ToolWorkspace(switcher: model)
+        var returned = false
+        try await withPanel(model, workspace: ui, manage: { account in returned = account == nil }) { panel in
+            let controller = ToolWindowController(workspace: ui)
+            let window = controller.window
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
+            window.orderBack(nil)
+            defer { ui.interrupt(); window.orderOut(nil) }
+            let tools = try #require(window.contentView)
+            let expired = try #require(model.rows.last?.id)
+            controller.prepare(expired)
+            ui.set("browser", to: "1")
+            controller.run()
+            let waiting = fake.executable.appendingPathExtension("waiting")
+            try await wait { FileManager.default.fileExists(atPath: waiting.path) }
+            #expect(!model.canAct)
+            let original = try #require(ui.terminal)
+            try await press("switcher.returnToLogin", in: panel)
+            try await wait { returned }
+            controller.prepare(nil)
+            #expect(ui.terminal === original)
+            #expect(!controller.windowShouldClose(window))
+            try await wait { window.attachedSheet?.defaultButtonCell != nil }
+            try await press("switcher.cancelLogin", in: panel)
+            try await wait { ui.interruptRequested }
+            #expect(ui.busy && !model.canAct)
+            controller.run()
+            try await wait { !ui.busy }
+            #expect(FileManager.default.fileExists(atPath: fake.executable.appendingPathExtension("stopping").path))
+            #expect(ui.result == .cancelled)
+            #expect(ui.terminal == nil && !original.isRunning)
+            #expect(model.canAct && model.active?.id.number == 1)
+            try await wait { window.attachedSheet == nil }
+            try await wait { control("switcher.cancelLogin", in: panel) == nil }
+            try await press("tools.retryLogin", in: tools)
+            try await wait { ui.result == nil }
+            #expect(!ui.busy && ui.terminal == nil)
+            #expect(try ui.request().arguments == ["login", "4"])
+            try await press("tools.run", in: tools)
+            try await wait { ui.result != nil }
+            #expect(ui.result == .loginVerified)
+            #expect(model.active?.id.number == 1)
+            #expect(try String(contentsOf: fake.executable.appendingPathExtension("events"), encoding: .utf8)
+                    == "list --json\nlist --json\nlogin 4 --browser\nlist --json\nlist --json\nlogin 4\nlist --json\n")
+        }
+    }
+
+    // spectra-scenario: cswap-login-recovery / Cancel from management
+    @Test func manualLinkActionOnlyAppearsInManualLogin() async throws {
+        let fake = try FakeCswap(script: #"""
+            if [ "$1" = list ]; then
+                printf '{"schemaVersion":1,"activeAccountNumber":null,"accounts":[]}\n'
+            else
+                printf 'Log in here:\nhttps://claude.ai/oauth/authorize?client_id=demo&state=test\n'
+                read -r input
+            fi
+            """#)
+        let model = SwitcherModel { CswapClient(executable: fake.executable) }
+        try await withPanel(model) { _ in
+            let controller = ToolWindowController(workspace: ToolWorkspace(switcher: model))
+            let window = controller.window
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
+            window.orderBack(nil)
+            let ui = controller.workspace
+            defer { ui.interrupt(); window.orderOut(nil) }
+            let view = try #require(window.contentView)
+            for browser in ["0", "1"] {
+                ui.select(.login)
+                ui.set("browser", to: browser)
+                try await press("tools.run", in: view)
+                try await wait { ui.terminal?.isRunning == true }
+                try await wait { control("tools.run", in: view) == nil }
+                if browser == "0" {
+                    try await wait { control("tools.copyLoginLink", in: view) != nil }
+                } else {
+                    #expect(control("tools.copyLoginLink", in: view) == nil)
+                }
+                try await press("tools.cancelLogin", in: view)
+                try await wait { !ui.busy }
+                #expect(ui.terminal == nil)
+                #expect(ui.result == .cancelled)
+            }
+        }
+    }
+
+    @Test func loginIgnoringFirstInterruptCanBeCancelledAgain() async throws {
+        let fake = try FakeCswap(script: #"""
+            if [ "$1" = list ]; then
+                printf '{"schemaVersion":1,"activeAccountNumber":null,"accounts":[]}\n'
+                exit 0
+            fi
+            [ "$1" = login ] || exit 10
+            /bin/stty -isig
+            trap 'if [ -e "$0.first" ]; then exit 130; fi; touch "$0.first"' INT
+            touch "$0.waiting"
+            while [ ! -e "$0.stop" ]; do
+                /bin/sleep 0.05
+            done
+            """#)
+        let model = SwitcherModel { CswapClient(executable: fake.executable) }
+        let ui = ToolWorkspace(switcher: model)
+        try await withPanel(model, workspace: ui) { panel in
+            let controller = ToolWindowController(workspace: ui)
+            let window = controller.window
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
+            window.orderBack(nil)
+            defer {
+                try? Data().write(to: fake.executable.appendingPathExtension("stop"))
+                ui.terminal?.interrupt()
+                window.orderOut(nil)
+            }
+            let tools = try #require(window.contentView)
+            controller.prepare(nil)
+            controller.run()
+            try await wait { FileManager.default.fileExists(atPath: fake.executable.path + ".waiting") }
+            try await press("tools.cancelLogin", in: tools)
+            try await wait { FileManager.default.fileExists(atPath: fake.executable.path + ".first") }
+            #expect(ui.busy && ui.interruptRequested && model.status.isBusy)
+            try await wait { control("switcher.cancelLogin", in: panel) == nil }
+            try await press("switcher.cancelLogin", in: panel)
+            try await wait { ui.result == .cancelled }
+            #expect(!ui.busy && !model.status.isBusy && ui.terminal == nil)
+        }
+    }
+
+    @Test func managementFormSelectionAndFileModes() async throws {
+        let fake = ScriptedCswap([.list()])
+        let model = SwitcherModel { fake }
+        try await withPanel(model) { _ in
+            let controller = ToolWindowController(workspace: ToolWorkspace(switcher: model))
+            let window = controller.window
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
+            window.orderBack(nil)
+            defer { window.orderOut(nil) }
+            let view = try #require(window.contentView)
+            let form = controller.workspace
+            controller.prepare(nil)
+            try await wait { control("tools.run", in: view) != nil }
+            #expect(control("tools.search", in: view) != nil)
+            try await press("tools.item.move", in: view)
+            try await wait { control("field.slot", in: view) != nil }
+            #expect(control("field.account", in: view) != nil)
+            form.select(.config)
+            form.set("mode", to: "set")
+            try await wait { control("field.key", in: view) != nil }
+            #expect(control("field.value", in: view) != nil)
+            form.select(.importAccounts)
+            try await wait { control("field.path", in: view) != nil }
+            let file = try #require(ToolWindowController.filePanel(for: .openFile) as? NSOpenPanel)
+            #expect(file.canChooseFiles && !file.canChooseDirectories && !file.allowsMultipleSelection)
+            let folder = try #require(ToolWindowController.filePanel(for: .directory) as? NSOpenPanel)
+            #expect(folder.canChooseDirectories && !folder.canChooseFiles)
+            let save = try #require(ToolWindowController.filePanel(for: .saveFile))
+            #expect(!(save is NSOpenPanel))
+            #expect(ToolWindowController.filePanel(for: .toggle) == nil)
+            #expect(await fake.commands == [.list])
+            form.select(.purge)
+            controller.run()
+            try await wait { window.attachedSheet?.defaultButtonCell != nil }
+            let sheet = try #require(window.attachedSheet)
+            let cancel = try #require(sheet.defaultButtonCell)
+            cancel.performClick(nil)
+            try await wait { !form.busy }
+            #expect(form.terminal == nil)
+            #expect(form.result == nil)
+            #expect(await fake.commands == [.list])
+            #expect(controller.windowShouldClose(window))
+            window.close()
+            #expect(form.values.isEmpty)
+        }
+    }
+}

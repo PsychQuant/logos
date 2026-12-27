@@ -102,6 +102,8 @@ struct RegistryUsageModelTests {
     }
 
     // #55 C1: the Main row's keychain lookup must hit the BARE entry (the whole point).
+    // spectra-scenario: account-credential-isolation / Usage window reads bare only for the system-default account
+    // spectra-scenario: account-credential-isolation / Usage window reads bare only for the system-default account / service name per usage row
     @Test("system-default account reads the bare Claude Code-credentials entry (#55 C1)")
     func systemDefaultReadsBareEntry() async throws {
         let registry = makeRegistry()
@@ -122,6 +124,8 @@ struct RegistryUsageModelTests {
 
     // ISOLATED accounts only: their lookups are hash-suffixed. (The system-default
     // exception — reading the bare entry — is covered by `systemDefaultReadsBareEntry`.)
+    // spectra-scenario: account-credential-isolation / Usage window reads bare only for the system-default account
+    // spectra-scenario: account-credential-isolation / Usage window reads bare only for the system-default account / service name per usage row
     @Test("every ISOLATED account's Keychain lookup uses a hash-suffixed service")
     func neverReadsBareEntry() async throws {
         let registry = makeRegistry()
