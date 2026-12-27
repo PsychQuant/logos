@@ -387,7 +387,7 @@ code:
 ---
 ### Requirement: The claude command is imported without a shell
 
-Logos SHALL split the `claude` command and default arguments of Orca into a program and arguments without running a shell, with the words a shell would make of them. It SHALL expand only `~` alone or before `/` at the start of a word. It SHALL refuse a text whose meaning depends on a shell, a command that begins with an environment variable, also when that word is quoted, a command whose program starts another one, options that name one session or run `claude` without a terminal (`--session-id`, `--resume`, `-r`, `--continue`, `-c`, `--print`, `-p`), a `--` that ends the options, because Logos adds options of its own after them, and settings written inline as JSON, that is, an argument or its value after `=` that starts with `{` or `[`, because they can hold secrets. The programs that start another one are the shells `sh`, `bash`, `zsh`, `dash`, `ksh`, `csh`, `tcsh` and `fish`, and `env`, `nice`, `nohup`, `time`, `timeout`, `caffeinate`, `arch`, `sudo`, `doas`, `xargs`, `exec`, `command`, `eval`, `noglob` and `nocorrect`. Their names count in any case, and also when the program is a link that leads to one of them. This list cannot be complete, so a program whose name does not begin with `claude` SHALL also be refused when one of its arguments assigns a variable (`NAME=value`) or names a program of the list. A line break inside quotes is part of an argument. A refused text SHALL be reported as not imported with the reason that applies. When the command is refused, or its program is not on this Mac, the arguments in the command SHALL NOT be imported either; the default arguments are a setting of their own.
+Logos SHALL split the `claude` command and default arguments of Orca into a program and arguments without running a shell, with the words a shell would make of them. It SHALL expand only `~` alone or before `/` at the start of a word. It SHALL refuse a text whose meaning depends on a shell, a command that begins with an environment variable, also when that word is quoted, a command whose program starts another one, options that name one session or run `claude` without a terminal (`--session-id`, `--resume`, `-r`, `--continue`, `-c`, `--print`, `-p`), a `--` that ends the options, because Logos adds options of its own after them, and settings written inline as JSON, that is, an argument or its value after `=` that starts with `{` or `[`, because they can hold secrets. The programs that start another one are the shells `sh`, `bash`, `zsh`, `dash`, `ksh`, `csh`, `tcsh` and `fish`, and `env`, `nice`, `nohup`, `time`, `timeout`, `caffeinate`, `arch`, `sudo`, `doas`, `xargs`, `exec`, `command`, `eval`, `noglob` and `nocorrect`. Their names count in any case, and also when the program is a link that leads to one of them. This list cannot be complete, so a program whose name does not begin with `claude` SHALL also be refused when one of its arguments assigns a variable (`NAME=value`) or names a program of the list. A line break inside quotes is part of an argument. A refused text SHALL be reported as not imported with the reason that applies. When the command is refused, or its program is not on this Mac or not a file, the arguments in the command SHALL NOT be imported either; the default arguments are a setting of their own.
 
 #### Scenario: Splitting a command
 
@@ -466,11 +466,11 @@ Logos SHALL split the `claude` command and default arguments of Orca into a prog
 
 
 <!-- @trace
-source: idd-130-fix4
+source: idd-130-fix5
 updated: 2026-12-27
 code:
-  - Package.swift
   - README.md
+  - Package.swift
 -->
 
 ---
@@ -533,7 +533,7 @@ code:
 ---
 ### Requirement: Changes are previewed before anything is applied
 
-Logos SHALL show the current and the new value of every setting the import would change, and SHALL change nothing until the user applies the preview. Values equal to the current ones SHALL NOT be listed, and the two values of a listed change SHALL NOT read the same: arguments are quoted where their boundaries would be unclear, palettes of one name say how many colors differ, projects show their folder, and values that would still read the same are marked as different. A different program for `claude` restarts the open sessions once applied, and the preview SHALL say so. Every change SHALL be selected at first except permission bypass. Applying a change SHALL set only the values that the preview shows as different: settings edited after the preview was built, also the other direction of the padding, keep their values. A preview SHALL also be applicable with nothing selected or without any difference, which saves nothing and shows the report.
+Logos SHALL show the current and the new value of every setting the import would change, and SHALL change nothing until the user applies the preview. Values equal to the current ones SHALL NOT be listed, and the two values of a listed change SHALL NOT read the same: arguments are quoted where their boundaries would be unclear, palettes of one name say how many colors differ, projects show their folder, and values that would still read the same are marked as different. A different program for `claude` restarts the open sessions once applied, and the preview SHALL say so. Every change SHALL be selected at first except permission bypass. Applying a change SHALL set only the values that the preview shows as different: other settings edited after the preview was built, also the other direction of the padding, keep their values, and a selected one gets the new value that the preview shows. A preview SHALL also be applicable with nothing selected or without any difference, which saves nothing and shows the report.
 
 #### Scenario: Building the preview
 
@@ -621,17 +621,17 @@ Logos SHALL show the current and the new value of every setting the import would
 
 
 <!-- @trace
-source: idd-130-fix4
+source: idd-130-fix5
 updated: 2026-12-27
 code:
-  - Package.swift
   - README.md
+  - Package.swift
 -->
 
 ---
 ### Requirement: The import is applied completely or not at all
 
-Logos SHALL prepare the new files completely before it replaces the first one, and SHALL change the settings in effect only after all files are replaced. When a file cannot be prepared or replaced, it SHALL put the files it replaced back and report the failure. When a file cannot be put back either, it SHALL name the files that hold imported values instead of saying that nothing was changed. When a settings file that the import would write is a symbolic link, nothing SHALL be saved and the user SHALL be told which file it is: where a link leads can be a file of Orca, another settings file, or a place that does not exist yet. A replaced file SHALL keep its permissions and access list, and a file that the import creates SHALL be readable by the user only, before anything is written to it, also when its folder hands down an access list. Being killed between two replacements is not covered.
+Logos SHALL prepare the new files completely before it replaces the first one, and SHALL change the settings in effect only after all files are replaced. When a file cannot be prepared or replaced, it SHALL put the files it replaced back and report the failure. When a file cannot be put back either, it SHALL name the files that hold imported values instead of saying that nothing was changed, and SHALL keep what they held before in files beside them and name those. When a settings file that the import would write is a symbolic link, nothing SHALL be saved and the user SHALL be told which file it is: where a link leads can be a file of Orca, another settings file, or a place that does not exist yet. A replaced file SHALL keep its permissions and access list, and a file that the import creates SHALL be readable by the user only, before anything is written to it, also when its folder hands down an access list. Being killed between two replacements is not covered.
 
 #### Scenario: Saving fails partway
 
@@ -647,13 +647,13 @@ Logos SHALL prepare the new files completely before it replaces the first one, a
 #### Scenario: Putting back fails too
 
 - **WHEN** a file cannot be replaced and an earlier one cannot be put back
-- **THEN** the user sees which files hold imported values
+- **THEN** the user sees which files hold imported values and where the previous ones are
 
 ##### Example: terminal file stays behind
 
 - **GIVEN** a preview with a line height change and a new project, a project file that cannot be replaced, and a terminal file that can be replaced only once
 - **WHEN** the preview is applied
-- **THEN** the import reports that `terminal.json` holds imported values, and the settings in effect are the previous ones
+- **THEN** the import reports that `terminal.json` holds imported values and names a file beside it with the previous ones, which are also those in effect
 
 #### Scenario: Settings file that is a link
 
@@ -667,9 +667,9 @@ Logos SHALL prepare the new files completely before it replaces the first one, a
 - **THEN** the import reports that `terminal.json` is a link, and the link, the place it leads to and the settings in effect are unchanged
 
 <!-- @trace
-source: idd-130-fix4
+source: idd-130-fix5
 updated: 2026-12-27
 code:
-  - Package.swift
   - README.md
+  - Package.swift
 -->

@@ -8,7 +8,7 @@ Defines the saved look and keyboard behavior of the terminal: font, spacing, cur
 
 ### Requirement: Terminal appearance is saved across launches
 
-Logos SHALL save every terminal appearance setting when it changes and SHALL restore it at the next launch. A setting that the saved file lacks, or whose saved value is outside its allowed range, SHALL take its default without affecting the other settings. Every color the terminal shows SHALL be read back: six hexadecimal digits, with or without `#` and with spaces around them, also those of a palette. A palette with a color that cannot be read, or without 16 ANSI colors, is not set. The scrollback is a whole number of lines: a number with a fraction that is typed in Settings SHALL leave it as it was, also outside the allowed range, while a whole number outside the range becomes the nearest allowed one.
+Logos SHALL save every terminal appearance setting when it changes and SHALL restore it at the next launch. The saved file SHALL be replaced as a whole, so that a failure halfway does not damage it. A setting that the saved file lacks, or whose saved value is outside its allowed range, SHALL take its default without affecting the other settings. Every color the terminal shows SHALL be read back: six hexadecimal digits, with or without `#` and with spaces around them, also those of a palette. A palette with a color that cannot be read, or without 16 ANSI colors, is not set. The scrollback is a whole number of lines: a number with a fraction that is typed in Settings SHALL leave it as it was, also outside the allowed range, while a whole number outside the range becomes the nearest allowed one.
 
 #### Scenario: Appearance survives a relaunch
 
@@ -57,11 +57,11 @@ Logos SHALL save every terminal appearance setting when it changes and SHALL res
 
 
 <!-- @trace
-source: idd-130-fix4
+source: idd-130-fix5
 updated: 2026-12-27
 code:
-  - Package.swift
   - README.md
+  - Package.swift
 -->
 
 ---
