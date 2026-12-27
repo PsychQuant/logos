@@ -8,7 +8,7 @@ Defines the saved list of project folders and how a user opens one. It exists so
 
 ### Requirement: Project folders are kept in an ordered list
 
-Logos SHALL save an ordered list of project folders, each with a display name, and SHALL hold each folder at most once, also after loading a file that lists one twice. Paths that lead to one folder, through links or on a volume that ignores case, are the same folder. A `..` in a path is followed from where a link leads, as the file system does. Adding projects SHALL keep the existing entries and their order and append the new ones. When the list cannot be saved, it SHALL stay as it was and the user SHALL be told. A saved list SHALL be replaced as a whole, so that a failure halfway does not damage it. When its file is a link that the user made, the file it leads to is replaced, as for the other settings that are saved outside an import.
+Logos SHALL save an ordered list of project folders, each with a display name, and SHALL hold each folder at most once, also after loading a file that lists one twice. Paths that lead to one folder, through links or on a volume that ignores case, are the same folder. A `..` in a path is followed from where a link leads, as the file system does. Adding projects SHALL keep the existing entries and their order and append the new ones. The user SHALL be able to change the order in the sidebar. When the list cannot be saved, it SHALL stay as it was and the user SHALL be told. A saved list SHALL be replaced as a whole, so that a failure halfway does not damage it. When its file is a link that the user made, the file it leads to is replaced, as for the other settings that are saved outside an import.
 
 #### Scenario: Adding projects to an existing list
 
@@ -60,19 +60,29 @@ Logos SHALL save an ordered list of project folders, each with a display name, a
 - **WHEN** `/work/beta` is added
 - **THEN** adding fails and the list is `/work/alpha`
 
+#### Scenario: Changing the order
+
+- **WHEN** the user moves a project in the sidebar
+- **THEN** it takes the place it was moved to, and the order is saved
+
+##### Example: the last of three first
+
+- **GIVEN** the list `alpha`, `beta`, `gamma`
+- **WHEN** `gamma` is moved to the first place, and then down by one
+- **THEN** the list is `gamma`, `alpha`, `beta`, also after it is loaded again, and then `alpha`, `gamma`, `beta`
+
 
 <!-- @trace
-source: idd-130-fix5
+source: idd-152-fix1
 updated: 2026-12-27
 code:
   - README.md
-  - Package.swift
 -->
 
 ---
 ### Requirement: A project opens as the workspace
 
-The File menu and the sidebar SHALL list the saved projects, and choosing one SHALL show its sessions and its folder in the front window. A project without sessions SHALL get one when it is chosen. Open Workspace SHALL add the folder or workspace file it opens to the list and choose it; both need an account, because the sessions belong to one. A project SHALL be removed from the list without touching the folder itself; when it has tabs in any account, the user SHALL agree first, and it leaves the list after their sessions have ended.
+The File menu and the sidebar SHALL list the saved projects, and choosing one SHALL show its sessions and its folder in the front window. A project without sessions SHALL get one when it is chosen. Open Workspace SHALL add the folder or workspace file it opens to the list and choose it; both need an account, because the sessions belong to one. Picking what is open already SHALL read it again, and picking nothing SHALL change nothing. Without a project, a window SHALL offer to open a folder and SHALL NOT start `claude`, which would work in the folder of the system Logos was started in. A project SHALL be removed from the list without touching the folder itself; when it has tabs in any account, the user SHALL agree first, and it leaves the list after their sessions have ended.
 
 #### Scenario: Opening a project from the menu
 
@@ -108,7 +118,7 @@ The File menu and the sidebar SHALL list the saved projects, and choosing one SH
 - **THEN** both sessions end and the list no longer has `Alpha`
 
 <!-- @trace
-source: idd-152-multi-session
+source: idd-152-fix1
 updated: 2026-12-27
 code:
   - README.md
