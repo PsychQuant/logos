@@ -18,7 +18,7 @@ public final class TerminalConfig {
         set {
             guard newValue != current else { return }
             current = newValue
-            try? persistence.save(newValue, to: Self.filename)
+            try? persistence.save(newValue, to: Self.filename, isReplacing: true)
         }
     }
 

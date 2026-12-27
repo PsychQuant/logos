@@ -151,6 +151,21 @@ struct TerminalConfigTests {
         #expect(config.scrollbackLines == 1_000_000)
     }
 
+    @Test("a changed setting is saved in a new file, so that a failure leaves the old one whole")
+    func replacedFile() throws {
+        let directory = NSTemporaryDirectory() + "logos-terminal-\(UUID().uuidString)"
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        let config = TerminalConfig(persistence: SettingsPersistence(directory: directory))
+        let number = {
+            try FileManager.default.attributesOfItem(atPath: directory + "/terminal.json")[.systemFileNumber] as? Int
+        }
+        config.fontSize = 15
+        let before = try number()
+        config.fontSize = 16
+        #expect(try number() != before)
+        #expect(TerminalConfig(persistence: SettingsPersistence(directory: directory)).fontSize == 16)
+    }
+
     private func load(_ json: String) throws -> TerminalConfig {
         let dir = tempDir()
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)

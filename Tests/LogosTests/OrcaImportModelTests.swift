@@ -499,7 +499,7 @@ struct OrcaImportModelTests {
 
     // spectra-scenario: orca-settings-import / Putting back fails too / terminal file stays behind
     @Test("terminal file stays behind")
-    func failedRollback() {
+    func failedRollback() throws {
         let logos = Logos()
         logos.terminal.lineHeight = 1.1
         var terminalReplacements = 0
@@ -515,10 +515,26 @@ struct OrcaImportModelTests {
         })
         model.apply()
 
-        #expect(model.phase == .leftBehind(["terminal.json"]))
+        let files = try FileManager.default.contentsOfDirectory(atPath: logos.directory)
+        let backup = try #require(files.first { $0.hasPrefix("terminal.json.before-import-") })
+        #expect(model.phase == .leftBehind(["terminal.json"], backups: [backup]))
+        #expect(files.count == 2)
+        try FileManager.default.removeItem(atPath: "\(logos.directory)/terminal.json")
+        try FileManager.default.moveItem(
+            atPath: "\(logos.directory)/\(backup)", toPath: "\(logos.directory)/restored.json")
+        let restored: TerminalAppearance? = try SettingsPersistence(directory: logos.directory)
+            .load(from: "restored.json")
+        #expect(restored?.lineHeight == 1.1)
         #expect(logos.terminal.lineHeight == 1.1)
         #expect(logos.projects.projects.isEmpty)
-        #expect(logos.reloaded().terminal.lineHeight == 1.3)
+    }
+
+    @Test("only a file can be the program for claude")
+    func programIsAFile() {
+        let machine = OrcaImportModel.Machine()
+        #expect(machine.locateProgram("/bin/ls") == "/bin/ls")
+        #expect(machine.locateProgram("/tmp") == nil)
+        #expect(machine.locateProgram("/bin/no-such-program") == nil)
     }
 
     // MARK: - Loading

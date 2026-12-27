@@ -53,7 +53,7 @@ final class OrcaImportModel: Identifiable {
         /// Nothing was changed.
         case failed(String)
         /// The import failed, and these files hold imported values that could not be undone.
-        case leftBehind([String])
+        case leftBehind([String], backups: [String])
     }
 
     /// What an import has to ask this Mac, replaceable in tests.
@@ -71,12 +71,17 @@ final class OrcaImportModel: Identifiable {
 
         @MainActor
         private static func locate(_ program: String) -> String? {
-            if program.contains("/") {
-                return program.hasPrefix("/") && FileManager.default.isExecutableFile(atPath: program)
-                    ? program : nil
+            guard program.contains("/") else {
+                return ClaudeBinaryResolver.searchPath(
+                    for: program, in: LoginShellEnvironment.resolve()["PATH"])
             }
-            return ClaudeBinaryResolver.searchPath(
-                for: program, in: LoginShellEnvironment.resolve()["PATH"])
+            // A folder also counts as executable.
+            var isDirectory: ObjCBool = false
+            let manager = FileManager.default
+            guard program.hasPrefix("/"), manager.isExecutableFile(atPath: program),
+                  manager.fileExists(atPath: program, isDirectory: &isDirectory), !isDirectory.boolValue
+            else { return nil }
+            return program
         }
     }
 
@@ -161,8 +166,8 @@ final class OrcaImportModel: Identifiable {
             skipped += changes.filter { !$0.isSelected }
                 .map { Skipped(name: $0.title, reason: "Not selected.") }
             phase = .applied(selected.count)
-        } catch SettingsBatch.Failure.leftBehind(let files) {
-            phase = .leftBehind(files)
+        } catch SettingsBatch.Failure.leftBehind(let files, let backups) {
+            phase = .leftBehind(files, backups: backups)
         } catch SettingsBatch.Failure.link(let file) {
             phase = .failed(Self.linkFailure(file))
         } catch {

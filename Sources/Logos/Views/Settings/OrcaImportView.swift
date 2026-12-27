@@ -31,10 +31,10 @@ struct OrcaImportView: View {
             ContentUnavailableView(
                 "Nothing was imported", systemImage: "exclamationmark.triangle",
                 description: Text(message))
-        case .leftBehind(let files):
+        case .leftBehind(let files, let backups):
             ContentUnavailableView(
                 "The import did not finish", systemImage: "exclamationmark.triangle",
-                description: Text("These files could not be put back and hold imported values, which take effect at the next launch: \(files.joined(separator: ", ")). They are in ~/Library/Application Support/Logos."))
+                description: Text("These files could not be put back and hold imported values, which take effect at the next launch: \(files.joined(separator: ", ")). They are in ~/Library/Application Support/Logos, and what they held before is beside them\(backups.isEmpty ? "." : ": \(backups.joined(separator: ", ")).")"))
         case .applied(let count):
             Form {
                 Section {

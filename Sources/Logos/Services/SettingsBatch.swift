@@ -11,8 +11,9 @@ struct SettingsBatch {
         /// This file is a symbolic link, and no file was changed. Where a link leads can be
         /// shared with another settings file or belong to Orca.
         case link(String)
-        /// These files were replaced and could not be put back.
-        case leftBehind([String])
+        /// These files were replaced and could not be put back. What they held before is in
+        /// the backups, in the same folder.
+        case leftBehind([String], backups: [String])
     }
 
     /// Moves the first file to the place of the second.
@@ -36,13 +37,19 @@ struct SettingsBatch {
             let manager = FileManager.default
             try manager.createDirectory(
                 at: place.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if manager.fileExists(atPath: place.path) {
+            // Unlike `fileExists`, this also finds a link that leads nowhere.
+            if (try? manager.attributesOfItem(atPath: place.path)) != nil {
                 let copy = place.deletingLastPathComponent()
-                    .appending(path: ".\(UUID().uuidString)-old-\(name)")
+                    .appending(path: "\(name).before-import-\(UUID().uuidString)")
                 old = copy
                 try manager.copyItem(at: place, to: copy)
                 // Written into a second copy, so that permissions and access list stay.
                 try manager.copyItem(at: place, to: new)
+                // The copy of a link is a link. Looking at the copy leaves no time in which
+                // the file could still be exchanged for one.
+                guard (try? manager.destinationOfSymbolicLink(atPath: new.path)) == nil else {
+                    throw Failure.link(name)
+                }
             } else {
                 try Self.createPrivateFile(new)
             }
@@ -76,27 +83,28 @@ struct SettingsBatch {
 
     func write(replace: Replace = Self.rename) throws(Failure) {
         var files: [File] = []
+        var backups: [URL] = []
         defer {
             for file in files {
-                for copy in [file.new, file.old].compactMap(\.self) {
+                for copy in [file.new, file.old].compactMap(\.self) where !backups.contains(copy) {
                     try? FileManager.default.removeItem(at: copy)
                 }
             }
         }
         for (name, data) in contents {
             var file = File(name: name, in: folder)
-            guard (try? FileManager.default.destinationOfSymbolicLink(atPath: file.place.path)) == nil
-            else { throw .link(name) }
-            let isPrepared = (try? file.prepare(data)) != nil
+            let result = Result { try file.prepare(data) }
             files.append(file)
-            guard isPrepared else { throw .nothingChanged }
+            if case .failure(let error) = result { throw error as? Failure ?? .nothingChanged }
         }
         for (index, file) in files.enumerated() {
             do {
                 try replace(file.new, file.place)
             } catch {
                 let left = files[..<index].filter { !putBack($0, replace) }
-                throw left.isEmpty ? .nothingChanged : .leftBehind(left.map(\.name))
+                guard !left.isEmpty else { throw .nothingChanged }
+                backups = left.compactMap(\.old)
+                throw .leftBehind(left.map(\.name), backups: backups.map(\.lastPathComponent))
             }
         }
     }
