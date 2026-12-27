@@ -115,7 +115,7 @@ private extension SwiftTerm.Color {
     }
 }
 
-/// Internal (not private): #109 added a second consumer — `TerminalPaneView`
+/// Internal (not private): #109 added a second consumer — `PaneView`
 /// paints its window-padding gutter with the terminal's background color so the
 /// inset area is indistinguishable from the terminal's own background.
 extension NSColor {

@@ -44,7 +44,7 @@ public final class AccountUsageModel: Identifiable {
     /// #55 C3: the launcher registry account id this row corresponds to (nil for
     /// discovery-built rows). The row's own `id` is the config-dir path, so this is
     /// the key the usage window looks this account up by. #111: it is now looked up in
-    /// `AccountWindowCensus` (how many windows are actually showing the account);
+    /// `SessionStore.runningCount` (how many sessions of the account run);
     /// it used to be compared against `AccountManager.activeAccountId`, which #42 had
     /// already demoted to a new-window seed the chip could never track.
     public let registryAccountId: String?
@@ -71,7 +71,7 @@ public final class AccountUsageModel: Identifiable {
     /// #93: diagnosability for the status-bar plan bar — `LogosUsage` was previously silent, so a
     /// blank / re-login plan segment left no `log show` trail. `nonisolated` so it stays reachable
     /// despite the Swift-6 rule that a static on a `@MainActor` type inherits `@MainActor`
-    /// isolation (same note as `WindowUsageModel.log`). The account `id` is a config-dir path that
+    /// isolation (same note as `TranscriptReader`). The account `id` is a config-dir path that
     /// can carry an account identifier, so it is always logged `.private`; the failure `reason` is a
     /// generic `describe()` string (HTTP code / transport) with no secrets, logged `.public`.
     nonisolated private static let log = Logger(subsystem: "app.getlogos.logos", category: "account-usage")

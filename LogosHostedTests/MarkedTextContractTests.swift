@@ -10,7 +10,7 @@ import SwiftTerm
 /// Hosted rather than in `swift test` for the same reason as
 /// `RendererAdoptionTests`: a SwiftTerm `TerminalView` cannot be instantiated in
 /// the bare `swift test` runner (it segfaults without an NSApplication /
-/// windowserver drawable context — see `Sources/Logos/Terminal/SwiftTermView.swift`).
+/// windowserver drawable context — see `Sources/Logos/Terminal/PaneTerminal.swift`).
 ///
 /// **This doubles as a fork-drift guard.** #102's root cause was not a missing
 /// feature but a stale pin: `PsychQuant/SwiftTerm`'s `logos-renderer-base`

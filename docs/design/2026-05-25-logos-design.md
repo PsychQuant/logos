@@ -86,17 +86,17 @@ Three pillars no competitor combines:
 ```
 ┌──┬────────────┬─────────────────┬──────────────────┐
 │  │            │                 │                  │
-│ A│ File       │ Editor / file   │ PDF live render  │
-│ c│ explorer   │ viewer          │ (right pane)     │
-│ y│ (fixed)    │ (top center)    │                  │
+│ A│ Projects   │ Editor / file   │ PDF live render  │
+│ c│ + sessions │ viewer          │ (right pane)     │
+│ y│ or files   │ (top center)    │                  │
 │  │            │ tabbed          │ file watcher →   │
 │ b│            │ syntax-highlight│ auto-rebuild     │
 │ a│            │                 │                  │
 │ r│            │                 │                  │
 │  │            ├─────────────────┴──────────────────┤
 │  │            │                                    │
-│  │            │ TERMINAL — Claude Code (bottom)    │
-│  │            │ (fixed bottom panel)               │
+│  │            │ [tab] [tab]  +                     │
+│  │            │ claude        │ claude  (panes)    │
 │  │            │ forked SwiftTerm + custom renderer │
 │  │            │                                    │
 └──┴────────────┴────────────────────────────────────┘
@@ -107,11 +107,11 @@ Three pillars no competitor combines:
 
 | Region | Behavior |
 |--------|----------|
-| **Activity bar** (far left, 36px) | Icon column: Files / Search / Sessions / Settings / Account switcher. Click to focus / toggle the corresponding sidebar mode. |
-| **Sidebar** (fixed left, ~160px default, resizable) | File explorer tree. Workspace-rooted. Click file → opens in editor pane. Cmd+Click filename in terminal output → highlights & opens here. |
+| **Activity bar** (far left, 36px) | Icon column: Projects / Files / Search / Settings. Click to focus / toggle the corresponding sidebar mode. |
+| **Sidebar** (fixed left, ~160px default, resizable) | The projects with their sessions (#152), or the file explorer tree of the project that is shown. Click file → opens in editor pane. Cmd+Click filename in terminal output → highlights & opens here. |
 | **Editor / file viewer** (top center, flex) | Tabbed read-only viewer. Syntax highlighting for code (TreeSitter or Highlightr — TBD). Markdown rendered. PDF opens in right pane instead. Editing intentionally **not supported** — open in VS Code via menu / shortcut. |
 | **PDF live render** (top right, flex) | PDFKit-based viewer. FSEvents watches associated source file (.tex / .md / .py with matplotlib output). Auto-rebuilds and reloads PDF on source change. Empty state when no PDF active. **Open question: always visible vs conditional — see § 10.4.** |
-| **Terminal panel** (bottom, fixed-ish, resizable) | Forked SwiftTerm rendering `claude` CLI. Full PTY support. Subject to renderer rewrite for zero tearing. Drag top edge to resize. |
+| **Terminal panel** (bottom, fixed-ish, resizable) | The tabs of the project, each with one pane or several side by side or one above the other (#152). A pane is forked SwiftTerm rendering `claude` CLI. Full PTY support. Subject to renderer rewrite for zero tearing. Drag top edge to resize. |
 | **Status bar** (bottom strip, 24px) | Persistent info row. See § 7.7 for content. |
 
 ### 6.2 Resize model
@@ -153,7 +153,7 @@ The headline feature. Built on `claude-code-watchdog`'s pattern-detection logic,
 
 - **Storage**: OAuth tokens stored in macOS Keychain (one entry per account)
 - **Switcher UI**: ⌘K opens account picker, or click status bar account name
-- **Per-session binding**: each terminal session bound to one account; account shown in session label (⌘1 work / ⌘2 personal)
+- **Binding**: a window shows one account, and with it the projects, tabs and panes of that account. Two accounts in one window were considered for #152 and rejected: input could go to the wrong account. To work with two at once, open two windows
 - **Mechanism**: swap `~/.claude/.credentials.json` per session via symlink, OR set `HOME` env var override per subprocess (TBD which is more robust)
 - **Discovery**: app reads existing `~/.claude/.credentials.json` on first launch and imports as default account
 
@@ -198,19 +198,29 @@ Persistent strip at window bottom. Items left-to-right:
 | File encoding | UTF-8 |
 | Workspace mode hint | LaTeX / Markdown / Generic (inferred from files) |
 
-### 7.8 Multi-window (per-account)
+### 7.8 Sessions and windows
 
-**Shipped model (#42), superseding the earlier `⌘N`-session sketch.** Multi-instance is per
-**account**, not per free-standing "session": `File ▸ New Window for Account ▸ <account>` opens a
-window bound to that account (`WindowGroup(for: accountID)`), deduped so one account has at most
-one window. Each window owns its account selection + live usage; the **workspace is shared** across
-all windows (one app-global `WorkspaceModel`). So a window binds **1:1 to an account** and **N:1 to
-the workspace** (§10.7, resolved #98) — `⌘O` retargets that one shared workspace for every window.
+**Sessions (#152).** An account has projects, a project has tabs, and a tab has panes; each pane is
+one `claude`. The running session (`PaneSession`: terminal, process, share of the gateway, usage)
+belongs to the app, not to a view. A window only shows it. So a session starts when it is shown
+first and then goes on, whether its tab, project or window is shown or not, until it is closed or
+Logos quits. A terminal is in one window at a time; another window that shows the same pane says so
+and can take it over.
 
-**Not built** (the original sketch, kept for context): `⌘N` new session · `⌘1/2/3` switch ·
-per-session workspace cwd · a distinct session list in the activity bar. Per-window workspaces (the
-1:1 model, letting two windows show two different projects) are **deferred** until that need is
-real; see §10.7.
+**What is saved.** `sessions.json` holds the arrangement and, for each pane, its folder and the id
+and title of its conversation. After a relaunch the tabs are back, and each `claude` starts when its
+tab is looked at, with `--resume <id>`. `claude` reports the id of the conversation it is in through a
+`SessionStart` hook that is given with `--settings` for that launch only, so `/clear` and `/resume`
+are followed and no settings file of the user changes. A conversation that is gone is never replaced
+without asking.
+
+**Windows (#42).** `File ▸ New Window for Account ▸ <account>` opens a window bound to that account
+(`WindowGroup(for: accountID)`), deduped by account. A window that opens while no other is open
+shows the account used last. Each project of an account has its own file tree and open files
+(`ProjectWorkspace`), which replaces the one `WorkspaceModel` all windows shared (§10.7).
+
+**Not built**: `⌘N` new window · worktrees below a project (the saved format has the level for them)
+· other agents and plain shells · SSH. They are steps of #129.
 
 ### 7.9 Settings UI
 
@@ -389,7 +399,7 @@ Each numbered question needs explicit user answer before writing-plans phase.
 | 10.4 | **PDF pane**: always visible with empty state, OR conditional (only when PDF bound)? | Layout invariant |
 | 10.5 | ~~**Activity bar**: confirm inclusion~~ → **RESOLVED 2026-05-25**: Keep activity bar with icons Files / Search / Sessions / Settings / Account | Layout invariant |
 | 10.6 | ~~**Status bar items**~~ → **RESOLVED 2026-05-25**: All 4 items confirmed for v1.0 (Account, Cost, Auto-handle status, Token usage) | Layout invariant |
-| 10.7 | ~~**Session ↔ workspace**: 1:1 / N:1 / N:N?~~ → **RESOLVED 2026-07-16** (#98): **N:1** — a window binds 1:1 to an account (`WindowGroup(for: accountID)`, #42) and N:1 to a single shared `WorkspaceModel`. Per-window workspace (1:1) is **deferred** (no "two projects in two windows" demand; the deletion test shows nothing breaks without it); N:N is a **non-goal**. See §7.8. | Multi-session model |
+| 10.7 | ~~**Session ↔ workspace**: 1:1 / N:1 / N:N?~~ → **RESOLVED 2026-07-16** (#98) as one workspace for all windows, and **changed 2026-12-27** (#152): the demand that was missing then, several projects at once, is there now. A session belongs to a project, and a project has its own files. See §7.8. | Multi-session model |
 | 10.8 | **Syntax highlighter**: TreeSitter (heavier, real parsing) vs Highlightr (lighter, regex-based)? | Dependency choice |
 | 10.9 | **Auto-handle rule UI in v1.0**: simple on/off toggle, OR per-rule editor? | Settings scope cut |
 | 10.10 | ~~**Min macOS**~~ → **RESOLVED 2026-05-25**: macOS 15 (Sequoia) | Compatibility floor |

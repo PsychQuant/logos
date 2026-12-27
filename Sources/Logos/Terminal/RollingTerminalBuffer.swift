@@ -4,7 +4,7 @@ import Foundation
 /// detectors (PsychQuant/logos#30 Item 1).
 ///
 /// The auto-handle `PatternParser` is `reset()` whenever a rule fires (see
-/// `SwiftTermView.Coordinator.handleChunk`), which can drop the first half of a
+/// `PaneProcess.handleChunk`), which can drop the first half of a
 /// signal that spans two PTY chunks when a reset lands between them — so a 401
 /// (`LoginPromptDetector`, #29) or the OAuth authorize URL (`OAuthURLDetector`,
 /// #17) could be missed. Both passive detectors scan THIS buffer instead, which

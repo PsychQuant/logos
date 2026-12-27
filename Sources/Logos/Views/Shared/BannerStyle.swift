@@ -3,7 +3,7 @@ import SwiftUI
 extension View {
     /// Shared chrome for transient notification **banners** (#38): uniform padding +
     /// a material fill clipped to a rounded rectangle. Dedupes the two banner sites
-    /// — `TerminalPaneView`'s AuthNeededBanner and `MainView`'s errorBanner — which
+    /// — `PaneView`'s AuthNeededBanner and `MainView`'s errorBanner — which
     /// previously hand-rolled the same `material + RoundedRectangle(cornerRadius:)`.
     ///
     /// Captures the banner's *intrinsic* chrome only; **positioning** padding (where

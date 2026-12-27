@@ -5,7 +5,36 @@ All notable changes to Logos are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- **Many `claude` sessions at once, in projects, tabs and split panes**
+  ([#152](https://github.com/PsychQuant/logos/issues/152), second step of
+  [#129](https://github.com/PsychQuant/logos/issues/129)). The sidebar lists the projects with their
+  sessions, tabs can be split, renamed, moved and reopened, and the shortcuts follow Orca. A session
+  goes on while it is not shown. After a relaunch every tab is back, and each `claude` continues its
+  conversation when its tab is looked at.
+
+### Changed
+
+- **⌘W closes the active pane, no longer the window** (#152). ⇧⌘W closes the window, and the sessions
+  in it go on until they are closed or Logos quits.
+- **Every project has its own file tree and open files** (#152), instead of one workspace for all
+  windows ([#98](https://github.com/PsychQuant/logos/issues/98)).
+- **Changing the account of a window ends nothing any more** (#152). It shows the sessions of the other
+  account.
+- **Another program for `claude` is for new sessions** (#152). Open ones used to restart with it.
+- **The cooldown and runaway check of auto-handle count for each session** (#152), so that one busy
+  session does not switch a rule off in the others.
+- **"In use" in the usage window counts running sessions**, not windows (#152).
+
 ### Fixed
+
+- **Logos keeps its speed in the background while a session runs** (#152). macOS used to slow it down
+  (App Nap) until its terminals hardly read what `claude` printed. The Mac may still sleep.
+- **Looking for a transcript no longer searches all folders of the account** (#152). With many
+  projects that kept one processor core busy for as long as a session had no answer yet. The status
+  bar now also follows when other sessions of the account write all the time.
+- **The exit code of `claude` is shown as it is** (#152); 143 used to be shown as 36608.
 
 - **The theme setting takes effect at once** ([#130](https://github.com/PsychQuant/logos/issues/130)).
   Changing it did not notify the window, which kept its old appearance until something else redrew it.

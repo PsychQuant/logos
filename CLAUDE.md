@@ -195,8 +195,8 @@ Notes:
   (1) `--seed-accounts <csv>` injects keychain-free stub accounts into a *volatile*
   UserDefaults suite (`LogosApp.makeAccountManager`), so a fresh launch renders the
   terminal + has switchable accounts without touching the keychain or the real
-  account list; (2) a `logos.terminal.uitestTerminate` affordance drives the clean
-  exit overlay via a click (`markExited(0)`) since the runner can't `kill` claude;
+  account list; (2) a `logos.terminal.uitestTerminate` affordance asks the real claude to stop
+  (SIGTERM, so the overlay says it ended unexpectedly) since the runner can't `kill` it;
   (3) `--seed-remove-fails` (#67) chmods the volatile accounts-index dir read-only
   (`0o500`) after seeding, so a delete's registry persist genuinely fails and rolls
   back (`remove()` → false) — driving `AccountDeleteFailureUITests`' flows, which
@@ -240,6 +240,25 @@ Notes:
   dialog *didn't* show); the account flow asserts positives (indicator moved, app
   alive) only.
 
+## Sessions, projects and tabs
+
+Since #152 a running session belongs to the app and not to a view (design doc § 7.8,
+`openspec/specs/agent-sessions`, `openspec/specs/session-restore`). What to know before changing it:
+
+- **`SessionStore.change(account) { … }` is the only way to change the arrangement.** It saves, and it
+  ends what runs in panes that are gone. Views never start or end a `claude`.
+- **`PaneSession` owns the terminal**, the process, its share of the gateway and its usage. A
+  terminal view can be in one window only; `PaneSession.window` says in which.
+- **Tests must not use the settings of the user**: `--settings-directory <path>` moves every settings
+  file, `sessions.json` included. `make smoke`, `--ui-testing` and hosted tests have a folder of their
+  own. To try the app by hand:
+  `open -g .build/Logos.app --args --settings-directory /tmp/logos-try --workspace <folder>`.
+- **Think of a config dir with 20,000 folders in `projects/`** that changes several times a second,
+  which `~/.claude` of a long-time user is. Look a transcript up by its folder name
+  (`ClaudeUsageReader.transcriptFolderName`), and give a `FileWatcher` there a `maximumDelay`.
+- `swift test` cannot make a real terminal. `SessionBench` (`Tests/LogosTests/Support`) has a fake
+  one, and a window off screen is enough to test clicks (`SessionTabClickTests`).
+
 ## Per-account inference gateway
 
 `Sources/LogosGateway` gives every **isolated** account its own gateway process —
@@ -281,7 +300,7 @@ Shape:
   **closed**, no terminal, because falling back would route traffic somewhere the
   operator did not direct it.
 - `LogosAppDelegate` tears every gateway down at quit (a `Process` child is not
-  reaped when its parent exits), with a 5s watchdog so a wedged child cannot make
+  reaped when its parent exits), with a 10s watchdog so a wedged child cannot make
   Logos un-quittable.
 
 Manual check with two isolated accounts open:

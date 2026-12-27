@@ -4,7 +4,7 @@ import Foundation
 
 /// #78: the in-process-unit-test detection probe that gates the host app's
 /// production side-effects — the real `--dangerously-skip-permissions` claude
-/// spawn (`SwiftTermView.Coordinator.startIfNeeded`) and the GPU Metal
+/// spawn (`PaneProcess.start`) and the GPU Metal
 /// engagement (`TeedLocalProcessTerminalView.enableMetalIfAvailableOnce`) — when
 /// `LogosHostedTests` injects its bundle into a fully-launching `Logos.app`.
 ///

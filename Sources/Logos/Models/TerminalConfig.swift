@@ -82,7 +82,7 @@ public final class TerminalConfig {
     /// `--ui-testing` is also present — so the hook has ZERO surface in a normal
     /// production launch (no ungated arbitrary-binary launch arg). Callers prefer
     /// this over the persisted `claudePathOverride` during a UI test (see
-    /// `TerminalPaneView`), so the test's claude wins even on a dev machine that
+    /// `PaneView`), so the test's claude wins even on a dev machine that
     /// has a Settings override set (which would otherwise shadow it).
     ///
     /// Why the hook exists: `XCUIApplication().launch()` gives the app a minimal

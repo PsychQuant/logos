@@ -4,9 +4,8 @@ import XCTest
 ///
 /// The XCUITest runner can't `kill` claude's child to drive exit (sandbox blocks
 /// `Process`), so the exit is driven by the `--ui-testing`-gated terminate
-/// affordance in `TerminalPaneView` (a click → `TerminalSessionState.markExited(0)`,
-/// the same transition `StreamTee.processTerminated` drives). The flow then
-/// asserts purely via UI: the exit overlay appears, Restart dismisses it.
+/// affordance in `PaneView`, which asks the real `claude` to stop (#152). The flow then
+/// asserts purely via UI: the exit overlay appears, "Continue Conversation" dismisses it.
 ///
 /// Decision 1 (per the plan) resolved to the affordance, not type-to-stdin: a
 /// keychain-free seeded account yields an *unauthenticated* claude (a login
@@ -42,12 +41,12 @@ final class RestartFlowUITests: XCTestCase {
             "exit overlay (logos.terminal.restart) did not appear after the terminate affordance"
         )
 
-        // Restart → overlay dismisses (generation bump recreates a fresh session).
+        // Continue → overlay dismisses: the pane starts claude again.
         restart.click()
         let dismissed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: restart)
         XCTAssertEqual(
             XCTWaiter.wait(for: [dismissed], timeout: 8), .completed,
-            "exit overlay did not dismiss after clicking Restart"
+            "exit overlay did not dismiss after clicking Continue Conversation"
         )
         XCTAssertNotEqual(app.state, .notRunning, "app crashed during the restart flow")
     }

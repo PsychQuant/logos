@@ -61,7 +61,7 @@ public final class TerminalSessionState {
     public func markExited(_ code: Int32?) {
         phase = .exited(code: code)
         // State-machine transition (#22), distinct from the PTY-level exit
-        // logged in SwiftTermView. exit code + abnormal flag are non-sensitive.
+        // logged in PaneProcess. exit code + abnormal flag are non-sensitive.
         Log.session.notice("phase → exited — code=\(code.map { String($0) } ?? "signal", privacy: .public) abnormal=\(self.isAbnormal, privacy: .public)")
     }
 

@@ -71,7 +71,7 @@ struct ClaudeProcessConfigTests {
         #expect(cfg.environment["HOME"] == processHome)
     }
 
-    // #33: TerminalPaneView now passes the hydrated login-shell environment as
+    // #33: PaneSession passes the hydrated login-shell environment as
     // `baseEnvironment`. A user's shell profile can itself export CLAUDE_CONFIG_DIR
     // (e.g. pointing at their personal ~/.claude) — the per-account dirs must win
     // over ANY base value, or hydration would silently break #12 isolation.

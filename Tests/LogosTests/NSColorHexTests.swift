@@ -3,7 +3,7 @@ import AppKit
 @testable import Logos
 
 /// #109: the hex parser gains a second consumer (the terminal gutter background
-/// in `TerminalPaneView` must match `TerminalConfig.backgroundColorHex`), so it
+/// in `PaneView` must match `TerminalConfig.backgroundColorHex`), so it
 /// graduates from a private extension to an internal one — and gets the unit
 /// coverage it never had.
 @Suite("NSColor hex parsing")
