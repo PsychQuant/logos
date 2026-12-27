@@ -176,7 +176,7 @@ code:
 ---
 ### Requirement: A tab can be split into panes
 
-A pane SHALL be split to the right or downward, with the new pane active and working in the same folder. The border between two panes SHALL be movable between 10% and 90%. Closing a pane SHALL give its space to the pane or group beside it. All panes SHALL be made equal on request, also when that leaves each less than 10%, one pane SHALL fill the tab on request until that is undone, and focus SHALL move to the next pane, the previous one, or the nearest one in a direction.
+A pane SHALL be split to the right or downward, with the new pane active and working in the same folder. The border between two panes SHALL be movable between 10% and 90%. Closing a pane SHALL give its space to the pane or group beside it. All panes SHALL get the same area on request, also when that leaves each less than 10%, one pane SHALL fill the tab on request until that is undone, and focus SHALL move to the next pane, the previous one, or the nearest one in a direction.
 
 #### Scenario: Splitting and closing
 
@@ -208,6 +208,12 @@ A pane SHALL be split to the right or downward, with the new pane active and wor
 - **WHEN** the panes are made equal
 - **THEN** each has a third of the width
 
+##### Example: one beside two made equal
+
+- **GIVEN** pane `1` on the left, and `2` above `3` on the right
+- **WHEN** the panes are made equal
+- **THEN** `1` has a third of the width, and each has a third of the area
+
 #### Scenario: Moving focus
 
 - **WHEN** focus is moved in a direction
@@ -232,7 +238,7 @@ A pane SHALL be split to the right or downward, with the new pane active and wor
 
 
 <!-- @trace
-source: idd-152-fix1
+source: idd-152-fix2
 updated: 2026-12-27
 code:
   - README.md
@@ -333,7 +339,7 @@ code:
 ---
 ### Requirement: Auto-handle counts for each session
 
-The cooldown of an auto-handle rule and its runaway check SHALL count the answers in one session, so that sessions which show the same prompt at the same time each get an answer. A rule that runs away in one session SHALL be switched off for all sessions, because the rule is what does not work.
+The cooldown of an auto-handle rule and its runaway check SHALL count the answers in one session, so that sessions which show the same prompt at the same time each get an answer. A rule SHALL keep its cooldown when another rule answers. A rule that runs away in one session SHALL be switched off for all sessions, because the rule is what does not work.
 
 #### Scenario: Auto-handle in several sessions
 
@@ -347,7 +353,7 @@ The cooldown of an auto-handle rule and its runaway check SHALL count the answer
 - **THEN** all four get an answer and the rule stays on, and after the third answer in one session it is off for all
 
 <!-- @trace
-source: idd-152-fix1
+source: idd-152-fix2
 updated: 2026-12-27
 code:
   - README.md

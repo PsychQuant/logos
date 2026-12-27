@@ -149,7 +149,7 @@ code:
 ---
 ### Requirement: The session working directory is the workspace's first folder
 
-A new `claude` session's working directory SHALL be the first folder of its project's workspace. The rule SHALL be deterministic and SHALL NOT depend on the active file, selection, or session order. A session SHALL keep that folder from then on, also after a relaunch, and a pane made by a split SHALL work in the folder of the pane it was split from.
+A new `claude` session's working directory SHALL be the first folder of its project's workspace, or the folder of the workspace file when that cannot be read. The rule SHALL be deterministic and SHALL NOT depend on the active file, selection, or session order. A session SHALL keep that folder from then on, also after a relaunch, and a pane made by a split SHALL work in the folder of the pane it was split from.
 
 #### Scenario: First folder is the session cwd
 
@@ -164,7 +164,7 @@ A new `claude` session's working directory SHALL be the first folder of its proj
 
 
 <!-- @trace
-source: idd-152-multi-session
+source: idd-152-fix2
 updated: 2026-12-27
 code:
   - README.md

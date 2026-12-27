@@ -51,7 +51,7 @@ Logos SHALL save an ordered list of project folders, each with a display name, a
 
 #### Scenario: The list cannot be saved
 
-- **WHEN** a project is added and the file cannot be written
+- **WHEN** a project is added or removed and the file cannot be written
 - **THEN** the list is unchanged and the failure is reported
 
 ##### Example: file that cannot be written
@@ -59,6 +59,12 @@ Logos SHALL save an ordered list of project folders, each with a display name, a
 - **GIVEN** a list with `/work/alpha` whose file cannot be written
 - **WHEN** `/work/beta` is added
 - **THEN** adding fails and the list is `/work/alpha`
+
+##### Example: removing a project with a session
+
+- **GIVEN** a list with `/work/alpha`, which has a running session, whose file cannot be written
+- **WHEN** `/work/alpha` is removed
+- **THEN** the session keeps running, and the list is `/work/alpha`
 
 #### Scenario: Changing the order
 
@@ -73,7 +79,7 @@ Logos SHALL save an ordered list of project folders, each with a display name, a
 
 
 <!-- @trace
-source: idd-152-fix1
+source: idd-152-fix2
 updated: 2026-12-27
 code:
   - README.md
@@ -82,7 +88,7 @@ code:
 ---
 ### Requirement: A project opens as the workspace
 
-The File menu and the sidebar SHALL list the saved projects, and choosing one SHALL show its sessions and its folder in the front window. A project without sessions SHALL get one when it is chosen. Open Workspace SHALL add the folder or workspace file it opens to the list and choose it; both need an account, because the sessions belong to one. Picking what is open already SHALL read it again, and picking nothing SHALL change nothing. Without a project, a window SHALL offer to open a folder and SHALL NOT start `claude`, which would work in the folder of the system Logos was started in. A project SHALL be removed from the list without touching the folder itself; when it has tabs in any account, the user SHALL agree first, and it leaves the list after their sessions have ended.
+The File menu and the sidebar SHALL list the saved projects, and choosing one SHALL show its sessions and its folder in the front window. A project without sessions SHALL get one when it is chosen. Open Workspace SHALL add the folder or workspace file it opens to the list and choose it; both need an account, because the sessions belong to one. Picking what is open already SHALL read it again, also when it could not be read before, and picking nothing SHALL change nothing. A project opened from the menu SHALL be seen in the sidebar, which then shows the projects; all windows share what the sidebar shows, and the files stay one click away. Without a project, a window SHALL offer to open a folder and SHALL NOT start `claude`, which would work in the folder of the system Logos was started in. A project SHALL be removed from the list without touching the folder itself; when it has tabs in any account, the user SHALL agree first, and it leaves the list after their sessions have ended.
 
 #### Scenario: Opening a project from the menu
 
@@ -117,8 +123,19 @@ The File menu and the sidebar SHALL list the saved projects, and choosing one SH
 - **WHEN** it is removed
 - **THEN** both sessions end and the list no longer has `Alpha`
 
+#### Scenario: Picking what could not be read
+
+- **WHEN** the user picks a workspace file again after repairing it
+- **THEN** its folders are shown
+
+##### Example: a workspace file that was repaired
+
+- **GIVEN** a workspace file that is not JSON was picked, and then written with the folder `alpha`
+- **WHEN** it is picked again
+- **THEN** the folder is shown
+
 <!-- @trace
-source: idd-152-fix1
+source: idd-152-fix2
 updated: 2026-12-27
 code:
   - README.md
