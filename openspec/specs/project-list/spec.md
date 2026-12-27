@@ -8,7 +8,7 @@ Defines the saved list of project folders and how a user opens one. It exists so
 
 ### Requirement: Project folders are kept in an ordered list
 
-Logos SHALL save an ordered list of project folders, each with a display name, and SHALL hold each folder at most once, also after loading a file that lists one twice. Paths that lead to one folder, through links or on a volume that ignores case, are the same folder. A `..` in a path is followed from where a link leads, as the file system does. Adding projects SHALL keep the existing entries and their order and append the new ones. The user SHALL be able to change the order in the sidebar. When the list cannot be saved, it SHALL stay as it was and the user SHALL be told. A saved list SHALL be replaced as a whole, so that a failure halfway does not damage it. When its file is a link that the user made, the file it leads to is replaced, as for the other settings that are saved outside an import.
+Logos SHALL save an ordered list of project folders, each with a display name, and SHALL hold each folder at most once, also after loading a file that lists one twice. Paths that lead to one folder, through links or on a volume that ignores case, are the same folder. A `..` in a path is followed from where a link leads, as the file system does. Adding projects SHALL keep the existing entries and their order and append the new ones. The user SHALL be able to change the order in the sidebar. Before a project with sessions is removed, Logos SHALL try to write the file, and SHALL end nothing when that fails; when writing fails only after they ended, the project and its tabs stay, and their conversations can be continued. When the list cannot be saved, it SHALL stay as it was and the user SHALL be told. A saved list SHALL be replaced as a whole, so that a failure halfway does not damage it. When its file is a link that the user made, the file it leads to is replaced, as for the other settings that are saved outside an import.
 
 #### Scenario: Adding projects to an existing list
 
@@ -79,7 +79,7 @@ Logos SHALL save an ordered list of project folders, each with a display name, a
 
 
 <!-- @trace
-source: idd-152-fix2
+source: idd-152-fix3
 updated: 2026-12-27
 code:
   - README.md
@@ -88,7 +88,7 @@ code:
 ---
 ### Requirement: A project opens as the workspace
 
-The File menu and the sidebar SHALL list the saved projects, and choosing one SHALL show its sessions and its folder in the front window. A project without sessions SHALL get one when it is chosen. Open Workspace SHALL add the folder or workspace file it opens to the list and choose it; both need an account, because the sessions belong to one. Picking what is open already SHALL read it again, also when it could not be read before, and picking nothing SHALL change nothing. A project opened from the menu SHALL be seen in the sidebar, which then shows the projects; all windows share what the sidebar shows, and the files stay one click away. Without a project, a window SHALL offer to open a folder and SHALL NOT start `claude`, which would work in the folder of the system Logos was started in. A project SHALL be removed from the list without touching the folder itself; when it has tabs in any account, the user SHALL agree first, and it leaves the list after their sessions have ended.
+The File menu and the sidebar SHALL list the saved projects, and choosing one SHALL show its sessions and its folder in the front window. A project without sessions SHALL get one when it is chosen. Open Workspace SHALL add the folder or workspace file it opens to the list and choose it; both need an account, because the sessions belong to one. When the list cannot be saved, the folder SHALL open all the same, with a notice, and the sidebar SHALL show it for as long as it has tabs. Picking what is open already SHALL read it again, also when it could not be read before, and picking nothing SHALL change nothing. A project opened from the menu SHALL be seen in the sidebar, which then shows the projects; all windows share what the sidebar shows, and the files stay one click away. Without a project, a window SHALL offer to open a folder and SHALL NOT start `claude`, which would work in the folder of the system Logos was started in. A project SHALL be removed from the list without touching the folder itself, also when there is no account; when it has tabs in any account, the user SHALL agree first, and it leaves the list after their sessions have ended.
 
 #### Scenario: Opening a project from the menu
 
@@ -135,7 +135,7 @@ The File menu and the sidebar SHALL list the saved projects, and choosing one SH
 - **THEN** the folder is shown
 
 <!-- @trace
-source: idd-152-fix2
+source: idd-152-fix3
 updated: 2026-12-27
 code:
   - README.md

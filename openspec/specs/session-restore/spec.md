@@ -54,6 +54,7 @@ Logos SHALL save the projects, tabs, panes, sizes, names, active tab and pane, f
 | ------------------- | ----------------------- |
 | half of a saved file | yes |
 | version 99 | yes |
+| an active project that is not in it | yes |
 | (no file) | nothing to keep |
 
 #### Scenario: The arrangement cannot be saved
@@ -69,7 +70,7 @@ Logos SHALL save the projects, tabs, panes, sizes, names, active tab and pane, f
 
 
 <!-- @trace
-source: idd-152-multi-session
+source: idd-152-fix3
 updated: 2026-12-27
 code:
   - README.md
@@ -121,7 +122,7 @@ code:
 ---
 ### Requirement: A conversation continues when its pane is shown
 
-After a relaunch, a pane SHALL continue its conversation when it is shown for the first time, in the folder it had. A pane that never had a conversation SHALL start a new one. When a pane cannot continue, it SHALL stay where it is and say why; it SHALL NOT start another conversation by itself. When the conversation is gone or open elsewhere, it SHALL offer to start a new one; when its folder is gone, where no `claude` can start, it SHALL offer to try again. Logos SHALL NOT start a second `claude` in a conversation that it knows to run in another pane of the same account. When it learns of that later, because the user goes there inside `claude` or because `claude` picked it for `--continue`, the pane SHALL say so for as long as both are in it. A pane that starts a new conversation SHALL be saved with the one before until there is a sign of the new one, so that nothing is lost when `claude` or Logos ends first.
+After a relaunch, a pane SHALL continue its conversation when it is shown for the first time, in the folder it had. A pane that never had a conversation SHALL start a new one. When a pane cannot continue, it SHALL stay where it is and say why; it SHALL NOT start another conversation by itself. When the conversation is gone or open elsewhere, it SHALL offer to start a new one; when its folder is gone, where no `claude` can start, it SHALL offer to try again. Logos SHALL NOT start a second `claude` in a conversation that it knows to run in another pane of the same account. When it learns of that later, because the user goes there inside `claude` or because `claude` picked it for `--continue`, the pane SHALL say so for as long as both are in it. A pane that starts a new conversation SHALL be saved with the one before until there is a sign of the new one, which is a report of `claude` or a transcript, and not a title, so that nothing is lost when `claude` or Logos ends first.
 
 #### Scenario: Panes after a relaunch
 
@@ -175,7 +176,7 @@ After a relaunch, a pane SHALL continue its conversation when it is shown for th
 
 
 <!-- @trace
-source: idd-152-fix2
+source: idd-152-fix3
 updated: 2026-12-27
 code:
   - README.md
@@ -184,7 +185,7 @@ code:
 ---
 ### Requirement: Users of an earlier version keep their workspace
 
-When there is no `sessions.json`, Logos SHALL make a project with one session from the workspace that was opened last, for the account of the first window.
+When there is no `sessions.json`, Logos SHALL make a project with one session from the workspace that was opened last, for the account of the first window. A settings folder given at launch starts without it, because that workspace belongs to the settings of the user.
 
 #### Scenario: First launch after the update
 
@@ -198,7 +199,7 @@ When there is no `sessions.json`, Logos SHALL make a project with one session fr
 - **THEN** there is one project, `/work/alpha`, with one tab of one pane in that folder
 
 <!-- @trace
-source: idd-152-multi-session
+source: idd-152-fix3
 updated: 2026-12-27
 code:
   - README.md

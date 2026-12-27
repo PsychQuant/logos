@@ -173,7 +173,7 @@ code:
 ---
 ### Requirement: The last-opened workspace is restored across launches
 
-Logos SHALL persist a single workspace locator identifying the last-opened workspace, where the locator is either a `.code-workspace` file path or a folder path. The workspace of each project SHALL be restored with its sessions; the persisted locator SHALL be used on the next launch only when no sessions are saved. When the account of the first window has no project and there is no locator, the folder Logos was started in SHALL be opened, unless it belongs to the system. On restore, a locator ending in the `.code-workspace` extension SHALL be read as a workspace file and any other locator SHALL be treated as an ad-hoc folder. A previously persisted plain-folder value SHALL restore as a one-root ad-hoc workspace without a separate migration step.
+Logos SHALL persist a single workspace locator identifying the last-opened workspace, where the locator is either a `.code-workspace` file path or a folder path. The workspace of each project SHALL be restored with its sessions; the persisted locator SHALL be used on the next launch only when no sessions are saved. When the account of the first window has no project and there is no locator, the folder Logos was started in SHALL be opened, unless it belongs to the system. No saved session SHALL start before it is clear which project the first window shows. On restore, a locator ending in the `.code-workspace` extension SHALL be read as a workspace file and any other locator SHALL be treated as an ad-hoc folder. A previously persisted plain-folder value SHALL restore as a one-root ad-hoc workspace without a separate migration step.
 
 #### Scenario: Workspace-file locator restores
 
@@ -208,9 +208,20 @@ Logos SHALL persist a single workspace locator identifying the last-opened works
 | (none) | `alpha` | `alpha` |
 | `beta` | `alpha` | `beta` |
 
+#### Scenario: Starting with a folder and a saved project
+
+- **WHEN** Logos is started with `--workspace` while another project is saved
+- **THEN** that folder is shown, and the saved project starts no `claude` until it is shown
+
+##### Example: another folder than the saved one
+
+- **GIVEN** `alpha` is saved with one tab
+- **WHEN** Logos is started with `--workspace` and `beta`
+- **THEN** one `claude` starts, in `beta`, and the one in `alpha` starts when `alpha` is chosen
+
 
 <!-- @trace
-source: idd-152-fix1
+source: idd-152-fix3
 updated: 2026-12-27
 code:
   - README.md
