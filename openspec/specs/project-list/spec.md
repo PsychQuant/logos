@@ -8,7 +8,7 @@ Defines the saved list of project folders and how a user opens one. It exists so
 
 ### Requirement: Project folders are kept in an ordered list
 
-Logos SHALL save an ordered list of project folders, each with a display name, and SHALL hold each folder at most once, also after loading a file that lists one twice. Paths that lead to one folder, through links or on a volume that ignores case, are the same folder. A `..` in a path is followed from where a link leads, as the file system does. Adding projects SHALL keep the existing entries and their order and append the new ones. When the list cannot be saved, it SHALL stay as it was and the user SHALL be told.
+Logos SHALL save an ordered list of project folders, each with a display name, and SHALL hold each folder at most once, also after loading a file that lists one twice. Paths that lead to one folder, through links or on a volume that ignores case, are the same folder. A `..` in a path is followed from where a link leads, as the file system does. Adding projects SHALL keep the existing entries and their order and append the new ones. When the list cannot be saved, it SHALL stay as it was and the user SHALL be told. A saved list SHALL be replaced as a whole, so that a failure halfway does not damage it.
 
 #### Scenario: Adding projects to an existing list
 
@@ -62,11 +62,11 @@ Logos SHALL save an ordered list of project folders, each with a display name, a
 
 
 <!-- @trace
-source: idd-130-fix3
+source: idd-130-fix4
 updated: 2026-12-27
 code:
-  - README.md
   - Package.swift
+  - README.md
 -->
 
 ---

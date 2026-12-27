@@ -148,7 +148,7 @@ code:
 ---
 ### Requirement: Secrets are not read
 
-Logos SHALL ask the database only for the values it can import, by name, and only when they have the type of that setting, so that no other value leaves the query. Of an object or a list it SHALL take only the entries it uses, of a project it imports only the path and the name, and of any other project only that it is remote or hidden. Of the bold weight, which it can only report, it SHALL take only that it is set. The settings file is one text and is parsed as a whole; of its values Logos SHALL keep only those it can import and that are allowed. Logos SHALL NOT show, log or save the value of any other Orca setting. Settings that are not imported SHALL be reported by name and reason only. A setting whose name contains `cookie`, `token`, `secret`, `password`, `credential`, `apikey` or `defaultenv`, in any case, SHALL be reported as one that can hold secrets, and not as a missing feature. The arguments for `claude` are imported as the user wrote them and are shown in full in the preview, where they can be turned off. Logos SHALL NOT claim to recognize a secret that the user typed into them as plain text.
+Logos SHALL ask the database only for the values it can import, by name, and only when they have the type of that setting, so that no other value leaves the query. Of an object or a list it SHALL take only the entries it uses, of the custom themes only those that a slot names, of a project it imports only the path and the name, and of any other project only that it is remote or hidden. Of the bold weight, which it can only report, it SHALL take only that it is set. The settings file is one text and is parsed as a whole; of its values Logos SHALL keep only those it can import and that are allowed. Logos SHALL NOT show, log or save the value of any other Orca setting. Settings that are not imported SHALL be reported by name and reason only. A setting whose name contains `cookie`, `token`, `secret`, `password`, `credential`, `apikey` or `defaultenv`, in any case, SHALL be reported as one that can hold secrets, and not as a missing feature. The arguments for `claude` are imported as the user wrote them and are shown in full in the preview, where they can be turned off. Logos SHALL NOT claim to recognize a secret that the user typed into them as plain text.
 
 #### Scenario: Secrets beside ordinary settings
 
@@ -169,11 +169,11 @@ Logos SHALL ask the database only for the values it can import, by name, and onl
 
 
 <!-- @trace
-source: idd-130-fix3
+source: idd-130-fix4
 updated: 2026-12-27
 code:
-  - README.md
   - Package.swift
+  - README.md
 -->
 
 ---
@@ -220,7 +220,7 @@ code:
 ---
 ### Requirement: The settings file wins over the database
 
-For a setting present in both sources, Logos SHALL use the settings file. It SHALL accept both the published names and the older internal names. The published name wins, and the older one counts only when the published one is absent or its value is not allowed, as in Orca. A settings file with nothing but white space holds no settings, as in Orca; any other settings file that cannot be parsed SHALL stop the import. Beside comments and trailing commas, the other notations of JSON5 are read too. Settings without a published name (the Option key, the color overrides and the custom themes) SHALL come from the database only. The settings file SHALL NOT supply the `claude` command, its arguments or projects. Names in the file that are not imported SHALL be reported like those in the database.
+For a setting present in both sources, Logos SHALL use the settings file. It SHALL accept both the published names and the older internal names. The published name wins, and the older one counts only when the published one is absent or its value is not allowed, as in Orca. A settings file with nothing but white space holds no settings, as in Orca; any other settings file that cannot be parsed SHALL stop the import. Beside comments and trailing commas, the other notations of JSON5 are read too. Settings without a published name (the Option key, the color overrides and the custom themes) SHALL come from the database only. The settings file SHALL NOT supply the `claude` command, its arguments or projects, and SHALL be reported as the reason when it names them. Names in the file that are not imported SHALL be reported like those in the database.
 
 #### Scenario: Setting present in both sources
 
@@ -267,49 +267,23 @@ The database holds font size 12 in every row.
 
 ##### Example: names in the report
 
-- **GIVEN** a database with `minimap`, and a settings file with `editor.minimap`, `some.token` and `agentCmdOverrides`
+- **GIVEN** a database with `minimap`, and a settings file with `editor.minimap`, `some.token`, `agentCmdOverrides` and `repos`
 - **WHEN** the settings are read
-- **THEN** `editor.minimap` and `minimap` are listed as settings Logos has nothing for, `some.token` as able to hold secrets, and `agentCmdOverrides` as not taken from the file
+- **THEN** `editor.minimap` and `minimap` are listed as settings Logos has nothing for, `some.token` as able to hold secrets, and `agentCmdOverrides` and `repos` as not taken from the file
 
 
 <!-- @trace
-source: idd-130-fix2
+source: idd-130-fix4
 updated: 2026-12-27
 code:
-  - Sources/LogoSwitch/RealPath.swift
-  - Sources/Logos/App/WindowRoot.swift
-  - Sources/Logos/Models/AdvancedSettings.swift
-  - Sources/Logos/Models/ArgumentLines.swift
-  - Sources/Logos/Models/OrcaImportModel.swift
-  - Sources/Logos/Models/ProjectList.swift
-  - Sources/Logos/Models/TerminalAppearance.swift
-  - Sources/Logos/Services/SettingsBatch.swift
-  - Sources/Logos/Views/MainArea/TerminalPaneView.swift
-  - Sources/Logos/Views/Settings/AdvancedSettingsTab.swift
-  - Sources/Logos/Views/Settings/OrcaImportView.swift
-  - Sources/LogosOrcaImport/OrcaCommandLine.swift
-  - Sources/LogosOrcaImport/OrcaProfileDatabase.swift
-  - Sources/LogosOrcaImport/OrcaSettingName.swift
-  - Sources/LogosOrcaImport/OrcaSettings.swift
-  - Sources/LogosOrcaImport/OrcaSettingsFile.swift
-  - Sources/LogosOrcaImport/OrcaSettingsReader.swift
-  - Sources/LogosOrcaImport/OrcaStoredSettings.swift
-  - Sources/LogosOrcaImport/OrcaValue.swift
-  - Tests/LogosOrcaImportTests/OrcaCommandLineTests.swift
-  - Tests/LogosOrcaImportTests/OrcaLocationsTests.swift
-  - Tests/LogosOrcaImportTests/OrcaProfileDatabaseTests.swift
-  - Tests/LogosOrcaImportTests/OrcaSettingsTests.swift
-  - Tests/LogosOrcaImportTests/OrcaTerminalThemesTests.swift
-  - Tests/LogosTests/AdvancedSettingsTests.swift
-  - Tests/LogosTests/OrcaImportModelTests.swift
-  - Tests/LogosTests/ProjectListTests.swift
-  - Tests/LogosTests/TerminalConfigTests.swift
+  - Package.swift
+  - README.md
 -->
 
 ---
 ### Requirement: Only valid values are imported
 
-Logos SHALL check each value against the range Orca documents for it. A value of the wrong type or outside its range SHALL be reported as not imported and SHALL NOT stop the import. A value of `null` SHALL count as a setting that is not set.
+Logos SHALL check each value against the range Orca documents for it. A value of the wrong type or outside its range SHALL be reported as not imported and SHALL NOT stop the import. A value of `null` SHALL count as a setting that is not set. A comma inside the quotes of a font name is part of the name.
 
 #### Scenario: Values outside their range
 
@@ -347,37 +321,11 @@ Logos SHALL check each value against the range Orca documents for it. A value of
 
 
 <!-- @trace
-source: idd-130-fix2
+source: idd-130-fix4
 updated: 2026-12-27
 code:
-  - Sources/LogoSwitch/RealPath.swift
-  - Sources/Logos/App/WindowRoot.swift
-  - Sources/Logos/Models/AdvancedSettings.swift
-  - Sources/Logos/Models/ArgumentLines.swift
-  - Sources/Logos/Models/OrcaImportModel.swift
-  - Sources/Logos/Models/ProjectList.swift
-  - Sources/Logos/Models/TerminalAppearance.swift
-  - Sources/Logos/Services/SettingsBatch.swift
-  - Sources/Logos/Views/MainArea/TerminalPaneView.swift
-  - Sources/Logos/Views/Settings/AdvancedSettingsTab.swift
-  - Sources/Logos/Views/Settings/OrcaImportView.swift
-  - Sources/LogosOrcaImport/OrcaCommandLine.swift
-  - Sources/LogosOrcaImport/OrcaProfileDatabase.swift
-  - Sources/LogosOrcaImport/OrcaSettingName.swift
-  - Sources/LogosOrcaImport/OrcaSettings.swift
-  - Sources/LogosOrcaImport/OrcaSettingsFile.swift
-  - Sources/LogosOrcaImport/OrcaSettingsReader.swift
-  - Sources/LogosOrcaImport/OrcaStoredSettings.swift
-  - Sources/LogosOrcaImport/OrcaValue.swift
-  - Tests/LogosOrcaImportTests/OrcaCommandLineTests.swift
-  - Tests/LogosOrcaImportTests/OrcaLocationsTests.swift
-  - Tests/LogosOrcaImportTests/OrcaProfileDatabaseTests.swift
-  - Tests/LogosOrcaImportTests/OrcaSettingsTests.swift
-  - Tests/LogosOrcaImportTests/OrcaTerminalThemesTests.swift
-  - Tests/LogosTests/AdvancedSettingsTests.swift
-  - Tests/LogosTests/OrcaImportModelTests.swift
-  - Tests/LogosTests/ProjectListTests.swift
-  - Tests/LogosTests/TerminalConfigTests.swift
+  - Package.swift
+  - README.md
 -->
 
 ---
@@ -425,20 +373,21 @@ Logos SHALL turn the selected Orca theme of each slot into colors, from the buil
 | (empty) | red | (not set) | (not set) | `terminalColorOverrides` |
 | (not set) | (not set) | (not set) | red | `terminalColorOverridesLight` |
 | (not set) | red | `Builtin Tango Light` | (not set) | (nothing, the light slot uses them) |
+| (not set) | red, marked as split | `Builtin Tango Light` | the same red | `terminalColorOverrides` |
 
 
 <!-- @trace
-source: idd-130-fix3
+source: idd-130-fix4
 updated: 2026-12-27
 code:
-  - README.md
   - Package.swift
+  - README.md
 -->
 
 ---
 ### Requirement: The claude command is imported without a shell
 
-Logos SHALL split the `claude` command and default arguments of Orca into a program and arguments without running a shell, with the words a shell would make of them. It SHALL expand only `~` alone or before `/` at the start of a word. It SHALL refuse a text whose meaning depends on a shell, a command that begins with an environment variable, also when that word is quoted, a command whose program starts another one, options that name one session or run `claude` without a terminal (`--session-id`, `--resume`, `-r`, `--continue`, `-c`, `--print`, `-p`), a `--` that ends the options, because Logos adds options of its own after them, and settings written inline as JSON, that is, an argument or its value after `=` that starts with `{` or `[`, because they can hold secrets. The programs that start another one are the shells `sh`, `bash`, `zsh`, `dash`, `ksh`, `csh`, `tcsh` and `fish`, and `env`, `nice`, `nohup`, `time`, `timeout`, `caffeinate`, `arch`, `sudo`, `doas`, `xargs`, `exec`, `command`, `eval`, `noglob` and `nocorrect`. Their names count in any case, and also when the program is a link that leads to one of them. This list cannot be complete, so a program whose name does not begin with `claude` SHALL also be refused when one of its arguments assigns a variable (`NAME=value`) or names a program of the list. A line break inside quotes is part of an argument. A refused text SHALL be reported as not imported.
+Logos SHALL split the `claude` command and default arguments of Orca into a program and arguments without running a shell, with the words a shell would make of them. It SHALL expand only `~` alone or before `/` at the start of a word. It SHALL refuse a text whose meaning depends on a shell, a command that begins with an environment variable, also when that word is quoted, a command whose program starts another one, options that name one session or run `claude` without a terminal (`--session-id`, `--resume`, `-r`, `--continue`, `-c`, `--print`, `-p`), a `--` that ends the options, because Logos adds options of its own after them, and settings written inline as JSON, that is, an argument or its value after `=` that starts with `{` or `[`, because they can hold secrets. The programs that start another one are the shells `sh`, `bash`, `zsh`, `dash`, `ksh`, `csh`, `tcsh` and `fish`, and `env`, `nice`, `nohup`, `time`, `timeout`, `caffeinate`, `arch`, `sudo`, `doas`, `xargs`, `exec`, `command`, `eval`, `noglob` and `nocorrect`. Their names count in any case, and also when the program is a link that leads to one of them. This list cannot be complete, so a program whose name does not begin with `claude` SHALL also be refused when one of its arguments assigns a variable (`NAME=value`) or names a program of the list. A line break inside quotes is part of an argument. A refused text SHALL be reported as not imported with the reason that applies. When the command is refused, or its program is not on this Mac, the arguments in the command SHALL NOT be imported either; the default arguments are a setting of their own.
 
 #### Scenario: Splitting a command
 
@@ -517,11 +466,11 @@ Logos SHALL split the `claude` command and default arguments of Orca into a prog
 
 
 <!-- @trace
-source: idd-130-fix3
+source: idd-130-fix4
 updated: 2026-12-27
 code:
-  - README.md
   - Package.swift
+  - README.md
 -->
 
 ---
@@ -584,7 +533,7 @@ code:
 ---
 ### Requirement: Changes are previewed before anything is applied
 
-Logos SHALL show the current and the new value of every setting the import would change, and SHALL change nothing until the user applies the preview. Values equal to the current ones SHALL NOT be listed, and the two values of a listed change SHALL NOT read the same: arguments are quoted where their boundaries would be unclear, palettes of one name say how many colors differ, projects show their folder, and values that would still read the same are marked as different. A different program for `claude` restarts the open sessions once applied, and the preview SHALL say so. Every change SHALL be selected at first except permission bypass. Applying a change SHALL set only what Orca has a value for: settings edited after the preview was built, also the other direction of the padding, keep their values. A preview SHALL also be applicable with nothing selected, which saves nothing and shows the report.
+Logos SHALL show the current and the new value of every setting the import would change, and SHALL change nothing until the user applies the preview. Values equal to the current ones SHALL NOT be listed, and the two values of a listed change SHALL NOT read the same: arguments are quoted where their boundaries would be unclear, palettes of one name say how many colors differ, projects show their folder, and values that would still read the same are marked as different. A different program for `claude` restarts the open sessions once applied, and the preview SHALL say so. Every change SHALL be selected at first except permission bypass. Applying a change SHALL set only the values that the preview shows as different: settings edited after the preview was built, also the other direction of the padding, keep their values. A preview SHALL also be applicable with nothing selected or without any difference, which saves nothing and shows the report.
 
 #### Scenario: Building the preview
 
@@ -648,6 +597,17 @@ Logos SHALL show the current and the new value of every setting the import would
 - **WHEN** the preview is applied
 - **THEN** no settings file is written, and the report lists the permission bypass as not selected
 
+#### Scenario: Projects that are known already
+
+- **WHEN** Orca has another name for a folder that is in the list
+- **THEN** the list keeps its name, and the report says how many projects this concerns
+
+##### Example: one folder under another name
+
+- **GIVEN** a list with `/work/a` named `Alpha` and `/work/b` named `B`, and the projects `/work/a` named `Work A` and `/work/b` named `B` in Orca
+- **WHEN** the preview is built
+- **THEN** it has no change, and the report says that 1 project is in the list under another name
+
 #### Scenario: Slot without a palette
 
 - **WHEN** Orca is set to use no theme for a slot that has a palette in Logos
@@ -661,17 +621,17 @@ Logos SHALL show the current and the new value of every setting the import would
 
 
 <!-- @trace
-source: idd-130-fix3
+source: idd-130-fix4
 updated: 2026-12-27
 code:
-  - README.md
   - Package.swift
+  - README.md
 -->
 
 ---
 ### Requirement: The import is applied completely or not at all
 
-Logos SHALL prepare the new files completely before it replaces the first one, and SHALL change the settings in effect only after all files are replaced. When a file cannot be prepared or replaced, it SHALL put the files it replaced back and report the failure. When a file cannot be put back either, it SHALL name the files that hold imported values instead of saying that nothing was changed. When a settings file that the import would write is a symbolic link, nothing SHALL be saved and the user SHALL be told which file it is: where a link leads can be a file of Orca, another settings file, or a place that does not exist yet. A replaced file SHALL keep its permissions and access list, and a file that the import creates SHALL be readable by the user only, before anything is written to it. Being killed between two replacements is not covered.
+Logos SHALL prepare the new files completely before it replaces the first one, and SHALL change the settings in effect only after all files are replaced. When a file cannot be prepared or replaced, it SHALL put the files it replaced back and report the failure. When a file cannot be put back either, it SHALL name the files that hold imported values instead of saying that nothing was changed. When a settings file that the import would write is a symbolic link, nothing SHALL be saved and the user SHALL be told which file it is: where a link leads can be a file of Orca, another settings file, or a place that does not exist yet. A replaced file SHALL keep its permissions and access list, and a file that the import creates SHALL be readable by the user only, before anything is written to it, also when its folder hands down an access list. Being killed between two replacements is not covered.
 
 #### Scenario: Saving fails partway
 
@@ -707,9 +667,9 @@ Logos SHALL prepare the new files completely before it replaces the first one, a
 - **THEN** the import reports that `terminal.json` is a link, and the link, the place it leads to and the settings in effect are unchanged
 
 <!-- @trace
-source: idd-130-fix3
+source: idd-130-fix4
 updated: 2026-12-27
 code:
-  - README.md
   - Package.swift
+  - README.md
 -->
