@@ -58,6 +58,8 @@ Logos SHALL save the projects, tabs, panes, sizes, names, active tab and pane, f
 | one project twice | yes |
 | a pane without a size | yes |
 | an active pane hidden by another one | yes |
+| a conversation that is not an id | yes |
+| one id for two borders | yes |
 | (no file) | nothing to keep |
 
 #### Scenario: The arrangement cannot be saved
@@ -73,7 +75,7 @@ Logos SHALL save the projects, tabs, panes, sizes, names, active tab and pane, f
 
 
 <!-- @trace
-source: idd-152-fix5
+source: idd-152-fix6
 updated: 2026-12-27
 code:
   - README.md
@@ -125,7 +127,7 @@ code:
 ---
 ### Requirement: A conversation continues when its pane is shown
 
-After a relaunch, a pane SHALL continue its conversation when it is shown for the first time, in the folder it had. A pane that never had a conversation SHALL start a new one, or the one that the saved arguments name. When a pane cannot continue, it SHALL stay where it is and say why; it SHALL NOT start another conversation by itself. When the conversation is gone or open elsewhere, it SHALL offer to start a new one; when its folder is gone, where no `claude` can start, it SHALL offer to try again. Logos SHALL NOT start a second `claude` in a conversation that it knows to run in another pane of the same account. When it learns of that later, because the user goes there inside `claude` or because `claude` picked it for `--continue`, the pane SHALL say so for as long as both are in it. A pane that starts a new conversation SHALL be saved with the one before until there is a sign of the new one, which is a report of `claude` or a transcript, which there is from the first message on, and not a title, so that nothing is lost when `claude` or Logos ends first. The id of the new one SHALL be saved beside it, and when there is a transcript of it at the next start, the pane SHALL be in the new one.
+After a relaunch, a pane SHALL continue its conversation when it is shown for the first time, in the folder it had. A pane that never had a conversation SHALL start a new one, or the one that the saved arguments name. When a pane cannot continue, it SHALL stay where it is and say why; it SHALL NOT start another conversation by itself. When the conversation is gone or open elsewhere, it SHALL offer to start a new one; when its folder is gone, where no `claude` can start, it SHALL offer to try again. Logos SHALL NOT start a second `claude` in a conversation that it knows to run in another pane of the same account. When it learns of that later, because the user goes there inside `claude` or because `claude` picked it for `--continue`, the pane SHALL say so for as long as both are in it. A pane that starts a new conversation SHALL be saved with the one before until there is a sign of the new one, which is a report of `claude` or a transcript that is not empty, which there is from the first message on, and not a title, so that nothing is lost when `claude` or Logos ends first. The id of the new one SHALL be saved beside it, and when there is a transcript of it at the next start, the pane SHALL be in the new one. When the user changes the conversation inside `claude` and Logos ends before it saw that, within a second or so, the pane is in the one before; the other can be reached with `/resume`.
 
 #### Scenario: Panes after a relaunch
 
@@ -191,7 +193,7 @@ After a relaunch, a pane SHALL continue its conversation when it is shown for th
 
 
 <!-- @trace
-source: idd-152-fix5
+source: idd-152-fix6
 updated: 2026-12-27
 code:
   - README.md

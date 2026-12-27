@@ -37,7 +37,7 @@ code:
 ---
 ### Requirement: A session runs whether or not it is shown
 
-A pane SHALL start its `claude` when it is shown for the first time, or, when none was found then, once imported settings say where it is, and SHALL keep the same `claude` and the same terminal from then on, also while its tab, its project or its window is not shown. When a window that shows the pane again has the same size, the terminal SHALL show what arrived in the meantime. While a session runs, Logos SHALL ask macOS not to slow it down in the background, and SHALL NOT keep the Mac from sleeping.
+A pane SHALL start its `claude` when it is shown for the first time, or, when none was found then, once imported settings say where it is or it is shown again, and SHALL keep the same `claude` and the same terminal from then on, also while its tab, its project or its window is not shown. When a window that shows the pane again has the same size, the terminal SHALL show what arrived in the meantime. While a session runs, Logos SHALL ask macOS not to slow it down in the background, and SHALL NOT keep the Mac from sleeping.
 
 #### Scenario: Moving between tabs
 
@@ -74,7 +74,7 @@ A pane SHALL start its `claude` when it is shown for the first time, or, when no
 
 
 <!-- @trace
-source: idd-152-fix5
+source: idd-152-fix6
 updated: 2026-12-27
 code:
   - README.md
@@ -83,7 +83,7 @@ code:
 ---
 ### Requirement: Closing a session ends its claude
 
-Closing a pane, a tab or a project's sessions SHALL end every `claude` in it, ask it to stop first and force it when it is still there five seconds later, and give back its share of the account's gateway. Sessions of one account SHALL share one gateway, which stops with the last of them. Closing one whose `claude` runs SHALL ask first; closing one that has not started or has ended SHALL NOT. A `claude` that cannot be ended SHALL still count as running, and none SHALL start in its pane until it is gone. Quitting Logos SHALL end all sessions, and SHALL take ten seconds at most, or five when none runs. A pane whose `claude` ends by itself SHALL say so, with the exit code when it is not zero, or that a signal ended it.
+Closing a pane, a tab or a project's sessions SHALL end every `claude` in it, ask it to stop first and force it when it is still there five seconds later, and give back its share of the account's gateway. Sessions of one account SHALL share one gateway, which stops with the last of them. Closing one whose `claude` runs SHALL ask first; closing one that has not started or has ended SHALL NOT. A `claude` that cannot be ended SHALL still count as running, and none SHALL start in its pane until it is gone. Quitting Logos SHALL end all sessions, and SHALL take ten seconds at most, or five when none runs. A pane whose `claude` ends by itself SHALL say so, with the exit code when it is not zero, or that a signal ended it. Escape SHALL then close that pane, like its Close button, and not the window.
 
 #### Scenario: Closing a running session
 
@@ -132,7 +132,7 @@ Closing a pane, a tab or a project's sessions SHALL end every `claude` in it, as
 
 
 <!-- @trace
-source: idd-152-fix1
+source: idd-152-fix6
 updated: 2026-12-27
 code:
   - README.md
