@@ -13,10 +13,12 @@ enum SettingsDirectory {
     }
 
     /// #27: a UI test (`--ui-testing`) gets a new folder for each launch, so that a crash halfway
-    /// cannot leave its settings to the user either. `nil` is the folder of the user.
+    /// cannot leave its settings to the user either. So does an app that hosts unit tests (#152).
+    /// `nil` is the folder of the user.
     static let ofThisRun: String? = {
         if let requested = requested(by: CommandLine.arguments) { return requested }
-        guard CommandLine.arguments.contains("--ui-testing") else { return nil }
+        guard CommandLine.arguments.contains("--ui-testing")
+                || HostedTestEnvironment.isHostedUnitTesting() else { return nil }
         let directory = NSTemporaryDirectory()
             + "logos-uitesting-settings-\(ProcessInfo.processInfo.processIdentifier)"
         try? FileManager.default.removeItem(atPath: directory)  // clean slate each launch

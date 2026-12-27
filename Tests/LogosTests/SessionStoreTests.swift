@@ -232,6 +232,19 @@ final class SessionStoreTests {
         #expect(store.activity == nil)
     }
 
+    // spectra-scenario: orca-settings-import / Another program for claude / another program
+    @Test("another program")
+    func anotherProgram() async throws {
+        let a = try bench.account("a")
+        store.openProject(at: try bench.folder("alpha"), in: a)
+        await bench.show(a)
+        bench.settings.claudePathOverride = "/opt/claude-next"
+        store.addTab(in: a)
+        await bench.show(a)
+        #expect(bench.terminals.map(\.started?.executablePath) == ["/bin/claude", "/opt/claude-next"])
+        #expect(bench.terminals[0].requests.isEmpty)
+    }
+
     @Test("quitting ends every session and keeps the arrangement")
     func quitting() async throws {
         let a = try bench.account("a"), b = try bench.account("b"), alpha = try bench.folder("alpha")

@@ -171,7 +171,7 @@ struct OrcaImportModelTests {
         ]
         let model = logos.model(orca { $0.program = name }, programs: programs)
         #expect(model.changes.map(\.id) == [.claudeProgram])
-        #expect(model.changes.first?.note == "Open sessions restart with this program.")
+        #expect(model.changes.first?.note == "Open sessions keep the program they started with.")
         model.apply()
         #expect(logos.advanced.claudePathOverride == "/opt/claude-next")
     }

@@ -27,6 +27,7 @@
 - [ ] 5.1 [after: 3.2] Deliver "The status bar and usage window describe the sessions"; verification: `StatusLineChannelTests` cover the example "200,000 and 1,000,000" and `SessionStoreTests` the example "counting"
 - [ ] 5.2 [after: 3.2] Deliver "Removing an account ends its sessions first"; verification: `AccountRemovalTests` cover the example "order of the steps"
 - [ ] 5.3 [after: 2.2, 1.3] Save the arrangement and end all sessions when Logos quits; verification: after quitting the running app, no `claude` or gateway it started is left
+- [ ] 5.4 [after: 2.2] Deliver the changed "Changes are previewed before anything is applied"; verification: `SessionStoreTests` cover the example "another program"
 
 ## 6. Tests and documents
 

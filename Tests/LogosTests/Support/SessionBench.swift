@@ -127,7 +127,7 @@ final class SessionBench {
                 settings: settings,
                 gateways: gateways,
                 reports: ConversationReports(directory: directory + "/reports"),
-                program: { "/bin/claude" },
+                program: { [settings] in settings.claudePathOverride ?? "/bin/claude" },
                 baseEnvironment: { ["PATH": "/bin"] },
                 makeTerminal: { [knobs] in
                     let terminal = knobs.makeTerminal()

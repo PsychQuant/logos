@@ -60,22 +60,6 @@ final class ViewSnapshotTests: XCTestCase {
     }
 
     @MainActor
-    func test_terminalExitedOverlay_cleanExit() {
-        snapshot(
-            TerminalExitedOverlay(exitCode: 0, isAbnormal: false, onRestart: {}, onClose: {}),
-            width: 400, height: 300
-        )
-    }
-
-    @MainActor
-    func test_terminalExitedOverlay_abnormal() {
-        snapshot(
-            TerminalExitedOverlay(exitCode: 137, isAbnormal: true, onRestart: {}, onClose: {}),
-            width: 400, height: 300
-        )
-    }
-
-    @MainActor
     func test_accountRow_active() {
         snapshot(
             AccountRow(

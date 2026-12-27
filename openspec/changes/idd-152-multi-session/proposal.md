@@ -30,11 +30,12 @@ A Logos window hosts one `claude`. Working on a second project means leaving the
 - `workspace`: a session keeps the folder it was made for, and the last workspace is only used when no sessions are saved
 - `project-list`: opening a folder adds it to the list, and a project opens in the window it was chosen in
 - `lifecycle-observability`: the smoke test uses its own settings folder
+- `orca-settings-import`: another program for `claude` is used by new sessions, and open ones go on
 
 ## Impact
 
 - New folders `Sources/Logos/Sessions` and `Sources/Logos/Views/Sessions`
 - `Sources/Logos/Terminal/SwiftTermView.swift`, `Sources/Logos/Terminal/StreamTee.swift`, `Sources/Logos/Views/MainArea`, `Sources/Logos/Views/Sidebar`, `Sources/Logos/Views/ActivityBar`, `Sources/Logos/Views/StatusBar`, `Sources/Logos/Views/AccountSwitcher`, `Sources/Logos/Views/Usage`
-- `Sources/Logos/App`, `Sources/Logos/Models/ProjectList.swift`, `Sources/Logos/Services/StatusLineChannel.swift`, `Tests/LogosSmokeTests/SmokeTests.swift`
+- `Sources/Logos/App`, `Sources/Logos/Models/ProjectList.swift`, `Sources/Logos/Models/OrcaImportModel.swift`, `Sources/Logos/Services/FileWatcher.swift`, `Sources/Logos/Services/ClaudeUsageReader.swift`, `Sources/Logos/Services/StatusLineChannel.swift`, `Tests/LogosSmokeTests/SmokeTests.swift`
 - New file `sessions.json` in the Logos settings folder
 - No new package dependency

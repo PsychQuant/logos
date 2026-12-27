@@ -340,7 +340,7 @@ final class OrcaImportModel: Identifiable {
         guard path != old else { return [] }
         return [Change(
             id: .claudeProgram, title: "Program for claude", current: old ?? "(none)", new: path,
-            note: "Open sessions restart with this program."
+            note: "Open sessions keep the program they started with."
         ) { $0.launch.claudePath = path }]
     }
 
