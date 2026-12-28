@@ -8,7 +8,7 @@ Defines what a download of Logos contains and what it has to pass before it may 
 
 ### Requirement: A download holds everything it needs
 
-The app in a download SHALL run on Apple silicon and on Intel with macOS 15 or later, and SHALL state 15.0 as the lowest version, also in the program for each processor. It SHALL need no library that macOS does not bring, and SHALL look for libraries in no folder but that of the system. It SHALL contain the resources of the packages it is made of, among them the shaders of the terminal and the highlighter and themes of the code viewer, in the place where the package looks for them, its icon, and the licence of Logos and of everything it brings along. What a build leaves beside the resources and the app does not use, such as the list of files that the shaders were made from, SHALL NOT be put into it. An app for development SHALL be put together the same way. No file in it SHALL contain a path below `/Users/`. The check SHALL look at the program for each processor by itself, and SHALL fail when it cannot look.
+The app in a download SHALL run on Apple silicon and on Intel with macOS 15 or later, and SHALL state 15.0 as the lowest version, also in the program for each processor. It SHALL need no library that macOS does not bring, and SHALL look for libraries in no folder but that of the system. It SHALL contain the resources of the packages it is made of, among them the shaders of the terminal and the highlighter and themes of the code viewer, in the place where the package looks for them, its icon, and the licence of Logos and of everything it brings along. `Shaders.dat`, the list of files that the shaders were made from, which Xcode 26 leaves among the resources, SHALL NOT be put into it. An app for development SHALL be put together the same way. No file in it SHALL contain a path below `/Users/`. The check SHALL look at the program for each processor by itself, and SHALL fail when it cannot look.
 
 #### Scenario: An app that is not complete
 
@@ -30,7 +30,7 @@ The app in a download SHALL run on Apple silicon and on Intel with macOS 15 or l
 
 - **GIVEN** a build with `Shaders.dat` in the bundle of `SwiftTerm`, which names a folder below `/Users/`
 - **WHEN** the app is put together and signed
-- **THEN** it passes the check
+- **THEN** it passes the check and does not contain that file
 
 ---
 ### Requirement: The signature is that of the release
