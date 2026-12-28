@@ -92,9 +92,9 @@ private func fakeDescriptor(
         let process = GatewayProcess(
             descriptor: fakeDescriptor(accountID: "ACC-CRASH", port: port, idleSeconds: 1))
         try await process.start(readinessTimeout: .seconds(20))
-        #expect(await process.launchCount == 1)
 
         // Child self-exits at ~1s; first backoff step is 1s; then a fresh start.
+        // On a slow Mac that can happen before start() returns.
         let deadline = ContinuousClock.now.advanced(by: .seconds(20))
         while await process.launchCount < 2 && ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(100))

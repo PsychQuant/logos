@@ -158,7 +158,7 @@ import Testing
     @Test func pendingSwitchReturnsAfterChildExitEvenIfDescendantKeepsPipeOpen() async throws {
         let fake = try FakeCswap(script: #"""
             /bin/sleep 0.20
-            /bin/sleep 2 &
+            /bin/sleep 20 &
             printf 'complete'
             """#)
         defer { withExtendedLifetime(fake) {} }
@@ -166,7 +166,8 @@ import Testing
         let start = ContinuousClock.now
         let result = try await client.perform(.switchAccount(7))
         #expect(result.data == Data("complete".utf8))
-        #expect(ContinuousClock.now - start < .seconds(1.5))
+        // Before the descendant ends, with room for a slow Mac.
+        #expect(ContinuousClock.now - start < .seconds(15))
     }
 
     @Test func pendingSwitchCannotWaitIndefinitelyForDescendantOutput() async throws {
