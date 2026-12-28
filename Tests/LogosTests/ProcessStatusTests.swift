@@ -10,7 +10,8 @@ struct ProcessStatusTests {
     /// Ends a real process, so that the status is what the system makes of it.
     private func status(of script: String) throws -> Int32 {
         var pid: pid_t = 0
-        var arguments = ["/bin/sh", "-c", script].map { strdup($0) } + [nil]
+        var arguments: [UnsafeMutablePointer<CChar>?] = ["/bin/sh", "-c", script].map { strdup($0) }
+        arguments.append(nil)
         defer { arguments.forEach { free($0) } }
         try #require(posix_spawn(&pid, "/bin/sh", nil, nil, &arguments, nil) == 0)
         var status: Int32 = 0
