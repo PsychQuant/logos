@@ -172,9 +172,8 @@ import Testing
     @Test func pendingSwitchCannotWaitIndefinitelyForDescendantOutput() async throws {
         let fake = try FakeCswap(script: #"""
             /bin/sleep 0.20
-            (
-              for i in {1..100}; do printf ' '; /bin/sleep 0.01; done
-            ) &
+            # Without a pause, which can be long on a busy Mac and would end the output.
+            ( SECONDS=0; while [ "$SECONDS" -lt 5 ]; do printf ' '; done ) &
             printf 'complete'
             """#)
         defer { withExtendedLifetime(fake) {} }
