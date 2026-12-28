@@ -43,6 +43,7 @@ struct LimitChangeTests {
         }
     }
 
+    // spectra-scenario: switcher-usage-limits / Save and reset
     @Test func globalSettingsAreVerifiedEvenWhenProcessReturnsSuccess() async throws {
         let examples: [(String, String?, ScriptedCswap.Step, ManagementResult)] = [
             ("autoswitch.threshold", "85", config(85,custom:true), .completed),

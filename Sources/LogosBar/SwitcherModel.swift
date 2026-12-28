@@ -315,7 +315,8 @@ final class SwitcherModel {
     }
 
     private func load(using client: any CswapRunning) async -> Bool {
-        readingIsDue = false
+        // This reading also serves a panel that was opened while it ran.
+        defer { readingIsDue = false }
         do {
             rows = try await client.snapshot()
             problem = nil

@@ -241,6 +241,28 @@ struct SharedLoginTests {
         #expect(login.letsLogosQuit())
     }
 
+    @Test func aPanelOpenedWhileTheAccountsAreReadAfterACommandWaitsForThem() async {
+        let (question, reading) = (CswapGate(), CswapGate())
+        let cswap = ScriptedCswap([.list(gate: reading)])
+        let login = login(FakeEntrances(), cswap: cswap)
+        let (model, workspace) = (login.controller.model, login.controller.workspace)
+        workspace.select(.purge)
+        let run = Task {
+            await workspace.run(confirm: { _ in await question.pause(); return true }) { _ in 0 }
+        }
+        await question.waitForArrival()
+        await model.refresh()
+        await question.resume()
+        await reading.waitForArrival()
+        await model.refresh()
+        await reading.resume()
+        await run.value
+        // What the end of the command would start comes before this.
+        await Task { @MainActor in }.value
+        #expect(!model.refreshing && model.rows.count == 2)
+        #expect(await cswap.commands == [.list])
+    }
+
     @Test func refusingACommandLetsLogosQuit() async {
         let login = login(FakeEntrances())
         let workspace = login.controller.workspace

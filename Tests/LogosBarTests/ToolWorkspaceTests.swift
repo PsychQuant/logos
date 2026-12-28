@@ -117,6 +117,7 @@ import Testing
         #expect(await fake.commands == [.list])
     }
 
+    // spectra-scenario: switcher-usage-limits / Open from an account
     @Test func limitEditorBuildsValidatedSetAndResetRequests() async throws {
         let data = Data(#"{"schemaVersion":1,"settings":[{"key":"autoswitch.threshold","value":88.5,"isSet":true},{"key":"autoswitch.weeklyThreshold","value":95,"isSet":true}]}"#.utf8)
         let fake = ScriptedCswap([.list(), .reply(data)])

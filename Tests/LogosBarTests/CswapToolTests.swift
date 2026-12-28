@@ -172,6 +172,15 @@ import Testing
             ["import-usage", path, "--hold", "0"])
     }
 
+    // spectra-scenario: cswap-management / Click a link in the interaction / what a click opens
+    @Test(arguments: [
+        ("https://example.org/", true), ("http://example.org/", false), ("https://", false),
+        ("https://user:secret@example.org", false), ("javascript:void(0)", false), ("file:///tmp/example", false)
+    ])
+    @MainActor func aClickOpensOnlyAPlainWebAddress(link: String, opens: Bool) {
+        #expect((CswapTerminal.webLink(link) != nil) == opens)
+    }
+
     // spectra-scenario: cswap-switcher / Leaving the choice to cswap / choices without an account
     @Test(arguments: [("next", ["switch"], "下一個帳號"),
                       ("best", ["switch", "--strategy", "best"], "剩餘額度最多的帳號"),

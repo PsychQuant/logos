@@ -466,7 +466,11 @@ struct PanelSmokeTests {
     // spectra-scenario: cswap-switcher / Quitting during an operation / what holds quitting back
     // spectra-scenario: cswap-switcher / Opening without a workspace / the panel is opened while a command asks
     @Test func aRefusedCommandLeavesTheAccountsRead() async throws {
+        let log = FileManager.default.temporaryDirectory.appending(path: "logos-refused-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: log) }
+        func commands() throws -> [Substring] { try String(contentsOf: log, encoding: .utf8).split(separator: "\n") }
         try await withEmptyPanel(#"""
+            printf '%s\n' "$*" >> '\#(log.path)'
             printf '{"schemaVersion":1,"activeAccountNumber":null,"accounts":[]}\n'
             """#) { login, view in
             let (model, tools) = (login.controller.model, login.controller.tools)
@@ -478,18 +482,20 @@ struct PanelSmokeTests {
             try await wait { tools.window.attachedSheet != nil }
             let question = try #require(tools.window.attachedSheet)
             #expect(login.letsLogosQuit() && !question.preventsApplicationTerminationWhenModal)
+            let before = try commands()
             login.openPanel()
-            var readAgain = false
-            withObservationTracking { _ = model.refreshing } onChange: { MainActor.assumeIsolated { readAgain = true } }
+            // The panel asks for the accounts in a task, which comes before this one.
+            await Task { @MainActor in }.value
+            #expect(try !model.refreshing && commands() == before && tools.window.attachedSheet === question)
             tools.window.endSheet(question, returnCode: .alertFirstButtonReturn)
-            try await wait { readAgain && !model.refreshing }
+            try await wait { try! commands() == before + ["list --json"] && !model.refreshing }
             #expect(!tools.workspace.busy && tools.workspace.terminal == nil)
         }
     }
 
     /// What the account picker shows, which is an account only when the picker offers it.
     private func choice(in view: NSView?) -> String? {
-        if let picker = view as? NSPopUpButton { return picker.title }
+        if let picker = view as? NSPopUpButton { return picker.isEnabled ? picker.title : nil }
         return view?.subviews.lazy.compactMap { choice(in: $0) }.first
     }
 

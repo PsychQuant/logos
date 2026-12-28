@@ -90,7 +90,6 @@ import Testing
         return UsageComparison(account: try #require(list.accounts.first), now: Self.now)
     }
 
-    // spectra-scenario: cswap-switcher / Weekly-only account
     @Test func absentFiveHourWindowUsesOnlyTheWeeklyColumns() throws {
         let row = try comparison(usage: """
         {"sevenDay":{"pct":44,"resetsAt":"2026-12-20T08:00:00Z"},
@@ -129,7 +128,6 @@ import Testing
         #expect(row.fiveHour == nil)
     }
 
-    // spectra-scenario: cswap-switcher / Login is required
     @Test func reloginOverridesStaleValues() throws {
         let row = try comparison(status: "relogin_required", usage: #"{"sevenDay":{"pct":44}}"#)
         #expect(row.display == .reloginRequired)

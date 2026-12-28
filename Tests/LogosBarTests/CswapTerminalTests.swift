@@ -270,7 +270,7 @@ struct CswapTerminalTests {
         }
     }
 
-    @Test func rejectInvalidLaunchAndUnsafeLinks() async throws {
+    @Test func rejectInvalidLaunch() async throws {
         let fake = try FakeCswap(script: "exit 0")
         try await withTerminal { view, _, _ in
             for args in [[], ["login", "4\u{0}5"]] {
@@ -287,10 +287,6 @@ struct CswapTerminalTests {
             }
             #expect(!view.isRunning)
         }
-        for link in ["javascript:void(0)", "file:///tmp/example", "https://", "https://user:secret@example.org"] {
-            #expect(CswapTerminal.webLink(link) == nil)
-        }
-        #expect(CswapTerminal.webLink("https://example.org/")?.host == "example.org")
     }
 
     private final class TestDisplay: TerminalView {
