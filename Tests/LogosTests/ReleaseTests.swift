@@ -13,14 +13,17 @@ struct ReleaseTests {
         let project = try Self.text("project.yml")
         #expect(app.version == newest)
         #expect(host == app)
-        #expect(try #require(project.firstMatch(of: /(?m)^ +MARKETING_VERSION: "(.+)"$/)).output.1 == newest)
-        #expect(try #require(project.firstMatch(of: /(?m)^ +CURRENT_PROJECT_VERSION: "(.+)"$/)).output.1 == app.build)
+        #expect(project.matches(of: /(?m)^ +MARKETING_VERSION: "(.+)"$/).map(\.output.1) == [newest])
+        #expect(project.matches(of: /(?m)^ +CURRENT_PROJECT_VERSION: "(.+)"$/).map { String($0.output.1) } == [app.build])
     }
 
     // spectra-scenario: app-release / An app that is not complete / one thing wrong at a time
     @Test("an app that lacks something is refused, with the reason", arguments: [
         (#"rm "$R/SwiftTerm_SwiftTerm.bundle/default.metallib""#, "default.metallib"),
+        (#"mkdir "$R/SwiftTerm_SwiftTerm.bundle/old"; mv "$R"/SwiftTerm_SwiftTerm.bundle/*.metallib "$R/SwiftTerm_SwiftTerm.bundle/old""#,
+         "default.metallib"),
         (#"rm "$R/Highlightr_Highlightr.bundle/highlight.min.js""#, "highlight.min.js"),
+        (#"rm "$R/Highlightr_Highlightr.bundle/xcode.min.css""#, "xcode.min.css"),
         (#"mkdir "$R/New_New.bundle"; echo new > "$R/New_New.bundle/new""#, "New_New.bundle"),
         (#"rm -R "$R/Licenses""#, "licence"),
         (#"rm "$R/Licenses/highlight.js.txt""#, "highlight.js"),
@@ -33,6 +36,7 @@ struct ReleaseTests {
         """#, "x86_64 needs macOS 26.0"),
         (#"install_name_tool -add_rpath /Applications/Xcode.app/lib "$PROGRAM""#, "/Applications/Xcode.app/lib"),
         (#"install_name_tool -add_rpath @loader_path/../../../lib "$PROGRAM""#, "@loader_path/../../../lib"),
+        (#"install_name_tool -add_rpath "/usr/lib/swift beta" "$PROGRAM""#, "/usr/lib/swift beta"),
         (#"""
         echo 'int extra(void) { return 0; }' > extra.c; echo 'int extra(void); int main(void) { return extra(); }' > main.c
         both='-arch arm64 -arch x86_64 -mmacosx-version-min=15.0'
@@ -41,10 +45,7 @@ struct ReleaseTests {
         """#, "@rpath/libextra.dylib"),
         (#"echo not a program > "$PROGRAM""#, "cannot be read"),
         (#"echo /Users/someone/logos > "$R/note.txt""#, "note.txt"),
-        (#"plutil -replace LSMinimumSystemVersion -string 26.0 "$APP/Contents/Info.plist""#, "macOS 15"),
-        (#"plutil -remove NSMicrophoneUsageDescription "$APP/Contents/Info.plist""#, "NSMicrophoneUsageDescription"),
-        (#"plutil -replace NSMicrophoneUsageDescription -string 'Logos wants it.' "$APP/Contents/Info.plist""#,
-         "NSMicrophoneUsageDescription")
+        (#"plutil -replace LSMinimumSystemVersion -string 26.0 "$APP/Contents/Info.plist""#, "macOS 15")
     ])
     func incomplete(change: String, reason: String) throws {
         let app = try SampleApp()
@@ -61,7 +62,18 @@ struct ReleaseTests {
     @Test("a signature that is not right is refused", arguments: [
         #"echo more >> "$R/Licenses/Yams.txt""#,
         #"codesign --force --sign - --entitlements "$ENTITLEMENTS" "$APP""#,
-        #"codesign --force --options runtime --sign - "$APP""#,
+        #"""
+        plutil -convert xml1 -o less.plist "$ENTITLEMENTS"
+        plutil -remove 'com\.apple\.security\.device\.audio-input' less.plist
+        codesign --force --options runtime --sign - --entitlements less.plist "$APP"
+        """#,
+        "plutil -remove NSMicrophoneUsageDescription \"$APP/Contents/Info.plist\"; eval \"$SIGN\"",
+        "plutil -replace NSMicrophoneUsageDescription -string 'Logos wants to use the microphone.' \"$APP/Contents/Info.plist\"; eval \"$SIGN\"",
+        // The text of the other permission.
+        #"""
+        text="$(plutil -extract NSAppleEventsUsageDescription raw "$APP/Contents/Info.plist")"
+        plutil -replace NSMicrophoneUsageDescription -string "$text" "$APP/Contents/Info.plist"; eval "$SIGN"
+        """#,
         #"""
         plutil -convert xml1 -o more.plist "$ENTITLEMENTS"
         plutil -insert 'com\.apple\.security\.get-task-allow' -bool YES more.plist
@@ -119,7 +131,7 @@ struct ReleaseTests {
             try run("""
                 mkdir -p built/SwiftTerm_SwiftTerm.bundle built/Highlightr_Highlightr.bundle
                 echo a > built/SwiftTerm_SwiftTerm.bundle/default.metallib
-                echo b > built/Highlightr_Highlightr.bundle/highlight.min.js
+                for name in highlight.min.js pojoaque.min.css xcode.min.css; do echo b > built/Highlightr_Highlightr.bundle/$name; done
                 for package in SwiftTerm Highlightr Yams; do mkdir -p packages/$package; echo MIT > packages/$package/LICENSE; done
                 mkdir -p packages/Highlightr/src/assets/highlighter; echo BSD > packages/Highlightr/src/assets/highlighter/LICENSE
                 echo 'int main(void) { return 0; }' > main.c
@@ -132,7 +144,7 @@ struct ReleaseTests {
         deinit { try? FileManager.default.removeItem(at: folder) }
 
         func sign() throws {
-            try run("codesign --force --options runtime --sign - --entitlements \"$ENTITLEMENTS\" \"$APP\"")
+            try run("eval \"$SIGN\"")
         }
 
         func run(_ script: String) throws {
@@ -151,6 +163,7 @@ struct ReleaseTests {
             process.currentDirectoryURL = folder
             process.environment = ProcessInfo.processInfo.environment.merging([
                 "ROOT": root.path, "APP": app.path, "R": app.appending(path: "Contents/Resources").path,
+                "SIGN": "codesign --force --options runtime --sign - --entitlements \"$ENTITLEMENTS\" \"$APP\"",
                 "PROGRAM": app.appending(path: "Contents/MacOS/Logos").path,
                 "ENTITLEMENTS": root.appending(path: "Resources/Logos.entitlements").path
             ]) { $1 }

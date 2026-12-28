@@ -1,0 +1,59 @@
+## MODIFIED Requirements
+
+### Requirement: A download holds everything it needs
+
+The app in a download SHALL run on Apple silicon and on Intel with macOS 15 or later. It SHALL need no library that macOS does not bring, and SHALL look for libraries in no folder but that of the system. It SHALL contain the resources of the packages it is made of, among them the shaders of the terminal and the highlighter and themes of the code viewer, in the place where the package looks for them, its icon, and the licence of Logos and of everything it brings along. An app for development SHALL be put together the same way. No file in it SHALL contain a path below `/Users/`. The check SHALL look at the program for each processor by itself, and SHALL fail when it cannot look.
+
+#### Scenario: An app that is not complete
+
+- **WHEN** an app that lacks something, or names a folder of the Mac it was made on, is checked
+- **THEN** the check fails and says what is wrong
+
+##### Example: one thing wrong at a time
+
+- **GIVEN** an app that passes the check
+- **WHEN** one of these is changed and the app is signed again: the shaders, the highlighter or the theme that Logos uses are removed, the shaders are moved to another folder, a resource bundle is added that the check does not know, the licences or one of them are removed, the icon is removed, the program runs on one kind of processor only, needs macOS 26 on one of them, looks for libraries in Xcode, next to the app or in a folder with a space in its name, or needs one that is not there, or a file says `/Users/someone/logos`
+- **THEN** the check fails each time and names the resource, the licence, the icon, the processor, the folder, the library or the file
+
+---
+### Requirement: The signature is that of the release
+
+A download SHALL be signed with the hardened runtime. It SHALL ask for exactly two things, to control other apps and to use the microphone, and SHALL say for each of them that a program that runs in Logos wants to do just that. This SHALL hold for each processor. A download for the public SHALL be signed with a Developer ID, notarized by Apple, and SHALL carry the ticket itself, so that a Mac without a connection can verify it.
+
+#### Scenario: A signature that is not right
+
+- **WHEN** an app was changed after signing, lacks the hardened runtime, or asks for something else
+- **THEN** the check fails
+
+##### Example: changed, soft and curious
+
+- **GIVEN** an app that passes the check
+- **WHEN** a file in it is changed after signing, or it is signed without the hardened runtime, with the permission for debugging as well or without that for the microphone, or the text for the microphone is missing, says only that Logos wants it, or is that of the other permission
+- **THEN** the check fails each time
+
+#### Scenario: A stand-in signature
+
+- **WHEN** an app is checked as one for the public and has no Developer ID or no ticket
+- **THEN** the check fails
+
+##### Example: only for CI
+
+- **GIVEN** an app with a stand-in signature that passes the check
+- **WHEN** it is checked as one for the public
+- **THEN** the check fails
+
+---
+### Requirement: One command makes the download
+
+One command SHALL build the app, sign it, have it notarized, pack it as `Logos-<version>.zip`, unpack that file, check what comes out and write its SHA-256 checksum. It SHALL NOT publish anything. A release SHALL be built from a copy of the commit, so that nothing that is edited meanwhile gets in. Before it builds, the command SHALL stop when the Developer ID, which is named by its SHA-1, or the access to the notary is missing, when the source has changes that are not committed or this cannot be told, or when the same version and build was packed before. It SHALL stop as well when the app has another identifier than Logos, a version that is not made of three numbers or a build that is not a whole number. A package for release SHALL never be replaced. A package SHALL appear in its place complete or not at all. When asked for a check only, the command SHALL use a stand-in signature and the source as it is, need no certificate, notary or commit, remove the package of the last check first, and say that the result must not be released.
+
+#### Scenario: Packing for a check
+
+- **WHEN** the command is asked for a check only
+- **THEN** the package passes the check and is marked as not for release
+
+##### Example: a check in CI
+
+- **GIVEN** a source as CI checks it out
+- **WHEN** `make package-check` runs
+- **THEN** it says `NOT for release`, and the checksum beside `Logos-<version>.zip` is right

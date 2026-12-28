@@ -26,13 +26,16 @@ value() { plutil -extract "$1" raw -o - "$contents/Info.plist" 2>/dev/null; }
 [[ "$(value CFBundleShortVersionString)" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || bad "the version is not like 1.2.3"
 [[ "$(value CFBundleVersion)" =~ ^[1-9][0-9]*$ ]] || bad "the build is not a number"
 [[ "$(value LSMinimumSystemVersion)" == 15.0 ]] || bad "it does not say that macOS 15 is enough"
-for text in NSAppleEventsUsageDescription NSMicrophoneUsageDescription; do
-    [[ "$(value "$text")" == *"program that runs in Logos"* ]] ||
-        bad "$text does not say that a program that runs in Logos wants it"
-done
+says() {
+    [[ "$(value "$1")" == *"program that runs in Logos"*"$2"* ]] ||
+        bad "$1 does not say that a program that runs in Logos wants to $2"
+}
+says NSAppleEventsUsageDescription "control another app"
+says NSMicrophoneUsageDescription "use the microphone"
 
 # What the app may ask for. Not read from Resources/Logos.entitlements, which is what it was signed with.
-permissions='{"com.apple.security.automation.apple-events":true,"com.apple.security.device.audio-input":true}'
+permissions="$(plutil -convert json -r -o - - \
+    <<<'{"com.apple.security.automation.apple-events":true,"com.apple.security.device.audio-input":true}')"
 
 for processor in arm64 x86_64; do
     if ! lipo "$program" -verify_arch "$processor" 2>/dev/null; then
@@ -40,32 +43,32 @@ for processor in arm64 x86_64; do
         continue
     fi
     if ! commands="$(otool -arch "$processor" -l "$program")" ||
-        ! libraries="$(otool -arch "$processor" -L "$program")"; then
+        ! libraries="$(otool -arch "$processor" -L "$program" | sed -nE 's/^\t(.*) \(compatibility version .*$/\1/p')" ||
+        ! folders="$(sed -nE 's/^ +path (.*) \(offset [0-9]+\)$/\1/p' <<<"$commands")" ||
+        ! oldest="$(sed -nE 's/^ +minos (.*)$/\1/p' <<<"$commands")" || [[ -z "$libraries" ]]; then
         bad "the program for $processor cannot be read"
         continue
     fi
-    oldest="$(awk '$1 == "cmd" { b = $2 == "LC_BUILD_VERSION" } b && $1 == "minos" { print $2 }' <<<"$commands")"
     [[ "$oldest" == 15.0 ]] || bad "the program for $processor needs macOS ${oldest:-(not stated)}"
     while IFS= read -r library; do
         case "$library" in
-        "" | /usr/lib/* | /System/Library/*) ;;
+        /usr/lib/* | /System/Library/*) ;;
         *) bad "it needs $library, which macOS does not bring" ;;
         esac
-    done <<<"$(awk '/^\t/ { print $1 }' <<<"$libraries")"
+    done <<<"$libraries"
     while IFS= read -r folder; do
         case "$folder" in
         "" | /usr/lib/swift) ;;
         *) bad "it looks for libraries in $folder" ;;
         esac
-    done <<<"$(awk '$1 == "cmd" { r = $2 == "LC_RPATH" } r && $1 == "path" { print $2 }' <<<"$commands")"
+    done <<<"$folders"
 
     # Without a processor, codesign shows only the half that runs on this Mac.
     signature="$(codesign -d -a "$processor" --verbose=4 "$app" 2>&1)" || bad "no signature for $processor"
     grep -qE 'flags=0x[0-9a-f]+\([^)]*runtime' <<<"$signature" ||
         bad "the program for $processor is not signed with the hardened runtime"
-    asked="$(codesign -d -a "$processor" --entitlements - --xml "$app" 2>/dev/null | plutil -convert json -o - - 2>/dev/null)"
-    [[ "$(plutil -convert json -r -o - - <<<"$asked" 2>/dev/null)" == \
-        "$(plutil -convert json -r -o - - <<<"$permissions")" ]] ||
+    asked="$(codesign -d -a "$processor" --entitlements - --xml "$app" 2>/dev/null | plutil -convert json -r -o - - 2>/dev/null)"
+    [[ -n "$asked" && "$asked" == "$permissions" ]] ||
         bad "the program for $processor asks for other permissions than to control apps and to use the microphone"
     if $public; then
         grep -q '^Authority=Developer ID Application: ' <<<"$signature" || bad "it is not signed with a Developer ID"
@@ -81,9 +84,11 @@ for bundle in "$resources"/*.bundle; do
     *) bad "${bundle##*/} is not known here. Say below what it must contain." ;;
     esac
 done
-has() { [[ -n "$(find "$resources/$1" -type f -name "$2" -size +0 2>/dev/null)" ]] || bad "$2 is missing in $1"; }
+# Where the packages look for them: Swift puts them into one of these two folders of the bundle.
+has() { [[ -s "$resources/$1/Contents/Resources/$2" || -s "$resources/$1/$2" ]] || bad "$2 is missing in $1"; }
 has SwiftTerm_SwiftTerm.bundle default.metallib
-has Highlightr_Highlightr.bundle highlight.min.js
+# The theme that Highlightr starts with, and the one that Logos chooses.
+for name in highlight.min.js pojoaque.min.css xcode.min.css; do has Highlightr_Highlightr.bundle "$name"; done
 [[ -s "$resources/AppIcon.icns" ]] || bad "the icon is missing"
 for name in Logos SwiftTerm Highlightr highlight.js Yams; do
     [[ -s "$resources/Licenses/$name.txt" ]] || bad "the licence of $name is missing"
