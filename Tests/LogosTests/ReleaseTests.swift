@@ -72,6 +72,7 @@ struct ReleaseTests {
         let app = try SampleApp(before: "echo /Users/someone/logos > built/SwiftTerm_SwiftTerm.bundle/Shaders.dat")
         let result = try app.check()
         #expect(result.status == 0, "\(result.output)")
+        try app.run(#"test -z "$(find "$APP" -name Shaders.dat)""#)
     }
 
     // spectra-scenario: app-release / A signature that is not right / changed, soft and curious

@@ -103,8 +103,12 @@ jobs:
       # Xcode 26 itself, which only says that the toolchain is missing (#184). Put the real one there.
       - name: Let the build find the Metal toolchain
         run: |
+          xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+          xcrun metal --version
           own="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/bin"
-          real="$(dirname "$(xcrun --find metal)")"
+          found="$(xcrun --find metal)"
+          real="$(dirname "$found")"
+          test -x "$real/metal" && test -x "$real/metallib"
           if [ "$real" != "$own" ]; then
             for tool in metal metallib; do
               printf '#!/bin/sh\nexec "%s" "$@"\n' "$real/$tool" > "$RUNNER_TEMP/$tool"
