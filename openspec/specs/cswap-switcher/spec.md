@@ -175,8 +175,14 @@ In the panel, only activating a named account's shared-login switch control SHAL
 
 #### Scenario: A stale selection cannot target another account
 
-- **WHEN** a new list shows a different email or organization for number 7 or the number has disappeared
+- **WHEN** a new list shows a different email or organization for number 7, the number has disappeared, or the account needs a new login by now
 - **THEN** the switcher replaces the stale list and requests a new selection without switching
+
+##### Example: the login has expired meanwhile
+
+- **GIVEN** a panel that offers to switch to account 7
+- **WHEN** the user picks it and the new list says `relogin_required` for it
+- **THEN** no switch runs, and the row offers a new login instead
 
 #### Scenario: Already active
 
@@ -268,11 +274,17 @@ Logos SHALL offer one panel for the login that every `claude` without an account
 - **WHEN** the user opens the panel while Logos has no window
 - **THEN** the user can compare the accounts, refresh and ask for a recommendation
 
-##### Example: nothing runs before the panel opens
+##### Example: nothing runs at the start
 
-- **GIVEN** a Logos that has just started
-- **WHEN** nothing is opened, and then the panel is
-- **THEN** `cswap` ran no command before, and `list` once after
+- **GIVEN** a Logos with a `cswap`
+- **WHEN** it starts, opens a workspace and runs a session, and nobody opens the panel
+- **THEN** `cswap` has run no command
+
+##### Example: each opening reads the accounts once
+
+- **GIVEN** a panel that has not been opened
+- **WHEN** it is opened, and then closed and opened again with the icon and with the shortcut
+- **THEN** `cswap` ran nothing before, and `list` once for each of the three
 
 ##### Example: where the panel opens
 
@@ -352,7 +364,7 @@ Logos SHALL start and work without `cswap`. The panel SHALL then say what `cswap
 ---
 ### Requirement: Quitting does not interrupt a change of the login
 
-While the shared login is being changed, or a command of the management window runs, Logos SHALL NOT quit, SHALL NOT end any session, and SHALL show what it waits for. A command counts from the moment the user has agreed to it until it has ended. Logos SHALL quit as usual otherwise, also while the management window asks whether to run a command, and while it reads the accounts again after one.
+While the shared login is being changed, or a command of the management window runs, Logos SHALL NOT quit, SHALL NOT end any session, and SHALL show what it waits for. A command counts from the moment the user has agreed to it until it has ended. Logos SHALL quit as usual otherwise, also while the management window asks whether to run a command, while the user picks a file for one, and while it reads the accounts again after one.
 
 #### Scenario: Quitting during an operation
 
@@ -377,13 +389,13 @@ While the shared login is being changed, or a command of the management window r
 ##### Example: a command that has ended meanwhile
 
 - **GIVEN** a running command and the question that appeared on quitting
-- **WHEN** the command ends
-- **THEN** the question is gone, the result is shown, and quitting is possible
+- **WHEN** the command ends, and reading the accounts again takes long
+- **THEN** the question is gone and quitting is possible at once, and the result is shown when the accounts are read
 
 ---
 ### Requirement: Logos makes way for the standalone app
 
-While the standalone app Logos Switch starts or runs, Logos SHALL show no menu bar icon and SHALL NOT hold the shortcut, whichever of the two started first. The panel SHALL say so. When the standalone app has ended, Logos SHALL take over both without a relaunch.
+While the standalone app Logos Switch starts or runs, Logos SHALL show no menu bar icon and SHALL NOT hold the shortcut, whichever of the two started first. The panel SHALL say so. When the standalone app has begun to start before Logos did, Logos SHALL make way as soon as macOS lists it. When every copy of the standalone app has ended, Logos SHALL take over both without a relaunch.
 
 #### Scenario: The standalone app starts and ends
 
@@ -402,10 +414,22 @@ While the standalone app Logos Switch starts or runs, Logos SHALL show no menu b
 - **WHEN** the user opens Settings, which looks for it again
 - **THEN** Logos still has no icon and no shortcut, and takes them back when the app has not started after 10 seconds and Settings looks again
 
+##### Example: another copy ends while it starts
+
+- **GIVEN** two copies of the standalone app, of which one has begun to start
+- **WHEN** the other one ends
+- **THEN** Logos still has no icon and no shortcut
+
+##### Example: Logos starts while it does
+
+- **GIVEN** a Logos that has started after the standalone app had begun to
+- **WHEN** the standalone app has started
+- **THEN** Logos gives up its icon and shortcut
+
 ---
 ### Requirement: The standalone app can be removed
 
-When the standalone app is in one of the two Applications folders, Settings SHALL offer to move it to the Trash, name where it is, and ask first. Logos SHALL ask the running app to quit and SHALL NOT force it. When it does not quit, or runs again before it is moved, nothing SHALL be moved and Settings SHALL say why. Only the copies that the user agreed to SHALL be moved. Apps with another identifier and copies in other places SHALL NOT be touched.
+When the standalone app is in one of the two Applications folders, Settings SHALL offer to move it to the Trash, name where it is, and ask first. Logos SHALL ask the running app to quit and SHALL NOT force it. When it does not quit, or one of the copies starts or runs again before they are moved, nothing SHALL be moved and Settings SHALL say why. Only the copies that the user agreed to and that are still there SHALL be moved, all at once. Apps with another identifier and copies in other places SHALL NOT be touched.
 
 #### Scenario: Removing the standalone app
 
@@ -442,12 +466,14 @@ When the standalone app is in one of the two Applications folders, Settings SHAL
 | Meanwhile | Moved | Result |
 | --------- | ----- | ------ |
 | the same copy was started again | nothing | busy |
+| one of two copies has begun to start again | nothing | busy |
+| something else has taken its place | nothing | moved |
 | a copy in the other Applications folder appeared | the copy that was agreed to | moved |
 
 ---
 ### Requirement: A Logos that a test starts leaves the shared login alone
 
-A Logos that is started with `--settings-directory` SHALL NOT look for the `cswap` of the user, SHALL have no menu bar icon and no shortcut, and SHALL NOT look for the standalone app. Its panel SHALL then behave as without `cswap`. With `--cswap` and an absolute path besides, it SHALL use that program instead, with the icon and the shortcut, so that the panel can be tried without changing a login. `--cswap` SHALL have no effect without `--settings-directory`.
+A Logos that is started with `--settings-directory` SHALL NOT look for the `cswap` of the user, SHALL have no menu bar icon and no shortcut, and SHALL NOT look for the standalone app. Its panel SHALL then behave as without `cswap`. With `--cswap` and the absolute path of a program that is called `cswap` besides, it SHALL use that program instead, with the icon and the shortcut, so that the panel can be tried without changing a login. It SHALL NOT look for the standalone app then either. `--cswap` SHALL have no effect without `--settings-directory`.
 
 #### Scenario: Trying the panel
 
@@ -463,3 +489,4 @@ A Logos that is started with `--settings-directory` SHALL NOT look for the `cswa
 | `--settings-directory /tmp/try` | none | no |
 | `--settings-directory /tmp/try --cswap /fixture/cswap` | `/fixture/cswap` | yes |
 | `--settings-directory /tmp/try --cswap cswap` | none | no |
+| `--settings-directory /tmp/try --cswap /fixture/other` | none | no |
