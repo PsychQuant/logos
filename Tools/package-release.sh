@@ -7,11 +7,15 @@ cd "$(dirname "$0")/.."
 stop() { echo "✗ $*" >&2; exit 1; }
 packages="$PWD/.build/packages"
 mkdir -p "$packages"
+work="$(mktemp -d "$packages/.making-XXXXXX")"
+trap 'rm -rf "$work"' EXIT
 
 if [[ $# == 1 && "$1" == --check ]]; then
     for_release=false
     name=check-not-for-release
     rm -rf "${packages:?}/$name"
+    source="$PWD"
+    versions=()
     signing=(--sign - --timestamp=none)
 elif [[ $# == 2 && "$1" =~ ^[0-9A-F]{40}$ && -n "$2" ]]; then
     for_release=true
@@ -22,6 +26,13 @@ elif [[ $# == 2 && "$1" =~ ^[0-9A-F]{40}$ && -n "$2" ]]; then
     changes="$(git status --porcelain --untracked-files=normal)" ||
         stop "git cannot tell whether the source has changes"
     [[ -z "$changes" ]] || stop "the source has changes that are not committed"
+    # From a copy of the commit, so that nothing that is edited meanwhile gets in. The packages in the
+    # versions that were tested here, which git does not keep (#183).
+    source="$work/source"
+    mkdir "$source"
+    install -m 644 Package.resolved "$source/Package.resolved"
+    git archive --format=tar "$commit" | tar -xf - -C "$source"
+    versions=(--force-resolved-versions)
     certificates="$(security find-identity -v -p codesigning)"
     [[ "$certificates" == *"$identity \"Developer ID Application: "* ]] ||
         stop "$identity is no Developer ID Application certificate in the keychain"
@@ -31,21 +42,6 @@ else
     stop "usage: package-release.sh (<SHA-1 of the Developer ID> <profile of the notary> | --check)"
 fi
 
-work="$(mktemp -d "$packages/.making-XXXXXX")"
-trap 'rm -rf "$work"' EXIT
-
-if $for_release; then
-    # From a copy of the commit, so that nothing that is edited meanwhile gets in. The packages in the
-    # versions that were tested here, which git does not keep.
-    source="$work/source"
-    mkdir "$source"
-    git archive --format=tar "$commit" | tar -xf - -C "$source"
-    install -m 644 Package.resolved "$source/Package.resolved"
-    versions=(--force-resolved-versions)
-else
-    source="$PWD"
-    versions=()
-fi
 version="$(plutil -extract CFBundleShortVersionString raw -o - "$source/Info.plist")"
 build="$(plutil -extract CFBundleVersion raw -o - "$source/Info.plist")"
 if $for_release; then

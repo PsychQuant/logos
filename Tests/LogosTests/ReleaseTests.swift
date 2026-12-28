@@ -13,8 +13,14 @@ struct ReleaseTests {
         let project = try Self.text("project.yml")
         #expect(app.version == newest)
         #expect(host == app)
-        #expect(project.matches(of: /(?m)^ +MARKETING_VERSION: "(.+)"$/).map(\.output.1) == [newest])
-        #expect(project.matches(of: /(?m)^ +CURRENT_PROJECT_VERSION: "(.+)"$/).map { String($0.output.1) } == [app.build])
+        #expect(project.matches(of: /MARKETING_VERSION: *"?([0-9.]+)/).map(\.output.1) == [newest])
+        #expect(project.matches(of: /CURRENT_PROJECT_VERSION: *"?([0-9.]+)/).map { String($0.output.1) } == [app.build])
+    }
+
+    @Test("a new package needs its licence in assemble-app.sh and check-release.sh")
+    func licences() throws {
+        let packages = try Self.text("Package.swift").matches(of: /\.package\(url: ".*\/(.+?)\.git"/).map { String($0.output.1) }
+        #expect(packages.sorted() == ["Highlightr", "SwiftTerm", "Yams"])
     }
 
     // spectra-scenario: app-release / An app that is not complete / one thing wrong at a time
@@ -24,6 +30,8 @@ struct ReleaseTests {
          "default.metallib"),
         (#"rm "$R/Highlightr_Highlightr.bundle/highlight.min.js""#, "highlight.min.js"),
         (#"rm "$R/Highlightr_Highlightr.bundle/xcode.min.css""#, "xcode.min.css"),
+        (#"mkdir "$R/Highlightr_Highlightr.bundle/new"; cd "$R/Highlightr_Highlightr.bundle"; mv xcode.min.css new; mv new xcode.min.css"#,
+         "xcode.min.css"),
         (#"mkdir "$R/New_New.bundle"; echo new > "$R/New_New.bundle/new""#, "New_New.bundle"),
         (#"rm -R "$R/Licenses""#, "licence"),
         (#"rm "$R/Licenses/highlight.js.txt""#, "highlight.js"),
@@ -73,6 +81,11 @@ struct ReleaseTests {
         #"""
         text="$(plutil -extract NSAppleEventsUsageDescription raw "$APP/Contents/Info.plist")"
         plutil -replace NSMicrophoneUsageDescription -string "$text" "$APP/Contents/Info.plist"; eval "$SIGN"
+        """#,
+        #"""
+        text="$(plutil -extract NSAppleEventsUsageDescription raw "$APP/Contents/Info.plist")"
+        plutil -replace NSMicrophoneUsageDescription -string "$text Logos wants to use the microphone." "$APP/Contents/Info.plist"
+        eval "$SIGN"
         """#,
         #"""
         plutil -convert xml1 -o more.plist "$ENTITLEMENTS"

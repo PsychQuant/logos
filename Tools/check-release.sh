@@ -27,7 +27,7 @@ value() { plutil -extract "$1" raw -o - "$contents/Info.plist" 2>/dev/null; }
 [[ "$(value CFBundleVersion)" =~ ^[1-9][0-9]*$ ]] || bad "the build is not a number"
 [[ "$(value LSMinimumSystemVersion)" == 15.0 ]] || bad "it does not say that macOS 15 is enough"
 says() {
-    [[ "$(value "$1")" == *"program that runs in Logos"*"$2"* ]] ||
+    [[ "$(value "$1")" == "A program that runs in Logos, such as claude, wants to $2." ]] ||
         bad "$1 does not say that a program that runs in Logos wants to $2"
 }
 says NSAppleEventsUsageDescription "control another app"
@@ -67,7 +67,8 @@ for processor in arm64 x86_64; do
     signature="$(codesign -d -a "$processor" --verbose=4 "$app" 2>&1)" || bad "no signature for $processor"
     grep -qE 'flags=0x[0-9a-f]+\([^)]*runtime' <<<"$signature" ||
         bad "the program for $processor is not signed with the hardened runtime"
-    asked="$(codesign -d -a "$processor" --entitlements - --xml "$app" 2>/dev/null | plutil -convert json -r -o - - 2>/dev/null)"
+    asked="$(codesign -d -a "$processor" --entitlements - --xml "$app" 2>/dev/null | plutil -convert json -r -o - - 2>/dev/null)" ||
+        asked=""
     [[ -n "$asked" && "$asked" == "$permissions" ]] ||
         bad "the program for $processor asks for other permissions than to control apps and to use the microphone"
     if $public; then
@@ -85,13 +86,14 @@ for bundle in "$resources"/*.bundle; do
     esac
 done
 # Where the packages look for them: Swift puts them into one of these two folders of the bundle.
-has() { [[ -s "$resources/$1/Contents/Resources/$2" || -s "$resources/$1/$2" ]] || bad "$2 is missing in $1"; }
+is_there() { [[ -f "$1" && -s "$1" ]]; }
+has() { is_there "$resources/$1/Contents/Resources/$2" || is_there "$resources/$1/$2" || bad "$2 is missing in $1"; }
 has SwiftTerm_SwiftTerm.bundle default.metallib
 # The theme that Highlightr starts with, and the one that Logos chooses.
 for name in highlight.min.js pojoaque.min.css xcode.min.css; do has Highlightr_Highlightr.bundle "$name"; done
-[[ -s "$resources/AppIcon.icns" ]] || bad "the icon is missing"
+is_there "$resources/AppIcon.icns" || bad "the icon is missing"
 for name in Logos SwiftTerm Highlightr highlight.js Yams; do
-    [[ -s "$resources/Licenses/$name.txt" ]] || bad "the licence of $name is missing"
+    is_there "$resources/Licenses/$name.txt" || bad "the licence of $name is missing"
 done
 
 found="$(grep -rlF /Users/ "$app")"
