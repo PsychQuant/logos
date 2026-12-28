@@ -99,13 +99,11 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      # Xcode does not bring it, and a build for two processors compiles the shaders of the terminal.
+      - name: Get the Metal toolchain
+        run: xcodebuild -downloadComponent MetalToolchain
       - name: Make and check the download
-        run: |
-          if ! xcrun metal --version >/dev/null 2>&1; then
-            echo "::warning title=Download not checked::this runner has no Metal toolchain, which a build for both processors needs"
-            exit 0
-          fi
-          make package-check
+        run: make package-check
 
   # Best-effort E2E. Track A (headless smoke) needs the claude CLI; Track B
   # (XCUITest + the app-hosted renderer/snapshot tests) needs an Apple Development
