@@ -11,6 +11,7 @@ struct SwitcherView: View {
     var body: some View {
         VStack(spacing: 0) {
             PanelHeader(model: model, hasShortcut: context.hasShortcut, limits: { shortcut(.threshold, nil) }) { manage(nil) }
+            if context.standaloneRuns { StandaloneNotice() }
             SwitcherTools(model: model)
             if let phase = workspace.loginPhase {
                 LoginNotice(workspace: workspace, phase: phase) { manage(nil) }
@@ -24,21 +25,50 @@ struct SwitcherView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(.background.opacity(0.5))
             Divider()
-            HStack {
-                Label("切換只影響使用 Claude Code 預設登入的工具，獨立帳號不受影響。", systemImage: "info.circle")
+            PanelFooter(model: model, context: context)
+        }
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.quaternary) }
+    }
+}
+
+private struct PanelFooter: View {
+    let model: SwitcherModel
+    let context: PanelContext
+
+    var body: some View {
+        let sessions = context.sessions()
+        VStack(alignment: .leading, spacing: 5) {
+            if sessions > 0 {
+                Label("Logos 有 \(sessions) 個 session 使用這份登入。切換後約 30 秒內會自己改用新的登入，Claude Code 可能先問你一次。",
+                      systemImage: "terminal")
+                    .accessibilityIdentifier("switcher.sessions")
+            }
+            HStack(alignment: .firstTextBaseline) {
+                Label("影響一般終端機與 Logos 的 system 帳號，Logos 的其他帳號不受影響。", systemImage: "info.circle")
                 Spacer()
                 Text("\(model.visibleRows.count) / \(model.rows.count)")
                     .monospacedDigit()
                     .accessibilityLabel("顯示 \(model.visibleRows.count) 個帳號，共 \(model.rows.count) 個")
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 11)
         }
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.quaternary) }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 11)
+    }
+}
+
+private struct StandaloneNotice: View {
+    var body: some View {
+        Label("獨立版 Logos Switch 正在執行，選單列圖示與快速鍵由它使用。可在 Logos 的設定移除它。",
+              systemImage: "app.badge")
+            .font(.callout)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 18)
+            .padding(.top, 10)
+            .accessibilityIdentifier("switcher.standalone")
     }
 }
 
@@ -55,7 +85,7 @@ private struct PanelHeader: View {
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(.tint)
                     .accessibilityHidden(true)
-                Text("Logos Switch").font(.title3.weight(.semibold))
+                Text("共用登入").font(.title3.weight(.semibold))
                 Button(action: manage) {
                     Label("管理", systemImage: "slider.horizontal.3")
                         .fixedSize()
@@ -75,7 +105,7 @@ private struct PanelHeader: View {
                 } else {
                     Label("快速鍵無法使用", systemImage: "exclamationmark.triangle")
                         .font(.caption).foregroundStyle(.secondary)
-                        .help("⌃⌥⌘L 無法使用，請點 Dock 或選單列圖示。")
+                        .help("⌃⌥⌘L 由別的程式使用。請從選單列圖示或 Logos 的「視窗」選單開啟。")
                         .accessibilityIdentifier("switcher.shortcutUnavailable")
                 }
                 Button {
@@ -88,21 +118,10 @@ private struct PanelHeader: View {
                 .help("重新整理（⌘R）")
                 .keyboardShortcut("r")
                 .disabled(model.refreshing || model.status.isBusy)
-                Divider().frame(height: 15)
-                Button {
-                    NSApplication.shared.terminate(nil)
-                } label: {
-                    Image(systemName: "power").frame(width: 22, height: 22)
-                }
-                .accessibilityLabel("結束 Logos Switch")
-                .accessibilityIdentifier("switcher.quit")
-                .help("結束 Logos Switch（⌘Q）")
-                .keyboardShortcut("q")
-                .disabled(model.status.isBusy)
             }
             .buttonStyle(.borderless)
             HStack(spacing: 7) {
-                Text("共用登入").foregroundStyle(.secondary)
+                Text("目前使用").foregroundStyle(.secondary)
                 if let active = model.active {
                     Text(verbatim: "#\(active.id.number)").monospacedDigit().fontWeight(.medium)
                     Text(verbatim: active.id.email).truncationMode(.middle)

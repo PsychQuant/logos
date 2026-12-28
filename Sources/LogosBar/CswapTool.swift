@@ -83,7 +83,7 @@ enum CswapTool: String, Identifiable, CaseIterable, Sendable {
         case .tui: ("互動管理", "開啟 cswap 內建的互動式帳號管理介面。")
         case .watch: ("即時監看", "在 cswap 互動介面持續查看用量。")
         case .config: ("cswap 設定", "查看設定值、檔案位置，或變更個別項目。")
-        case .menubar: ("cswap 選單列", "管理 cswap 自己的選單列工具，與 Logos Switch 分開運作。")
+        case .menubar: ("cswap 選單列", "管理 cswap 自己的選單列工具，與 Logos 的選單列圖示分開運作。")
         case .upgrade: ("更新 cswap", "將 cswap 更新至最新版本。")
         case .purge: ("清除所有資料", "清除 cswap 的帳號、備份、設定與選單列服務。")
         case .help: ("使用說明", "查看目前安裝的 cswap 支援的指令。")

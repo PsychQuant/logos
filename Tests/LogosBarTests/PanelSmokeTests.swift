@@ -322,6 +322,47 @@ struct PanelSmokeTests {
         }
     }
 
+    // spectra-scenario: cswap-switcher / cswap is missing / installed while the panel is open
+    @Test func explainsHowToInstallCswapAndGoesOnOnceItIsThere() async throws {
+        let fake = ScriptedCswap([.failure(.notFound), .list()])
+        let model = SwitcherModel { fake }
+        try await withPanel(model) { view in
+            #expect(control("switcher.install", in: view) != nil)
+            #expect(control("switcher.install.copy", in: view) != nil)
+            #expect(control("switcher.install.link", in: view) != nil)
+            #expect(control("switcher.switch.7", in: view) == nil)
+            try await press("switcher.install.retry", in: view)
+            try await wait { control("switcher.switch.7", in: view) != nil }
+            #expect(control("switcher.install", in: view) == nil)
+            #expect(await fake.commands == [.list, .list])
+        }
+    }
+
+    @Test func otherProblemsDoNotAskToInstallCswap() async throws {
+        let fake = ScriptedCswap([.failure(.timedOut)])
+        let model = SwitcherModel { fake }
+        try await withPanel(model) { view in
+            #expect(model.problem == .timedOut)
+            #expect(control("switcher.install", in: view) == nil)
+        }
+    }
+
+    @Test func namesTheSessionsAndTheStandaloneApp() async throws {
+        let model = SwitcherModel { ScriptedCswap([.list()]) }
+        let context = PanelContext(sessions: { 2 })
+        context.standaloneRuns = true
+        try await withPanel(model, context: context) { view in
+            try await wait { control("switcher.sessions", in: view) != nil }
+            #expect(control("switcher.standalone", in: view) != nil)
+            context.standaloneRuns = false
+            try await wait { control("switcher.standalone", in: view) == nil }
+        }
+        try await withPanel(SwitcherModel { ScriptedCswap([.list()]) }) { view in
+            #expect(control("switcher.sessions", in: view) == nil)
+            #expect(control("switcher.standalone", in: view) == nil)
+        }
+    }
+
     private func wait(source: SourceLocation = #_sourceLocation, until condition: () async -> Bool) async throws {
         let end = ContinuousClock.now + .seconds(6)
         while !(await condition()) && ContinuousClock.now < end {

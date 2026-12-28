@@ -11,6 +11,8 @@ struct AccountList: View {
         let rows = model.visibleRows
         if model.refreshing && model.rows.isEmpty {
             ProgressView("讀取 cswap 帳號…").controlSize(.small)
+        } else if model.problem == .notFound {
+            CswapInstallation { Task { await model.refresh() } }
         } else if let problem = model.problem {
             AccountLoadFailure(problem: problem) { Task { await model.refresh() } }
         } else if model.rows.isEmpty {
@@ -57,6 +59,41 @@ struct AccountList: View {
     }
 }
 
+/// The rest of Logos works without `cswap`, so this is no error.
+private struct CswapInstallation: View {
+    let retry: () -> Void
+    private static let command = "uv tool install claude-swap"
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("需要 cswap 才能切換共用登入", systemImage: "arrow.triangle.2.circlepath")
+        } description: {
+            Text("cswap 是另外安裝的免費工具，會保存多個 Claude Code 登入並在它們之間切換。Logos 的其他功能不需要它。")
+            HStack {
+                Text(verbatim: Self.command)
+                    .font(.body.monospaced())
+                    .textSelection(.enabled)
+                    .accessibilityIdentifier("switcher.install")
+                Button("複製", systemImage: "doc.on.doc") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(Self.command, forType: .string)
+                }
+                .labelStyle(.iconOnly)
+                .help("複製安裝指令")
+                .accessibilityIdentifier("switcher.install.copy")
+            }
+            Text("在終端機執行上面的指令。沒有 uv 時可用 pipx install claude-swap。")
+        } actions: {
+            Button("裝好了，重新整理", action: retry)
+                .accessibilityIdentifier("switcher.install.retry")
+            if let page = URL(string: "https://github.com/realiti4/claude-swap") {
+                Link("claude-swap 的說明", destination: page)
+                    .accessibilityIdentifier("switcher.install.link")
+            }
+        }
+    }
+}
+
 private struct AccountLoadFailure: View {
     let problem: SwitcherModel.Problem
     let retry: () -> Void
@@ -66,7 +103,7 @@ private struct AccountLoadFailure: View {
             Label("無法讀取帳號", systemImage: "exclamationmark.triangle")
         } description: {
             switch problem {
-            case .notFound: Text("找不到 cswap。請確認已安裝 claude-swap 並可執行。")
+            case .notFound: EmptyView()
             case .timedOut: Text("cswap 在 30 秒內沒有回應，請稍後再試。")
             case .unsupportedVersion: Text("不支援這版 cswap 的資料格式，請使用 JSON 格式第 1 版。")
             case .invalidResponse: Text("無法核對帳號清單，已暫停切換。")
