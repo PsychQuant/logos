@@ -141,6 +141,8 @@ final class SwitcherModel {
 
     private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
+    /// The panel was opened during an operation, which may end without reading the accounts.
+    @ObservationIgnored private var readingIsDue = false
     private let makeClient: @Sendable () async -> any CswapRunning
 
     var active: CswapAccount? { rows.first(where: \.account.active)?.account }
@@ -152,7 +154,7 @@ final class SwitcherModel {
     }
 
     func refresh() async {
-        guard !status.isBusy else { return }
+        guard !status.isBusy else { readingIsDue = true; return }
         if let refreshTask {
             await refreshTask.value
             return
@@ -235,7 +237,10 @@ final class SwitcherModel {
                 execute: (InteractiveLaunch) async throws -> Int32?) async -> ManagementResult {
         guard !status.isBusy, !refreshing else { return .busy }
         status = .managing
-        defer { status = .idle }
+        defer {
+            status = .idle
+            if readingIsDue { Task { await refresh() } }
+        }
         if let prompt = request.confirmation, !(await confirm(prompt)) { return .cancelled }
         invalidateSuggestion()
         let client = await makeClient()
@@ -310,6 +315,7 @@ final class SwitcherModel {
     }
 
     private func load(using client: any CswapRunning) async -> Bool {
+        readingIsDue = false
         do {
             rows = try await client.snapshot()
             problem = nil

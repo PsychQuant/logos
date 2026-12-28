@@ -408,7 +408,7 @@ struct PanelSmokeTests {
         try await withPanel(SwitcherModel { fake }) { view in
             try await wait { control("quota.5.fiveHour", in: view) != nil }
             for (name, reading) in [("fiveHour", nil), ("sevenDay", week)] {
-                let meter = text(of: "quota.5.\(name)", in: view)
+                let meter = text(of: "quota.5.\(name)", in: view).replacingOccurrences(of: "重置時間未知", with: "")
                 #expect(meter.contains(reading ?? "未知") && meter.contains("%") == (reading != nil))
             }
         }
@@ -440,6 +440,7 @@ struct PanelSmokeTests {
 
     // spectra-scenario: cswap-management / Complete the form / the accounts arrive while a form is open
     @Test func aFormThatWasOpenBeforeTheFirstListGetsItsAccounts() async throws {
+        try await wait { Self.application.isRunning }
         let gate = CswapGate()
         let fake = ScriptedCswap([.list(gate: gate)])
         let model = SwitcherModel { fake }
@@ -452,11 +453,44 @@ struct PanelSmokeTests {
         await gate.waitForArrival()
         tools.show(nil)
         tools.workspace.select(.remove)
-        #expect(tools.workspace.accounts.isEmpty)
+        try await wait { choice(in: tools.window.contentView) == "選擇帳號" }
         await gate.resume()
         await reading.value
-        try await wait { tools.workspace.accounts.map(\.id.number) == [2, 7] }
+        for number in ["2", "7"] {
+            tools.workspace.set("account", to: number)
+            try await wait { choice(in: tools.window.contentView)?.contains("#\(number)") == true }
+        }
         #expect(tools.workspace.tool == .remove)
+    }
+
+    // spectra-scenario: cswap-switcher / Quitting during an operation / what holds quitting back
+    // spectra-scenario: cswap-switcher / Opening without a workspace / the panel is opened while a command asks
+    @Test func aRefusedCommandLeavesTheAccountsRead() async throws {
+        try await withEmptyPanel(#"""
+            printf '{"schemaVersion":1,"activeAccountNumber":null,"accounts":[]}\n'
+            """#) { login, view in
+            let (model, tools) = (login.controller.model, login.controller.tools)
+            await model.refresh()
+            try await wait { control("switcher.newLogin", in: view) != nil }
+            login.controller.showManagement()
+            tools.workspace.select(.purge)
+            tools.run()
+            try await wait { tools.window.attachedSheet != nil }
+            let question = try #require(tools.window.attachedSheet)
+            #expect(login.letsLogosQuit() && !question.preventsApplicationTerminationWhenModal)
+            login.openPanel()
+            var readAgain = false
+            withObservationTracking { _ = model.refreshing } onChange: { MainActor.assumeIsolated { readAgain = true } }
+            tools.window.endSheet(question, returnCode: .alertFirstButtonReturn)
+            try await wait { readAgain && !model.refreshing }
+            #expect(!tools.workspace.busy && tools.workspace.terminal == nil)
+        }
+    }
+
+    /// What the account picker shows, which is an account only when the picker offers it.
+    private func choice(in view: NSView?) -> String? {
+        if let picker = view as? NSPopUpButton { return picker.title }
+        return view?.subviews.lazy.compactMap { choice(in: $0) }.first
     }
 
     // spectra-scenario: cswap-switcher / A stale selection cannot target another account / the login has expired meanwhile

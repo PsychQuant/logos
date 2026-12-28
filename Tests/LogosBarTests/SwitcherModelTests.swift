@@ -22,7 +22,6 @@ import Testing
         #expect(await fake.commands == [.list, .list])
     }
 
-    // spectra-scenario: cswap-switcher / A stale selection cannot target another account / the login has expired meanwhile
     @Test func anAccountThatNeedsANewLoginMeanwhileIsNotSwitchedTo() async throws {
         let accounts = String(decoding: CswapFixtures.list(), as: UTF8.self)
         let last = try #require(accounts.range(of: "unavailable", options: .backwards))

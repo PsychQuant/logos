@@ -213,7 +213,6 @@ struct SharedLoginTests {
         #expect(login.letsLogosQuit())
     }
 
-    // spectra-scenario: cswap-switcher / Quitting during an operation / what holds quitting back
     @Test(arguments: [CswapTool.version, .purge])
     func aCommandHoldsQuittingBackFromTheAgreementToItsEnd(tool: CswapTool) async {
         let (question, command, reading) = (CswapGate(), CswapGate(), CswapGate())

@@ -30,7 +30,7 @@ jobs:
           python3 - "$reports" <<'PY'
           import pathlib, sys, xml.etree.ElementTree as ET
           reports = pathlib.Path(sys.argv[1])
-          for prefix, suite, minimum in [("panel", "PanelSmokeTests", 25), ("term", "CswapTerminalTests", 9)]:
+          for prefix, suite, minimum in [("panel", "PanelSmokeTests", 26), ("term", "CswapTerminalTests", 9)]:
               cases = {case.get("name") for path in reports.glob(prefix + "*.xml")
                        for case in ET.parse(path).iter("testcase")
                        if case.get("classname", "").split(".")[-1] == suite
