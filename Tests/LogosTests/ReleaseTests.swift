@@ -66,6 +66,14 @@ struct ReleaseTests {
         #expect(result.output.contains(reason), "\(result.output)")
     }
 
+    // spectra-scenario: app-release / Something a build leaves behind / the list of files of the shaders
+    @Test("what a build leaves beside the resources does not get into the app")
+    func leftovers() throws {
+        let app = try SampleApp(before: "echo /Users/someone/logos > built/SwiftTerm_SwiftTerm.bundle/Shaders.dat")
+        let result = try app.check()
+        #expect(result.status == 0, "\(result.output)")
+    }
+
     // spectra-scenario: app-release / A signature that is not right / changed, soft and curious
     @Test("a signature that is not right is refused", arguments: [
         #"echo more >> "$R/Licenses/Yams.txt""#,
@@ -138,7 +146,8 @@ struct ReleaseTests {
         private let folder: URL
         private var app: URL { folder.appending(path: "Logos.app") }
 
-        init() throws {
+        /// `before` runs when the build is done and the app is not put together yet.
+        init(before: String = ":") throws {
             folder = FileManager.default.temporaryDirectory.appending(path: "logos release \(UUID().uuidString)")
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try run("""
@@ -149,6 +158,7 @@ struct ReleaseTests {
                 mkdir -p packages/Highlightr/src/assets/highlighter; echo BSD > packages/Highlightr/src/assets/highlighter/LICENSE
                 echo 'int main(void) { return 0; }' > main.c
                 xcrun clang -arch arm64 -arch x86_64 -mmacosx-version-min=15.0 -Wl,-headerpad_max_install_names -o built/Logos main.c
+                \(before)
                 "$ROOT/Tools/assemble-app.sh" built "$APP" packages
                 """)
             try sign()

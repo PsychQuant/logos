@@ -5,6 +5,12 @@ All notable changes to Logos are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **`make release-signed` and `make package-check` also work with Xcode 26**
+  ([#184](https://github.com/PsychQuant/logos/issues/184)). It left a list of files, with folders of the Mac
+  that built it, among the resources, and the check refused the app.
+
 ## [0.3.0] — 2026-12-28
 
 The first version of Logos with a download. It takes the place of Logos Switch, which ended with 0.2.2.
