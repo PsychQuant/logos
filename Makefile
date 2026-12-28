@@ -1,9 +1,7 @@
-.PHONY: help build bundle run install uninstall clean release-signed sign-check tests smoke coverage hosted-tests
+.PHONY: help build bundle run install uninstall clean release-signed package-check sign-check tests smoke coverage hosted-tests
 
 APP_NAME        := Logos
-BINARY_NAME     := Logos
 BUILD_DIR       := .build
-RELEASE_BIN     := $(BUILD_DIR)/release/$(BINARY_NAME)
 APP_BUNDLE      := $(BUILD_DIR)/$(APP_NAME).app
 INSTALL_PATH    := /Applications/$(APP_NAME).app
 
@@ -52,21 +50,7 @@ build: ## Release build
 	swift build -c release
 
 bundle: build ## Build + assemble .app bundle (ad-hoc signed)
-	@rm -rf $(APP_BUNDLE)
-	@mkdir -p $(APP_BUNDLE)/Contents/MacOS
-	@cp $(RELEASE_BIN) $(APP_BUNDLE)/Contents/MacOS/$(BINARY_NAME)
-	@cp Info.plist $(APP_BUNDLE)/Contents/Info.plist
-	@mkdir -p $(APP_BUNDLE)/Contents/Resources
-	@cp Resources/AppIcon.icns $(APP_BUNDLE)/Contents/Resources/AppIcon.icns
-	@# #99: embed the SwiftPM-generated resource bundles (SwiftTerm_SwiftTerm.bundle carries the
-	@# Metal shaders; Highlightr_Highlightr.bundle the highlight themes). Bundle.module resolves
-	@# them via Contents/Resources; without them the only lookup that succeeds is the compiled-in
-	@# dev path into this repo's .build, so every installed/distributed app trap-crashes at Metal
-	@# adoption the moment that tree is cleaned or absent.
-	@cp -R $(BUILD_DIR)/release/*.bundle $(APP_BUNDLE)/Contents/Resources/
-	@test -d $(APP_BUNDLE)/Contents/Resources/SwiftTerm_SwiftTerm.bundle || \
-		{ echo "✗ SwiftTerm_SwiftTerm.bundle missing from app bundle (Bundle.module would trap at launch)"; exit 1; }
-	@echo "APPL????" > $(APP_BUNDLE)/Contents/PkgInfo
+	@Tools/assemble-app.sh $(BUILD_DIR)/release $(APP_BUNDLE)
 	@if [ -n "$(DEV_SIGN_ID)" ]; then \
 		codesign --force --deep --sign "$(DEV_SIGN_ID)" $(APP_BUNDLE); \
 		echo "✓ Bundle ready at $(APP_BUNDLE) (Apple Development $(DEV_SIGN_ID); keychain grants persist across rebuilds)"; \
@@ -104,42 +88,13 @@ clean: ## Remove all build artifacts
 	rm -rf $(BUILD_DIR)
 	@echo "✓ Cleaned"
 
-# --- Signed + notarized for distribution -------------------------------------
+# --- The download (#175) ------------------------------------------------------
 
-release-signed: build ## Build + Developer ID sign + notarize + create .dmg
-	@if ! security find-identity -p codesigning -v | grep -q "$(DEVELOPER_ID)"; then \
-		echo "✗ Developer ID cert $(DEVELOPER_ID) not found in keychain."; \
-		echo "  See ~/.claude/CLAUDE.md → Apple Developer / Notarization Pipeline"; \
-		exit 1; \
-	fi
-	@if ! xcrun notarytool history --keychain-profile $(NOTARY_PROFILE) > /dev/null 2>&1; then \
-		echo "✗ Notary profile '$(NOTARY_PROFILE)' missing or stale."; \
-		echo "  Run: xcrun notarytool store-credentials $(NOTARY_PROFILE)"; \
-		exit 1; \
-	fi
-	@echo "→ Building signed bundle..."
-	@rm -rf $(APP_BUNDLE)
-	@mkdir -p $(APP_BUNDLE)/Contents/MacOS
-	@cp $(RELEASE_BIN) $(APP_BUNDLE)/Contents/MacOS/$(BINARY_NAME)
-	@cp Info.plist $(APP_BUNDLE)/Contents/Info.plist
-	@mkdir -p $(APP_BUNDLE)/Contents/Resources
-	@cp Resources/AppIcon.icns $(APP_BUNDLE)/Contents/Resources/AppIcon.icns
-	@echo "APPL????" > $(APP_BUNDLE)/Contents/PkgInfo
-	@codesign --force --deep --options runtime \
-		--sign "$(DEVELOPER_ID)" \
-		--timestamp \
-		$(APP_BUNDLE)
-	@echo "→ Creating .dmg..."
-	@DMG_PATH=$(BUILD_DIR)/$(APP_NAME).dmg && rm -f $$DMG_PATH && \
-		hdiutil create -volname "$(APP_NAME)" -srcfolder $(APP_BUNDLE) -ov -format UDZO $$DMG_PATH
-	@echo "→ Submitting to Apple notary (takes 1-5 min)..."
-	@xcrun notarytool submit $(BUILD_DIR)/$(APP_NAME).dmg \
-		--keychain-profile $(NOTARY_PROFILE) \
-		--wait
-	@echo "→ Stapling notarization ticket..."
-	@xcrun stapler staple $(APP_BUNDLE)
-	@xcrun stapler staple $(BUILD_DIR)/$(APP_NAME).dmg
-	@echo "✓ Done. Distribute: $(BUILD_DIR)/$(APP_NAME).dmg"
+release-signed: ## Make the signed and notarized download in .build/packages (publishes nothing)
+	@Tools/package-release.sh "$(DEVELOPER_ID)" "$(NOTARY_PROFILE)"
+
+package-check: ## Make and check the download with a stand-in signature (CI; not for release)
+	@Tools/package-release.sh -
 
 sign-check: ## Verify signature on current bundle
 	@codesign --verify --verbose $(APP_BUNDLE) 2>&1

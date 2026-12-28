@@ -195,8 +195,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.getlogos.logos.testhost
         GENERATE_INFOPLIST_FILE: "NO"
         INFOPLIST_FILE: TrackB-Info.plist
-        MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "0.3.0"
+        CURRENT_PROJECT_VERSION: "2"
 
   LogosUITests:
     type: bundle.ui-testing

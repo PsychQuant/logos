@@ -10,6 +10,20 @@ See [design doc](docs/design/2026-05-25-logos-design.md), [sub-plan A](docs/supe
 
 **Working name**: `Logos` (λόγος — word, reason, rational order). Trademark validation pending.
 
+## Download
+
+Get `Logos-<version>.zip` from the [latest release](https://github.com/PsychQuant/logos/releases/latest),
+unpack it and move `Logos.app` to Applications ([#175](https://github.com/PsychQuant/logos/issues/175)).
+
+- It runs on Apple silicon and Intel, with macOS 15 or later. It is signed and notarized.
+- It needs the [`claude` CLI](https://code.claude.com/docs/en/setup). `cswap` is only for
+  [共用登入](#共用登入用-cswap-切換帳號).
+- When a program in Logos, such as `claude`, wants to control another app or use the microphone, macOS
+  asks in the name of Logos.
+- It does not update itself. For a new version, quit Logos and replace the app. Accounts, settings and
+  sessions stay.
+- To check the file: `shasum -a 256 -c SHA256SUMS`, with both files in one folder.
+
 ## Why this exists
 
 Claude Code is powerful but **leaks pain** at the seams:
@@ -80,7 +94,8 @@ make install
 make run               # Build + bundle + open (dev iteration)
 make tests             # Run all unit tests
 make uninstall         # Remove from /Applications
-make release-signed    # Developer ID sign + notarize + .dmg (for distribution)
+make package-check     # Make and check the download, with a stand-in signature
+make release-signed    # Make the signed and notarized download
 make help              # List all targets
 ```
 
@@ -91,13 +106,9 @@ without a certificate the build falls back to ad-hoc signing, which may show an
 "unidentified developer" warning on first launch (right-click → Open once) and re-prompts
 keychain authorization after every rebuild.
 
-For distribution to others, `make release-signed` produces a notarized `.dmg` (requires the `che-mcps-notary` keychain profile and Developer ID cert per `~/.claude/CLAUDE.md`).
-
-**Next**:
-- Merge [PR #1](https://github.com/PsychQuant/logos/pull/1) (sub-plan C.1) into main after review
-- Collect remaining baseline captures (plan mode / rate-limit / permission) organically
-- Sub-plan C.2 — frame-rate renderer (the moat work begins)
-- Sub-plan E — multi-account Keychain switcher (independent of C)
+`make release-signed` makes the download in `.build/packages` and publishes nothing. It needs a Developer ID
+certificate and a profile for the notary (`DEVELOPER_ID=…`, `NOTARY_PROFILE=…`), and a source without open
+changes. `make package-check` does the same with a stand-in signature; CI runs it.
 
 Design doc: [`docs/design/2026-05-25-logos-design.md`](docs/design/2026-05-25-logos-design.md)
 All plans: [`docs/superpowers/plans/`](docs/superpowers/plans/)

@@ -92,6 +92,21 @@ jobs:
           python3 -c "import sys; sys.exit(0 if float('${PCT}') >= 80 else 1)" \
             || echo "::warning title=Coverage below target::unit-only line coverage ${PCT}% < 80%. The hosted/UI tests (xcodebuild Track B) add uncounted coverage; this is report-only — see CLAUDE.md → Testing."
 
+  # The download (#175) as people would get it, but with a stand-in signature. Nothing is published
+  # and nothing is kept.
+  package:
+    name: Download (stand-in signature)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make and check the download
+        run: |
+          if ! xcrun metal --version >/dev/null 2>&1; then
+            echo "::warning title=Download not checked::this runner has no Metal toolchain, which a build for both processors needs"
+            exit 0
+          fi
+          make package-check
+
   # Best-effort E2E. Track A (headless smoke) needs the claude CLI; Track B
   # (XCUITest + the app-hosted renderer/snapshot tests) needs an Apple Development
   # signing identity (macOS 26 Gatekeeper rejects an ad-hoc XCUITest runner as

@@ -335,6 +335,19 @@ ls -d ~/.logos/accounts/*/hot-limit
 
 Expect two distinct ports and two distinct state directories.
 
+## The download
+
+`make release-signed` makes `.build/packages/<version>-<build>/Logos-<version>.zip` (#175,
+`openspec/specs/app-release`). What to know before changing it:
+
+- **It publishes nothing.** Making the tag and the GitHub release is a decision of the maintainer each time.
+- **`Tools/check-release.sh` decides what a good app is**, before packing and on what comes out of the zip.
+  A new resource bundle, library or permission needs a line there and a case in `ReleaseTests`.
+- **`Tools/assemble-app.sh` is the only place that puts `Logos.app` together**, also for `make bundle`.
+- A new version is a new number in `Info.plist`, `TrackB-Info.plist`, `project.yml` and `CHANGELOG.md`;
+  `ReleaseTests` compares them. New contents need a new build number too.
+- Try a package with `--settings-directory`, so that it leaves accounts, sessions and `cswap` alone.
+
 ## Brand
 
 Working name `Logos` (λόγος = word, reason, rational order). Trademark validation pending — see design doc § 12.

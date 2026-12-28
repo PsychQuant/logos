@@ -1,0 +1,146 @@
+import Foundation
+import Testing
+
+/// What a download of Logos contains and has to pass (#175).
+@Suite("Release", .serialized)
+struct ReleaseTests {
+    // spectra-scenario: app-release / The places that state the version / the version of this release
+    @Test("every place states the newest version of the changelog")
+    func oneVersion() throws {
+        let changelog = try Self.text("CHANGELOG.md")
+        let newest = try #require(changelog.firstMatch(of: /(?m)^## \[([0-9]+\.[0-9]+\.[0-9]+)\]/)).output.1
+        let app = try Self.info("Info.plist"), host = try Self.info("TrackB-Info.plist")
+        let project = try Self.text("project.yml")
+        #expect(app.version == newest)
+        #expect(host == app)
+        #expect(try #require(project.firstMatch(of: /MARKETING_VERSION: "(.+)"/)).output.1 == newest)
+        #expect(try #require(project.firstMatch(of: /CURRENT_PROJECT_VERSION: "(.+)"/)).output.1 == app.build)
+    }
+
+    // spectra-scenario: app-release / An app that is not complete / one thing wrong at a time
+    @Test("an app that lacks something is refused, with the reason", arguments: [
+        ("rm -R $R/SwiftTerm_SwiftTerm.bundle", "SwiftTerm_SwiftTerm.bundle"),
+        ("rm -R $R/Highlightr_Highlightr.bundle", "Highlightr_Highlightr.bundle"),
+        ("rm -R $R/Licenses", "licence"),
+        ("rm $R/Licenses/Yams.txt", "Yams"),
+        ("rm $R/AppIcon.icns", "icon"),
+        ("lipo -thin arm64 $APP/Contents/MacOS/Logos -output $APP/x && mv $APP/x $APP/Contents/MacOS/Logos", "x86_64"),
+        ("lipo -thin x86_64 $APP/Contents/MacOS/Logos -output $APP/x && mv $APP/x $APP/Contents/MacOS/Logos", "arm64"),
+        ("echo /Users/someone/logos > $R/note.txt", "note.txt"),
+        ("install_name_tool -add_rpath /Applications/Xcode.app/lib $APP/Contents/MacOS/Logos", "/Applications/Xcode.app/lib"),
+        ("""
+        echo 'int extra(void) { return 0; }' > extra.c; echo 'int extra(void); int main(void) { return extra(); }' > main.c
+        both='-arch arm64 -arch x86_64 -mmacosx-version-min=15.0'
+        xcrun clang $both -dynamiclib -install_name @rpath/libextra.dylib -o libextra.dylib extra.c
+        xcrun clang $both -o $APP/Contents/MacOS/Logos main.c libextra.dylib
+        """, "@rpath/libextra.dylib"),
+        ("plutil -replace LSMinimumSystemVersion -string 26.0 $APP/Contents/Info.plist", "macOS 15"),
+        ("plutil -remove NSMicrophoneUsageDescription $APP/Contents/Info.plist", "NSMicrophoneUsageDescription")
+    ])
+    func incomplete(change: String, reason: String) throws {
+        let app = try SampleApp()
+        let before = try app.check()
+        #expect(before.status == 0, "\(before.output)")
+        try app.run(change)
+        try app.sign()
+        let result = try app.check()
+        #expect(result.status != 0)
+        #expect(result.output.contains(reason), "\(result.output)")
+    }
+
+    // spectra-scenario: app-release / A signature that is not right / changed, soft and curious
+    @Test("a signature that is not right is refused", arguments: [
+        "echo more >> $R/Licenses/Yams.txt",
+        "codesign --force --sign - --entitlements $ENTITLEMENTS $APP",
+        "codesign --force --options runtime --sign - $APP",
+        """
+        plutil -convert xml1 -o more.plist $ENTITLEMENTS && plutil -insert 'com\\.apple\\.security\\.get-task-allow' -bool YES more.plist \
+        && codesign --force --options runtime --sign - --entitlements more.plist $APP
+        """
+    ])
+    func signature(change: String) throws {
+        let app = try SampleApp()
+        #expect(try app.check().status == 0)
+        try app.run(change)
+        #expect(try app.check().status != 0)
+    }
+
+    // spectra-scenario: app-release / A stand-in signature / only for CI
+    @Test("a stand-in signature is not for the public")
+    func standIn() throws {
+        let app = try SampleApp()
+        #expect(try app.check().status == 0)
+        let result = try app.check("--public")
+        #expect(result.status != 0)
+        #expect(result.output.contains("Developer ID"), "\(result.output)")
+    }
+
+    private static let root = URL(filePath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+
+    private static func text(_ name: String) throws -> String {
+        try String(contentsOf: root.appending(path: name), encoding: .utf8)
+    }
+
+    private struct Version: Equatable { let version, build: String }
+
+    private static func info(_ name: String) throws -> Version {
+        let data = try Data(contentsOf: root.appending(path: name))
+        let plist = try #require(try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+        return Version(
+            version: try #require(plist["CFBundleShortVersionString"] as? String),
+            build: try #require(plist["CFBundleVersion"] as? String))
+    }
+
+    /// A Logos.app put together as for a release, around a program that does nothing.
+    private final class SampleApp {
+        private let folder: URL
+        private var app: URL { folder.appending(path: "Logos.app") }
+
+        init() throws {
+            folder = FileManager.default.temporaryDirectory.appending(path: "logos-release-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try run("""
+                mkdir -p built/SwiftTerm_SwiftTerm.bundle built/Highlightr_Highlightr.bundle
+                echo a > built/SwiftTerm_SwiftTerm.bundle/a; echo b > built/Highlightr_Highlightr.bundle/b
+                for package in SwiftTerm Highlightr Yams; do mkdir -p packages/$package; echo MIT > packages/$package/LICENSE; done
+                echo 'int main(void) { return 0; }' > main.c
+                xcrun clang -arch arm64 -arch x86_64 -mmacosx-version-min=15.0 -Wl,-headerpad_max_install_names -o built/Logos main.c
+                "$ROOT/Tools/assemble-app.sh" built "$APP" packages
+                """)
+            try sign()
+        }
+
+        deinit { try? FileManager.default.removeItem(at: folder) }
+
+        func sign() throws {
+            try run("codesign --force --options runtime --sign - --entitlements $ENTITLEMENTS $APP")
+        }
+
+        func run(_ script: String) throws {
+            let result = try shell(["-ec", script])
+            try #require(result.status == 0, "\(result.output)")
+        }
+
+        func check(_ arguments: String...) throws -> (status: Int32, output: String) {
+            try shell([root.appending(path: "Tools/check-release.sh").path] + arguments + [app.path])
+        }
+
+        private func shell(_ arguments: [String]) throws -> (status: Int32, output: String) {
+            let process = Process(), pipe = Pipe()
+            process.executableURL = URL(filePath: "/bin/bash")
+            process.arguments = arguments
+            process.currentDirectoryURL = folder
+            process.environment = ProcessInfo.processInfo.environment.merging([
+                "ROOT": root.path, "APP": app.path, "R": app.appending(path: "Contents/Resources").path,
+                "ENTITLEMENTS": root.appending(path: "Resources/Logos.entitlements").path
+            ]) { $1 }
+            process.standardOutput = pipe
+            process.standardError = pipe
+            try process.run()
+            let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            process.waitUntilExit()
+            return (process.terminationStatus, output)
+        }
+    }
+}

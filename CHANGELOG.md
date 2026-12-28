@@ -5,8 +5,21 @@ All notable changes to Logos are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-28
+
+The first version of Logos with a download. It takes the place of Logos Switch, which ended with 0.2.2.
+
 ### Added
 
+- **Logos can be downloaded** ([#175](https://github.com/PsychQuant/logos/issues/175)): one signed and
+  notarized app for Apple silicon and Intel, with macOS 15 or later. It brings the licences of what it
+  contains, and says why when a program in it wants to control another app or use the microphone.
+- **共用登入 (shared login)**, the former app Logos Switch
+  ([#166](https://github.com/PsychQuant/logos/issues/166)). A panel in the menu bar, or
+  Control-Option-Command-L, compares the accounts of `cswap`, changes the login that a plain `claude` and
+  the `system` account share, and sets usage limits for its rotation. It works with all windows closed and
+  says how many sessions of Logos use that login. While the standalone app runs, Logos leaves the icon and
+  the shortcut to it; Settings can move it to the Trash.
 - **Many `claude` sessions at once, in projects, tabs and split panes**
   ([#152](https://github.com/PsychQuant/logos/issues/152), second step of
   [#129](https://github.com/PsychQuant/logos/issues/129)). The sidebar lists the projects with their

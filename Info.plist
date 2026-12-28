@@ -17,9 +17,9 @@
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.1.0</string>
+    <string>0.3.0</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>2</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>LSMinimumSystemVersion</key>
@@ -38,6 +38,11 @@
     <true/>
     <key>NSHumanReadableCopyright</key>
     <string>Copyright © 2026 Che Cheng. MIT License.</string>
+    <!-- #175: macOS asks in the name of Logos when a program in a terminal wants these. -->
+    <key>NSAppleEventsUsageDescription</key>
+    <string>A program that runs in Logos, such as claude, wants to control another app.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>A program that runs in Logos, such as claude, wants to use the microphone.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSPrincipalClass</key>
