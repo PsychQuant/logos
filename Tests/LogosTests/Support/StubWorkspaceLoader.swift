@@ -1,4 +1,5 @@
 import Foundation
+import Testing
 @testable import Logos
 
 // Deterministic test double for `WorkspaceLoading` (Issue #15).
@@ -53,11 +54,11 @@ actor LoaderControl {
 
     /// A load that has arrived but not yet been released parks its resume
     /// continuation here, keyed by path.
-    private var parked: [String: CheckedContinuation<StubLoadOutcome, Never>] = [:]
+    private var parked: [String: TestWait<StubLoadOutcome>] = [:]
     /// Set of paths that have arrived (for `waitUntilInFlight` fast-path).
     private var arrived: Set<String> = []
     /// Tests awaiting a specific path's arrival park here.
-    private var arrivalWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
+    private var arrivalWaiters: [String: [TestWait<Void>]] = [:]
 
     // MARK: - Test-side configuration
 
@@ -74,9 +75,7 @@ actor LoaderControl {
     /// Suspends the caller until a gated load for `path` has arrived and parked.
     func waitUntilInFlight(_ path: String) async {
         if arrived.contains(path) { return }
-        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            arrivalWaiters[path, default: []].append(cont)
-        }
+        await waitInTest { arrivalWaiters[path, default: []].append($0) }
     }
 
     /// Releases a parked gated load for `path`, delivering its configured
@@ -101,9 +100,7 @@ actor LoaderControl {
         if let outcome = immediate[path] {
             return outcome
         }
-        return await withCheckedContinuation { (cont: CheckedContinuation<StubLoadOutcome, Never>) in
-            parked[path] = cont
-        }
+        return await waitInTest(otherwise: .failure(.transient(domain: "TestWait", code: 0))) { parked[path] = $0 }
     }
 }
 

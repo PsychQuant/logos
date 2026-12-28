@@ -112,8 +112,8 @@ private struct FixedKeychain: KeychainReading {
 private actor GateFetcher: UsageFetching {
     private let body: Data
     private var isParked = false
-    private var parkWaiters: [CheckedContinuation<Void, Never>] = []
-    private var release: CheckedContinuation<Void, Never>?
+    private var parkWaiters: [TestWait<Void>] = []
+    private var release: TestWait<Void>?
     private(set) var observedCancelled = false
 
     init(body: Data) { self.body = body }
@@ -122,7 +122,7 @@ private actor GateFetcher: UsageFetching {
     /// safe to cancel a caller and know the pass is genuinely in flight.
     func waitUntilFetching() async {
         if isParked { return }
-        await withCheckedContinuation { parkWaiters.append($0) }
+        await waitInTest { parkWaiters.append($0) }
     }
 
     /// Wakes the parked fetch for the non-cancelled path (a surviving observer).
@@ -146,7 +146,7 @@ private actor GateFetcher: UsageFetching {
         // fires this handler synchronously with the cancellation, so `observedCancelled`
         // is recorded before the fetch unparks — no race against an external reader.
         await withTaskCancellationHandler {
-            await withCheckedContinuation { release = $0 }
+            await waitInTest { release = $0 }
         } onCancel: {
             Task { await self.noteCancelled() }
         }

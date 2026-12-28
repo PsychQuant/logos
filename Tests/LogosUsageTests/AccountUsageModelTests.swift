@@ -49,8 +49,8 @@ private actor ReorderingFetcher: UsageFetching {
     private let secondBody: Data
     private var callCount = 0
     private var firstCallArrived = false
-    private var firstCallWaiters: [CheckedContinuation<Void, Never>] = []
-    private var releaseFirst: CheckedContinuation<Void, Never>?
+    private var firstCallWaiters: [TestWait<Void>] = []
+    private var releaseFirst: TestWait<Void>?
 
     init(firstBody: Data, secondBody: Data) {
         self.firstBody = firstBody
@@ -61,7 +61,7 @@ private actor ReorderingFetcher: UsageFetching {
     /// which it is safe to launch the second (newer) refresh.
     func waitForFirstCall() async {
         if firstCallArrived { return }
-        await withCheckedContinuation { firstCallWaiters.append($0) }
+        await waitInTest { firstCallWaiters.append($0) }
     }
 
     func fetch(accessToken: String) async throws -> (Data, Int) {
@@ -70,7 +70,7 @@ private actor ReorderingFetcher: UsageFetching {
             firstCallArrived = true
             firstCallWaiters.forEach { $0.resume() }
             firstCallWaiters.removeAll()
-            await withCheckedContinuation { releaseFirst = $0 }
+            await waitInTest { releaseFirst = $0 }
             return (firstBody, 200)
         }
         releaseFirst?.resume()

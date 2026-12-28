@@ -35,15 +35,15 @@ struct SessionUsageModelTests {
     @MainActor
     final class GatedReader {
         private(set) var calls: [Call] = []
-        private var pending: [String: CheckedContinuation<SessionUsageModel.Snapshot?, Never>] = [:]
-        private var enteredWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
+        private var pending: [String: TestWait<SessionUsageModel.Snapshot?>] = [:]
+        private var enteredWaiters: [String: [TestWait<Void>]] = [:]
 
         /// The injected read: records the call, stores its continuation under `configDir`
         /// (setting `pending` BEFORE waking any `entered` waiter so the waiter observes a live
         /// continuation), then suspends until the test `release`s it.
         func read(_ configDir: String, _ sessionId: String?) async -> SessionUsageModel.Snapshot? {
             calls.append(Call(configDir: configDir, sessionId: sessionId))
-            return await withCheckedContinuation { cont in
+            return await waitInTest(otherwise: nil) { cont in
                 pending[configDir] = cont
                 enteredWaiters.removeValue(forKey: configDir)?.forEach { $0.resume() }
             }
@@ -54,7 +54,7 @@ struct SessionUsageModelTests {
         /// pending for this key (handles the case where the reader ran before the test awaited).
         func entered(_ configDir: String) async {
             if pending[configDir] != nil { return }
-            await withCheckedContinuation { enteredWaiters[configDir, default: []].append($0) }
+            await waitInTest { enteredWaiters[configDir, default: []].append($0) }
         }
 
         func release(_ configDir: String, _ snapshot: SessionUsageModel.Snapshot?) {

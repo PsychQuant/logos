@@ -8,11 +8,11 @@ import Testing
 private actor WaitingCswap: CswapRunning {
     nonisolated let executableURL: URL? = URL(filePath: "/fixture/cswap")
     private var active = 1
-    private var waiting: CheckedContinuation<Void, Never>?
+    private var waiting: TestWait<Void>?
     var isWaiting: Bool { waiting != nil }
 
     func pause() async {
-        await withCheckedContinuation { waiting = $0 }
+        await waitInTest { waiting = $0 }
     }
 
     func goOn() {

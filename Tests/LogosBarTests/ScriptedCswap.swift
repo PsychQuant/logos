@@ -4,12 +4,12 @@ import Testing
 
 /// A single-use pause point for deterministic overlapping calls, with a bounded wait for mistakes.
 actor CswapGate {
-    private var waiting: CheckedContinuation<Void, Never>?
+    private var waiting: TestWait<Void>?
     private var released = false
 
     func pause() async {
         if released { return }
-        await withCheckedContinuation { waiting = $0 }
+        await waitInTest { waiting = $0 }
     }
 
     func waitForArrival() async {
