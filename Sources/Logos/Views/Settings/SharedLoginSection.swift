@@ -14,7 +14,7 @@ struct SharedLoginSection: View {
                 .accessibilityIdentifier("logos.settings.sharedLoginIcon")
                 .onChange(of: settings.showsSharedLoginIcon) { _, shows in login.showsIcon = shows }
             HStack {
-                Text("一般終端機與 Logos 的 system 帳號共用的登入，由 cswap 切換。快速鍵 ⌃⌥⌘L 隨時可用。")
+                Text("一般終端機與 Logos 的 system 帳號共用的登入，由 cswap 切換。也可以按 ⌃⌥⌘L 打開面板。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -32,7 +32,7 @@ private struct StandaloneSwitcherRow: View {
     let standalone: StandaloneSwitcher
     @State private var isAsking = false
     /// The copies that the question names.
-    @State private var asked: [URL] = []
+    @State private var asked: [StandaloneCopy] = []
     @State private var isRemoving = false
     @State private var problem: String?
 
@@ -52,7 +52,7 @@ private struct StandaloneSwitcherRow: View {
                         .accessibilityIdentifier("logos.settings.removeStandaloneSwitcher")
                 }
                 ForEach(standalone.copies, id: \.self) { copy in
-                    Text(copy.path(percentEncoded: false))
+                    Text(copy.url.path(percentEncoded: false))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
@@ -66,7 +66,7 @@ private struct StandaloneSwitcherRow: View {
                 Button("移到垃圾桶", role: .destructive, action: remove)
                 Button("取消", role: .cancel) {}
             } message: {
-                Text(asked.map { $0.path(percentEncoded: false) }.joined(separator: "\n")
+                Text(asked.map { $0.url.path(percentEncoded: false) }.joined(separator: "\n")
                     + "\n\n它會先結束。cswap 的帳號與設定不受影響。")
             }
         }

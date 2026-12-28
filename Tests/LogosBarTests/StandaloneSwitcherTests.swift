@@ -24,6 +24,8 @@ final class FakeApps {
     private(set) var trashed: [URL] = []
     private(set) var waits = 0
     var cannotTrash = false
+    /// Goes up when something takes the place of the copies.
+    var file: UInt64 = 1
     var time = Date(timeIntervalSince1970: 0)
     var meanwhile: () -> Void = {}
 
@@ -38,7 +40,7 @@ final class FakeApps {
     var apps: StandaloneApps {
         StandaloneApps(
             running: { [self] in running },
-            copies: { [self] in copies },
+            copies: { [self] in copies.map { StandaloneCopy(url: $0, file: file) } },
             trash: { [self] urls in
                 if cannotTrash { throw CocoaError(.fileWriteNoPermission) }
                 trashed += urls
@@ -46,6 +48,13 @@ final class FakeApps {
             },
             wait: { [self] in waits += 1; meanwhile() },
             now: { [self] in time })
+    }
+}
+
+private extension StandaloneSwitcher {
+    /// The user was asked at the beginning of the test.
+    func move(_ copies: [URL]) async -> Removal {
+        await moveToTrash(copies.map { StandaloneCopy(url: $0, file: 1) })
     }
 }
 
@@ -73,8 +82,8 @@ struct StandaloneSwitcherTests {
         let switcher = StandaloneSwitcher(apps: apps.apps)
         var changes = 0
         switcher.changed = { changes += 1 }
-        #expect(switcher.isRunning && switcher.copies == [FakeApps.home])
-        #expect(await switcher.moveToTrash([FakeApps.home]) == .moved)
+        #expect(switcher.isRunning && switcher.copies.map(\.url) == [FakeApps.home])
+        #expect(await switcher.move([FakeApps.home]) == .moved)
         #expect(app.requests == 1)
         #expect(apps.trashed == [FakeApps.home])
         #expect(!switcher.isRunning && switcher.copies.isEmpty && changes == 1)
@@ -85,10 +94,10 @@ struct StandaloneSwitcherTests {
         let apps = FakeApps()
         let app = apps.launch(quits: false)
         let switcher = StandaloneSwitcher(apps: apps.apps)
-        #expect(await switcher.moveToTrash([FakeApps.home]) == .busy)
+        #expect(await switcher.move([FakeApps.home]) == .busy)
         #expect(app.requests == 1)
         #expect(apps.waits > 10 && apps.waits <= 100)
-        #expect(apps.trashed.isEmpty && switcher.isRunning && switcher.copies == [FakeApps.home])
+        #expect(apps.trashed.isEmpty && switcher.isRunning && switcher.copies.map(\.url) == [FakeApps.home])
     }
 
     // spectra-scenario: cswap-switcher / Something changes while the app quits / changes during the wait
@@ -101,7 +110,7 @@ struct StandaloneSwitcherTests {
             apps.launch(quits: false)
         }
         let switcher = StandaloneSwitcher(apps: apps.apps)
-        #expect(await switcher.moveToTrash([FakeApps.home]) == .busy)
+        #expect(await switcher.move([FakeApps.home]) == .busy)
         #expect(apps.trashed.isEmpty && switcher.isRunning)
     }
 
@@ -116,8 +125,8 @@ struct StandaloneSwitcherTests {
             apps.copies = [FakeApps.home, other]
             switcher.refresh()
         }
-        #expect(await switcher.moveToTrash([FakeApps.home]) == .moved)
-        #expect(apps.trashed == [FakeApps.home] && switcher.copies == [other])
+        #expect(await switcher.move([FakeApps.home]) == .moved)
+        #expect(apps.trashed == [FakeApps.home] && switcher.copies.map(\.url) == [other])
     }
 
     // spectra-scenario: cswap-switcher / Something changes while the app quits / changes during the wait
@@ -137,7 +146,7 @@ struct StandaloneSwitcherTests {
                             userInfo: [NSWorkspace.applicationUserInfoKey: FakeRunningApplication()])
             }
         }
-        #expect(await switcher.moveToTrash([other, FakeApps.home]) == .busy)
+        #expect(await switcher.move([other, FakeApps.home]) == .busy)
         #expect(apps.trashed.isEmpty)
     }
 
@@ -148,17 +157,28 @@ struct StandaloneSwitcherTests {
         let switcher = StandaloneSwitcher(apps: apps.apps)
         apps.meanwhile = {
             app.isTerminated = true
-            apps.copies = []
+            apps.file = 2
         }
-        #expect(await switcher.moveToTrash([FakeApps.home]) == .moved)
-        #expect(apps.trashed.isEmpty && switcher.copies.isEmpty)
+        #expect(await switcher.move([FakeApps.home]) == .moved)
+        #expect(apps.trashed.isEmpty && switcher.copies.count == 1)
+    }
+
+    @Test func anAppThatIsPutInTheSamePlaceIsAnotherCopy() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "copy-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let app = folder.appending(path: "Logos Switch.app"), new = folder.appending(path: "new")
+        for url in [app, new] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
+        let before = StandaloneCopy(at: app)
+        #expect(StandaloneCopy(at: app) == before)
+        _ = try FileManager.default.replaceItemAt(app, withItemAt: new)
+        #expect(StandaloneCopy(at: app) != before)
     }
 
     @Test func anAppRunningFromAnotherPlaceIsLeftAlone() async {
         let apps = FakeApps()
         let build = apps.launch(at: URL(filePath: "/work/logos/.build/Logos Switch.app"))
         let switcher = StandaloneSwitcher(apps: apps.apps)
-        #expect(await switcher.moveToTrash([FakeApps.home]) == .moved)
+        #expect(await switcher.move([FakeApps.home]) == .moved)
         #expect(build.requests == 0 && !build.isTerminated)
         #expect(switcher.isRunning && apps.trashed == [FakeApps.home])
     }
@@ -167,7 +187,7 @@ struct StandaloneSwitcherTests {
         let apps = FakeApps()
         apps.cannotTrash = true
         let switcher = StandaloneSwitcher(apps: apps.apps)
-        #expect(await switcher.moveToTrash([FakeApps.home]) == .failed)
-        #expect(switcher.copies == [FakeApps.home])
+        #expect(await switcher.move([FakeApps.home]) == .failed)
+        #expect(switcher.copies.map(\.url) == [FakeApps.home])
     }
 }

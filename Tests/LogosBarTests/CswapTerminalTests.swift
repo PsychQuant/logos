@@ -36,13 +36,14 @@ struct CswapTerminalTests {
         let fake = try FakeCswap(script: #"""
             printf '%s\n' "$*" >> "$0.events"
             case "$*" in
-              status) stty -echo; echo prompt-ready; read -r value; [ "$value" = sample ] || exit 26 ;;
+              status) stty -echo; echo prompt-ready; read -r -t 10 value; [ "$value" = sample ] || exit 26 ;;
               *) printf '{"schemaVersion":1,"activeAccountNumber":null,"accounts":[]}\n' ;;
             esac
             """#)
         let workspace = ToolWorkspace(switcher: SwitcherModel { CswapClient(executable: fake.executable) })
         workspace.select(.status)
         let run = Task { await workspace.runInTerminal { _ in true } }
+        defer { workspace.interrupt() }
         try await wait { workspace.terminal?.isRunning == true }
         let display = try #require(workspace.terminal?.subviews.first as? TerminalView)
         try await wait { display.containsText("prompt-ready") }

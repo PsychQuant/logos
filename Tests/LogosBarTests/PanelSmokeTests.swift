@@ -159,6 +159,7 @@ struct PanelSmokeTests {
         // Reading the accounts again can take long, and there is nothing to interrupt any more.
         try await wait { tools.window.attachedSheet == nil }
         #expect(tools.workspace.busy && login.letsLogosQuit() && tools.window.attachedSheet == nil)
+        #expect(tools.windowShouldClose(tools.window) && tools.window.attachedSheet == nil)
         create(".read")
         try await wait { !tools.workspace.busy }
         #expect(tools.workspace.result == .completed)
@@ -390,8 +391,9 @@ struct PanelSmokeTests {
         try await withPanel(model, manage: { routes.append($0) }) { view in
             try await wait { control("quota.2.fiveHour", in: view) != nil }
             #expect(control("quota.1.fiveHour", in: view) == nil)
-            #expect(control("quota.1.sevenDay", in: view) != nil)
-            #expect(control("quota.1.model.Fable", in: view) != nil)
+            #expect(text(of: "quota.1.sevenDay", in: view).contains("44% 已用"))
+            #expect(text(of: "quota.1.model.Fable", in: view).contains("20% 已用"))
+            #expect(text(of: "quota.2.fiveHour", in: view).contains("0% 已用"))
             #expect(control("quota.4.relogin", in: view) != nil)
             #expect(control("quota.4.fiveHour", in: view) == nil)
             #expect(control("quota.4.sevenDay", in: view) == nil)
@@ -482,9 +484,7 @@ struct PanelSmokeTests {
         let context = PanelContext(sessions: { sessions.count })
         context.standaloneRuns = true
         func says(_ count: Int, in view: NSView) -> Bool {
-            let node = control("switcher.sessions", in: view)
-            let texts = [node?.accessibilityLabel?(), node?.accessibilityValue?().map { "\($0)" }]
-            return texts.contains { $0?.contains("有 \(count) 個 session") == true }
+            text(of: "switcher.sessions", in: view).contains("有 \(count) 個 session")
         }
         try await withPanel(model, context: context) { view in
             try await wait { says(2, in: view) }
@@ -513,6 +513,13 @@ struct PanelSmokeTests {
         let node = try #require(control(identifier, in: view))
         let pressed = node.accessibilityPerformPress?()
         try #require(pressed == true)
+    }
+
+    /// What VoiceOver reads.
+    private func text(of identifier: String, in view: NSView) -> String {
+        let node = control(identifier, in: view)
+        return [node?.accessibilityLabel?(), node?.accessibilityValue?().map { "\($0)" }]
+            .compactMap(\.self).joined(separator: " ")
     }
 
     private func button(_ title: String, in view: NSView?) -> NSButton? {
@@ -762,6 +769,14 @@ struct PanelSmokeTests {
             #expect(ToolWindowController.filePanel(for: .toggle) == nil)
             // Nothing runs while one of them is open, so Logos can quit.
             #expect([file, folder, save].allSatisfy { !$0.preventsApplicationTerminationWhenModal })
+            // The panel can show another form while the user picks a file.
+            let field = try #require(CswapTool.importAccounts.fields([:]).first { $0.id == "path" })
+            form.select(.export)
+            controller.fill(field, of: .importAccounts, with: URL(filePath: "/fixture/import.cswap"))
+            #expect(form.values["path"] == nil)
+            form.select(.importAccounts)
+            controller.fill(field, of: .importAccounts, with: URL(filePath: "/fixture/import.cswap"))
+            #expect(form.values["path"] == "/fixture/import.cswap")
             #expect(await fake.commands == [.list])
             form.select(.purge)
             controller.run()

@@ -10,11 +10,27 @@ protocol StandaloneApp: AnyObject {
 
 extension NSRunningApplication: StandaloneApp {}
 
+/// One installed app. An app that takes its place is another one.
+public struct StandaloneCopy: Hashable, Sendable {
+    public let url: URL
+    let file: UInt64?
+
+    init(url: URL, file: UInt64?) {
+        self.url = url
+        self.file = file
+    }
+
+    init(at url: URL) {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        self.init(url: url, file: (attributes?[.systemFileNumber] as? NSNumber)?.uint64Value)
+    }
+}
+
 /// What this Mac knows about the standalone app. Tests replace it.
 @MainActor
 struct StandaloneApps {
     var running: () -> [any StandaloneApp]
-    var copies: () -> [URL]
+    var copies: () -> [StandaloneCopy]
     var trash: ([URL]) async throws -> Void
     var wait: () async -> Void
     var now: () -> Date = Date.init
@@ -26,7 +42,7 @@ struct StandaloneApps {
         copies: {
             removable(
                 NSWorkspace.shared.urlsForApplications(withBundleIdentifier: StandaloneSwitcher.bundleIdentifier),
-                home: FileManager.default.homeDirectoryForCurrentUser)
+                home: FileManager.default.homeDirectoryForCurrentUser).map(StandaloneCopy.init(at:))
         },
         trash: { _ = try await NSWorkspace.shared.recycle($0) },
         wait: { try? await Task.sleep(for: .milliseconds(100)) })
@@ -49,15 +65,15 @@ public final class StandaloneSwitcher {
 
     public private(set) var isRunning = false
     /// Where it is installed.
-    public private(set) var copies: [URL] = []
+    public private(set) var copies: [StandaloneCopy] = []
 
     @ObservationIgnored var changed: @MainActor () -> Void = {}
     @ObservationIgnored private let apps: StandaloneApps
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
     @ObservationIgnored private var center: NotificationCenter?
-    /// A copy is not among the running apps while it starts. When nothing more is heard of it
+    /// An app is not among the running ones while it starts. When nothing more is heard of it
     /// until this time, it has not started.
-    @ObservationIgnored private var starting: [URL?: Date] = [:]
+    @ObservationIgnored private var starting: [pid_t: (copy: URL?, until: Date)] = [:]
 
     init(apps: StandaloneApps) {
         self.apps = apps
@@ -73,12 +89,18 @@ public final class StandaloneSwitcher {
         observers = names.map { name in
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-                guard app?.bundleIdentifier == Self.bundleIdentifier else { return }
-                let copy = app?.bundleURL?.standardizedFileURL
+                guard let app, app.bundleIdentifier == Self.bundleIdentifier else {
+                    // It can have had the shortcut.
+                    if name == NSWorkspace.didTerminateApplicationNotification {
+                        MainActor.assumeIsolated { self?.changed() }
+                    }
+                    return
+                }
+                let (id, copy) = (app.processIdentifier, app.bundleURL?.standardizedFileURL)
                 let isStarting = name == NSWorkspace.willLaunchApplicationNotification
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    self.starting[copy] = isStarting ? self.apps.now() + 10 : nil
+                    self.starting[id] = isStarting ? (copy, self.apps.now() + 10) : nil
                     self.refresh()
                 }
             }
@@ -95,7 +117,7 @@ public final class StandaloneSwitcher {
     /// Asks it to quit and moves it to the Trash. It refuses to quit during a login, and then
     /// nothing is moved.
     /// - Parameter agreed: The copies that the user was asked about.
-    public func moveToTrash(_ agreed: [URL]) async -> Removal {
+    public func moveToTrash(_ agreed: [StandaloneCopy]) async -> Removal {
         refresh()
         let agreed = agreed.filter(copies.contains)
         for app in running(from: agreed) { _ = app.terminate() }
@@ -103,12 +125,12 @@ public final class StandaloneSwitcher {
         defer { refresh() }
         // Meanwhile it can have been started again, or something else can have taken its place.
         refresh()
-        guard running(from: agreed).isEmpty, startingCopies.isDisjoint(with: agreed.map(\.standardizedFileURL))
+        guard running(from: agreed).isEmpty, startingCopies.isDisjoint(with: agreed.map(\.url.standardizedFileURL))
         else { return .busy }
         let places = agreed.filter(copies.contains)
         guard !places.isEmpty else { return .moved }
         do {
-            try await apps.trash(places)
+            try await apps.trash(places.map(\.url))
         } catch {
             return .failed
         }
@@ -116,11 +138,11 @@ public final class StandaloneSwitcher {
     }
 
     private var startingCopies: Set<URL?> {
-        Set(starting.filter { apps.now() < $0.value }.keys)
+        Set(starting.values.filter { apps.now() < $0.until }.map(\.copy))
     }
 
-    private func running(from places: [URL]) -> [any StandaloneApp] {
-        let places = Set(places.map(\.standardizedFileURL.path))
+    private func running(from copies: [StandaloneCopy]) -> [any StandaloneApp] {
+        let places = Set(copies.map(\.url.standardizedFileURL.path))
         return apps.running().filter { app in
             !app.isTerminated && app.bundleURL.map { places.contains($0.standardizedFileURL.path) } == true
         }

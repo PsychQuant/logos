@@ -1,6 +1,21 @@
 import Foundation
 import Observation
 
+/// Which `cswap` Logos uses. A Logos that a test started never runs the one of the user, and without
+/// another one it stays out of the menu bar and away from the keyboard. It never looks for the
+/// standalone app, which it could remove.
+public enum CswapUse: Equatable, Sendable {
+    case ofTheUser, none, standIn(URL)
+
+    var client: CswapClient {
+        switch self {
+        case .ofTheUser: CswapClient()
+        case .none: CswapClient(executable: nil)
+        case .standIn(let executable): CswapClient(executable: executable)
+        }
+    }
+}
+
 /// The panel for the login that every `claude` without an account of its own shares, and what
 /// Logos decides about it: when it has an icon, and whether Logos can quit. `cswap` does the rest.
 @MainActor
@@ -19,29 +34,16 @@ public final class SharedLogin {
     @ObservationIgnored let controller: MenuBarController
 
     /// - Parameter sessions: How many sessions of Logos use the shared login.
-    public convenience init(showsIcon: Bool, sessions: @escaping @MainActor () -> Int) {
-        self.init(model: SwitcherModel(), entrances: .ofThisMac,
-                  standalone: StandaloneSwitcher(apps: .ofThisMac), showsIcon: showsIcon, sessions: sessions)
-        standalone.watch()
+    public convenience init(use: CswapUse, showsIcon: Bool, sessions: @escaping @MainActor () -> Int) {
+        self.init(use: use, entrances: .ofThisMac, apps: .ofThisMac, showsIcon: showsIcon, sessions: sessions)
     }
 
-    /// For a Logos that a test started. It never runs the `cswap` of the user, and without
-    /// another one it stays out of the menu bar and away from the keyboard. It never looks for the
-    /// standalone app, which it could remove.
-    public static func forTest(
-        cswap: URL?, showsIcon: Bool, sessions: @escaping @MainActor () -> Int
-    ) -> SharedLogin {
-        forTest(cswap: cswap, entrances: .ofThisMac, showsIcon: showsIcon, sessions: sessions)
-    }
-
-    static func forTest(
-        cswap: URL?, entrances: PanelEntrances, showsIcon: Bool, sessions: @escaping @MainActor () -> Int
-    ) -> SharedLogin {
-        let executable = cswap ?? URL(filePath: "/nonexistent/cswap")
-        return SharedLogin(
-            model: SwitcherModel { CswapClient(executable: executable) },
-            entrances: cswap == nil ? .none : entrances,
-            standalone: StandaloneSwitcher(apps: .none), showsIcon: showsIcon, sessions: sessions)
+    convenience init(use: CswapUse, entrances: PanelEntrances, apps: StandaloneApps,
+                     showsIcon: Bool, sessions: @escaping @MainActor () -> Int) {
+        self.init(model: SwitcherModel { use.client }, entrances: use == .none ? .none : entrances,
+                  standalone: StandaloneSwitcher(apps: use == .ofTheUser ? apps : .none),
+                  showsIcon: showsIcon, sessions: sessions)
+        if use == .ofTheUser { standalone.watch() }
     }
 
     init(model: SwitcherModel, entrances: PanelEntrances, standalone: StandaloneSwitcher,

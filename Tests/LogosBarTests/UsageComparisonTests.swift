@@ -118,6 +118,7 @@ import Testing
         #expect(row.fiveHour?.utilizationPercent == expected)
     }
 
+    // spectra-scenario: cswap-switcher / The usage could not be read / what stays unknown
     @Test(arguments: [
         ("ok", "{}"), ("ok", "null"), ("ok", #"{"sevenDay":{"pct":null}}"#),
         ("ok", #"{"sevenDay":{"pct":44},"rejected":{"retryAfterS":60}}"#),

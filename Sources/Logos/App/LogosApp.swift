@@ -47,7 +47,9 @@ struct LogosApp: App {
             services: PaneServices(
                 accounts: accountManager, engine: autoHandleEngine, settings: advancedSettings,
                 terminalConfig: terminalConfig, gateways: SharedGatewayPool.shared))
-        let sharedLogin = Self.makeSharedLogin(
+        let sharedLogin = SharedLogin(
+            use: SettingsDirectory.cswapUse(
+                for: CommandLine.arguments, isTest: SettingsDirectory.ofThisRun != nil),
             showsIcon: generalSettings.showsSharedLoginIcon,
             sessions: { [weak sessionStore] in sessionStore?.sessionsWithSharedLogin ?? 0 })
         _generalSettings = State(initialValue: generalSettings)
@@ -60,17 +62,6 @@ struct LogosApp: App {
         _sessionStore = State(initialValue: sessionStore)
         LogosAppDelegate.sessions = sessionStore
         LogosAppDelegate.sharedLogin = sharedLogin
-    }
-
-    private static func makeSharedLogin(
-        showsIcon: Bool, sessions: @escaping @MainActor () -> Int
-    ) -> SharedLogin {
-        switch SettingsDirectory.sharedLogin(
-            for: CommandLine.arguments, isTest: SettingsDirectory.ofThisRun != nil) {
-        case .ofTheUser: SharedLogin(showsIcon: showsIcon, sessions: sessions)
-        case .none: .forTest(cswap: nil, showsIcon: showsIcon, sessions: sessions)
-        case .standIn(let cswap): .forTest(cswap: cswap, showsIcon: showsIcon, sessions: sessions)
-        }
     }
 
     /// #104: ONE launch-time registry decision for both `sharedRegistry` and

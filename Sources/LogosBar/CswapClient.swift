@@ -31,7 +31,7 @@ enum CswapProcessError: Error, Equatable {
 }
 
 struct CswapClient: Sendable {
-    private let executable: URL?
+    let executable: URL?
     private let timeout: TimeInterval
 
     var executableURL: URL? {
@@ -56,7 +56,7 @@ struct CswapClient: Sendable {
         timeout = 30
     }
 
-    init(executable: URL, timeout: TimeInterval = 30) {
+    init(executable: URL?, timeout: TimeInterval = 30) {
         self.executable = executable
         self.timeout = timeout.isFinite && timeout > 0 ? min(timeout, 30) : 30
     }

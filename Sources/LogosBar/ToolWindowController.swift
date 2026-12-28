@@ -102,15 +102,24 @@ final class ToolWindowController: NSObject, NSWindowDelegate {
 
     private func choose(_ field: ToolField) {
         guard let picker = Self.filePanel(for: field.kind) else { return }
+        let tool = workspace.tool
         picker.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let url = picker.url else { return }
-            self?.workspace.set(field.id, to: url.path)
+            self?.fill(field, of: tool, with: url)
         }
+    }
+
+    /// The panel can show another form while the user picks a file for this one.
+    func fill(_ field: ToolField, of tool: CswapTool, with url: URL) {
+        guard workspace.tool == tool, workspace.fields.contains(where: { $0.id == field.id }) else { return }
+        workspace.set(field.id, to: url.path)
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard workspace.busy else { return true }
         guard sender.attachedSheet == nil else { return false }
+        // Only the accounts are read again.
+        guard workspace.isCommitted else { return true }
         let alert = NSAlert()
         if let phase = workspace.loginPhase {
             guard phase.canCancel else { return false }

@@ -1,4 +1,5 @@
 import Foundation
+import LogosBar
 
 /// Where Logos keeps its settings when a test starts it, so that the test neither uses nor
 /// changes those of the user.
@@ -17,12 +18,9 @@ enum SettingsDirectory {
             .flatMap { $0.lastPathComponent == "cswap" ? $0 : nil }
     }
 
-    /// Which `cswap` a start of Logos uses, and with it whether there is an icon and a shortcut.
-    enum SharedLoginUse: Equatable { case ofTheUser, none, standIn(URL) }
-
-    static func sharedLogin(for arguments: [String], isTest: Bool) -> SharedLoginUse {
+    static func cswapUse(for arguments: [String], isTest: Bool) -> CswapUse {
         guard isTest else { return .ofTheUser }
-        return testCswap(for: arguments).map(SharedLoginUse.standIn) ?? .none
+        return testCswap(for: arguments).map(CswapUse.standIn) ?? .none
     }
 
     private static func path(after name: String, in arguments: [String]) -> String? {
