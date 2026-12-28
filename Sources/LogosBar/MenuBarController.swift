@@ -80,12 +80,9 @@ final class MenuBarController: NSObject, NSWindowDelegate {
         model.focusedAccount = nil
         let anchor = icon?.window
         if let screen = anchor?.screen ?? NSScreen.main {
-            let area = screen.visibleFrame.insetBy(dx: 8, dy: 6)
-            let size = CGSize(width: min(586, area.width), height: min(634, area.height))
-            let center = anchor?.frame.midX ?? area.midX
-            let x = max(area.minX, min(center - size.width / 2, area.maxX - size.width))
-            panel.setFrame(NSRect(x: x, y: area.maxY - size.height, width: size.width, height: size.height),
-                           display: true)
+            panel.setFrame(
+                SwitcherPanel.frame(below: anchor?.frame, on: screen.frame, visible: screen.visibleFrame),
+                display: true)
         }
         panel.presentForInteraction()
         Task { await model.refresh() }
@@ -116,6 +113,17 @@ extension NSWindow {
 final class SwitcherPanel: NSPanel {
     private let model: SwitcherModel
     override var canBecomeKey: Bool { NSApp.activationPolicy() != .prohibited }
+
+    /// Below the icon, or in the middle when there is none or macOS had no room for it in the
+    /// menu bar. It then keeps the icon outside the screen.
+    static func frame(below icon: NSRect?, on screen: NSRect, visible: NSRect) -> NSRect {
+        let area = visible.insetBy(dx: 8, dy: 6)
+        let size = CGSize(width: min(586, area.width), height: min(634, area.height))
+        let icon = icon.flatMap { screen.intersects($0) ? $0 : nil }
+        let center = icon?.midX ?? area.midX
+        let x = max(area.minX, min(center - size.width / 2, area.maxX - size.width))
+        return NSRect(x: x, y: area.maxY - size.height, width: size.width, height: size.height)
+    }
 
     // The borderless panel has no close button. Cmd-W should dismiss it
     // exactly like Escape, leaving the app and pending operations alive.

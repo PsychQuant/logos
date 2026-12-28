@@ -22,6 +22,13 @@ Logos SHALL offer one panel for the login that every `claude` without an account
 - **WHEN** nothing is opened, and then the panel is
 - **THEN** `cswap` ran no command before, and `list` once after
 
+##### Example: where the panel opens
+
+| Icon | Panel |
+| ---- | ----- |
+| in the menu bar | below it, inside the screen |
+| none, or no room for it in the menu bar | in the middle, at the top |
+
 #### Scenario: Hiding the icon
 
 - **WHEN** the user hides the icon in Settings

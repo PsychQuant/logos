@@ -1,9 +1,26 @@
-import Foundation
+import AppKit
 import Testing
 @testable import LogosBar
 
 @Suite @MainActor
 struct PanelInteractionTests {
+    /// macOS parks an icon outside the screen when the menu bar has no room for it.
+    // spectra-scenario: cswap-switcher / Opening without a workspace / where the panel opens
+    @Test(arguments: [
+        (NSRect(x: 1200, y: 1085, width: 24, height: 32), 919.0),
+        (NSRect(x: 1700, y: 1085, width: 24, height: 32), 1134.0),
+        (NSRect(x: 0, y: -33, width: 24, height: 33), 571.0),
+        (nil, 571.0)
+    ] as [(NSRect?, Double)])
+    func opensBelowTheIconOrInTheMiddle(icon: NSRect?, x: Double) {
+        let screen = NSRect(x: 0, y: 0, width: 1728, height: 1117)
+        let visible = NSRect(x: 0, y: 37, width: 1728, height: 1047)
+        let frame = SwitcherPanel.frame(below: icon, on: screen, visible: visible)
+        #expect(frame == NSRect(x: x, y: 444, width: 586, height: 634))
+        let small = SwitcherPanel.frame(below: icon, on: screen, visible: NSRect(x: 0, y: 0, width: 400, height: 300))
+        #expect(small == NSRect(x: 8, y: 6, width: 384, height: 288))
+    }
+
     @Test func suggestionCanBeFoundByDisplayedNumberWithoutSwitching() async {
         let fake = ScriptedCswap([.list(), .suggestion])
         let model = SwitcherModel { fake }
