@@ -26,7 +26,6 @@ source: add-usage-limit-controls
 updated: 2026-12-27
 code:
   - .github/workflows/ci.yml
-  - LogosBar-Info.plist
   - README.md
   - Sources/LogosBar/AccountList.swift
   - Sources/LogosBar/CswapClient.swift
@@ -68,7 +67,6 @@ source: add-usage-limit-controls
 updated: 2026-12-27
 code:
   - .github/workflows/ci.yml
-  - LogosBar-Info.plist
   - README.md
   - Sources/LogosBar/AccountList.swift
   - Sources/LogosBar/CswapClient.swift
@@ -109,7 +107,6 @@ source: add-usage-limit-controls
 updated: 2026-12-27
 code:
   - .github/workflows/ci.yml
-  - LogosBar-Info.plist
   - README.md
   - Sources/LogosBar/AccountList.swift
   - Sources/LogosBar/CswapClient.swift

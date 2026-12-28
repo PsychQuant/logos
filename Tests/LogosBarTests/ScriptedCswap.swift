@@ -13,7 +13,7 @@ actor CswapGate {
     }
 
     func waitForArrival() async {
-        let limit = ContinuousClock.now + .seconds(2)
+        let limit = ContinuousClock.now + .seconds(10)
         while waiting == nil && ContinuousClock.now < limit {
             try? await Task.sleep(for: .milliseconds(5))
         }

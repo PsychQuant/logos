@@ -41,11 +41,18 @@ import Testing
 
     // spectra-scenario: account-credential-isolation / A custom profile is inherited
     @Test func cleanLoginEnvironmentAndNoInput() async throws {
-        // These mean nothing to anything, and only their beginnings are looked for below.
-        let inherited = ["ANTHROPIC_LOGOS_TEST", "CLAUDE_LOGOS_TEST", "CSWAP_LOGOS_TEST", "DYLD_LOGOS_TEST"]
-        inherited.forEach { setenv($0, "1", 1) }
-        defer { inherited.forEach { unsetenv($0) } }
-        try #require(inherited.allSatisfy { ProcessInfo.processInfo.environment[$0] == "1" })
+        // Nothing else in this test process reads them.
+        let inherited = ["CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "ANTHROPIC_BASE_URL",
+                         "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
+                         "CSWAP_LOGOS_TEST", "PYTHONPATH", "DYLD_LOGOS_TEST"]
+        let before = ProcessInfo.processInfo.environment
+        inherited.forEach { setenv($0, "/nonexistent", 1) }
+        defer {
+            for name in inherited {
+                if let value = before[name] { setenv(name, value, 1) } else { unsetenv(name) }
+            }
+        }
+        try #require(inherited.allSatisfy { ProcessInfo.processInfo.environment[$0] == "/nonexistent" })
         let fake = try FakeCswap(script: #"""
             if read -r ignored; then exit 1; fi
             if /usr/bin/env | /usr/bin/grep -Eq '^(ANTHROPIC_|CLAUDE_|CSWAP_|PYTHONPATH=|DYLD_|SWIFT_EXEC=)'; then exit 2; fi

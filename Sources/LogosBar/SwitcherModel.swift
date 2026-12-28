@@ -187,7 +187,7 @@ final class SwitcherModel {
             status = .idle
             return
         }
-        guard let row = rows.first(where: { $0.id == target }) else {
+        guard let row = rows.first(where: { $0.id == target }), row.display != .reloginRequired else {
             status = .staleSelection
             return
         }

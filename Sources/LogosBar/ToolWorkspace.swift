@@ -21,6 +21,8 @@ final class ToolWorkspace {
     /// From the agreement of the user until the command has ended. Logos does not quit then.
     /// The question before it and the list that is read after it can be interrupted.
     private(set) var isCommitted = false
+    /// Called when the command has ended, before the list is read again.
+    @ObservationIgnored var commandEnded: @MainActor () -> Void = {}
     private(set) var result: ManagementResult?
     private(set) var terminal: CswapTerminal?
     private(set) var interruptRequested = false
@@ -233,7 +235,10 @@ final class ToolWorkspace {
             self.isCommitted = await confirm(question)
             return self.isCommitted
         }) { command in
-            defer { self.isCommitted = false }
+            defer {
+                self.isCommitted = false
+                self.commandEnded()
+            }
             // The user can cancel while the identity check is awaiting cswap.
             guard !self.interruptRequested else { throw CancellationError() }
             if action.tool.isLogin { self.loginPhase = .waiting }

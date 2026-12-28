@@ -79,7 +79,8 @@ struct SharedLoginInLogosTests {
         (["--settings-directory", "/tmp/try"], .none),
         (["--settings-directory", "/tmp/try", "--cswap", "/fixture/cswap"],
          .standIn(URL(filePath: "/fixture/cswap"))),
-        (["--settings-directory", "/tmp/try", "--cswap", "cswap"], .none)
+        (["--settings-directory", "/tmp/try", "--cswap", "cswap"], .none),
+        (["--settings-directory", "/tmp/try", "--cswap", "/fixture/other"], .none)
     ] as [([String], SettingsDirectory.SharedLoginUse)])
     func whatAStartUses(arguments: [String], use: SettingsDirectory.SharedLoginUse) {
         let isTest = SettingsDirectory.directory(for: arguments, isHostingTests: false) != nil
@@ -90,6 +91,7 @@ struct SharedLoginInLogosTests {
         ([], nil),
         (["--cswap", "/fixture/cswap"], "/fixture/cswap"),
         (["--cswap", "cswap"], nil),
+        (["--cswap", "/fixture/other"], nil),
         (["--cswap"], nil)
     ] as [([String], String?)])
     func cswapOfATest(arguments: [String], path: String?) {

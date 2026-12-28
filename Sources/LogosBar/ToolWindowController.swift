@@ -29,6 +29,7 @@ final class ToolWindowController: NSObject, NSWindowDelegate {
         window.contentMinSize = NSSize(width: 850, height: 525)
         window.setContentSize(NSSize(width: 1010, height: 675))
         window.center()
+        workspace.commandEnded = { [weak self] in self?.withdrawQuestion() }
     }
 
     func show(_ account: CswapIdentity?) {
@@ -64,16 +65,26 @@ final class ToolWindowController: NSObject, NSWindowDelegate {
                 alert.window.preventsApplicationTerminationWhenModal = false
                 return await alert.beginSheetModal(for: self.window) == .alertSecondButtonReturn
             }
-            // The command can finish, or the panel can cancel it, while the window is asking
-            // whether to interrupt it. Then there is nothing left to ask.
-            if let sheet = closeSheet, window.attachedSheet === sheet {
-                closeSheet = nil
-                window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
-            }
+            withdrawQuestion()
         }
     }
 
+    /// The command can finish, or the panel can cancel it, while the window is asking whether to
+    /// interrupt it. Then there is nothing left to ask.
+    private func withdrawQuestion() {
+        guard let sheet = closeSheet, window.attachedSheet === sheet else { return }
+        closeSheet = nil
+        window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+    }
+
     static func filePanel(for kind: ToolField.Kind) -> NSSavePanel? {
+        let panel = makeFilePanel(for: kind)
+        // Nothing runs while the user picks a file.
+        panel?.preventsApplicationTerminationWhenModal = false
+        return panel
+    }
+
+    private static func makeFilePanel(for kind: ToolField.Kind) -> NSSavePanel? {
         switch kind {
         case .directory, .openFile:
             let picker = NSOpenPanel()

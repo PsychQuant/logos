@@ -15,7 +15,7 @@ extension NSRunningApplication: StandaloneApp {}
 struct StandaloneApps {
     var running: () -> [any StandaloneApp]
     var copies: () -> [URL]
-    var trash: (URL) async throws -> Void
+    var trash: ([URL]) async throws -> Void
     var wait: () async -> Void
     var now: () -> Date = Date.init
 
@@ -28,7 +28,7 @@ struct StandaloneApps {
                 NSWorkspace.shared.urlsForApplications(withBundleIdentifier: StandaloneSwitcher.bundleIdentifier),
                 home: FileManager.default.homeDirectoryForCurrentUser)
         },
-        trash: { _ = try await NSWorkspace.shared.recycle([$0]) },
+        trash: { _ = try await NSWorkspace.shared.recycle($0) },
         wait: { try? await Task.sleep(for: .milliseconds(100)) })
     static let none = StandaloneApps(running: { [] }, copies: { [] }, trash: { _ in }, wait: {})
 
@@ -55,9 +55,9 @@ public final class StandaloneSwitcher {
     @ObservationIgnored private let apps: StandaloneApps
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
     @ObservationIgnored private var center: NotificationCenter?
-    /// It is not among the running apps while it starts. When nothing more is heard of it, it
-    /// has not started.
-    @ObservationIgnored private var startsUntil = Date.distantPast
+    /// A copy is not among the running apps while it starts. When nothing more is heard of it
+    /// until this time, it has not started.
+    @ObservationIgnored private var starting: [URL?: Date] = [:]
 
     init(apps: StandaloneApps) {
         self.apps = apps
@@ -74,10 +74,11 @@ public final class StandaloneSwitcher {
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
                 guard app?.bundleIdentifier == Self.bundleIdentifier else { return }
+                let copy = app?.bundleURL?.standardizedFileURL
                 let isStarting = name == NSWorkspace.willLaunchApplicationNotification
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    self.startsUntil = isStarting ? self.apps.now() + 10 : .distantPast
+                    self.starting[copy] = isStarting ? self.apps.now() + 10 : nil
                     self.refresh()
                 }
             }
@@ -86,7 +87,7 @@ public final class StandaloneSwitcher {
 
     public func refresh() {
         let wasRunning = isRunning
-        isRunning = apps.now() < startsUntil || apps.running().contains { !$0.isTerminated }
+        isRunning = !startingCopies.isEmpty || apps.running().contains { !$0.isTerminated }
         copies = apps.copies()
         if isRunning != wasRunning { changed() }
     }
@@ -100,16 +101,22 @@ public final class StandaloneSwitcher {
         for app in running(from: agreed) { _ = app.terminate() }
         for _ in 0..<50 where !running(from: agreed).isEmpty { await apps.wait() }
         defer { refresh() }
+        // Meanwhile it can have been started again, or something else can have taken its place.
+        refresh()
+        guard running(from: agreed).isEmpty, startingCopies.isDisjoint(with: agreed.map(\.standardizedFileURL))
+        else { return .busy }
+        let places = agreed.filter(copies.contains)
+        guard !places.isEmpty else { return .moved }
         do {
-            for copy in agreed {
-                // It can have been started again in the meantime.
-                guard running(from: agreed).isEmpty else { return .busy }
-                try await apps.trash(copy)
-            }
+            try await apps.trash(places)
         } catch {
             return .failed
         }
         return .moved
+    }
+
+    private var startingCopies: Set<URL?> {
+        Set(starting.filter { apps.now() < $0.value }.keys)
     }
 
     private func running(from places: [URL]) -> [any StandaloneApp] {

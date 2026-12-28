@@ -271,7 +271,7 @@ Since #166 the former app Logos Switch is `Sources/LogosBar`, a library with one
   live reader of `LogosUsage`. Only the external `cswap` touches a login.
 - **The menu bar and the keyboard belong to the whole Mac.** Tests give `PanelEntrances` and
   `StandaloneApps` of their own. A Logos started with `--settings-directory` has no icon, no shortcut
-  and no `cswap`, unless it is given a stand-in: `--cswap /path/to/fake`.
+  and no `cswap`, unless it is given a stand-in: `--cswap <folder>/cswap`, a program of that name.
 - **Never run the real `cswap switch` in a test or to try something.** It logs every `claude` on the
   Mac over to another account.
 - The tests that need windows run only with `LOGOS_SWITCH_UI=1` (`--filter PanelSmokeTests`) and

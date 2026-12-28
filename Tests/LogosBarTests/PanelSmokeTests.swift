@@ -16,10 +16,10 @@ struct PanelSmokeTests {
         return app
     }()
 
-    // spectra-scenario: cswap-switcher / Opening without a workspace / nothing runs before the panel opens
+    // spectra-scenario: cswap-switcher / Opening without a workspace / each opening reads the accounts once
     @Test func cswapRunsOnlyOnceThePanelIsOpened() async throws {
         _ = Self.application
-        let fake = ScriptedCswap([.list(), .list()])
+        let fake = ScriptedCswap([.list(), .list(), .list()])
         let entrances = FakeEntrances()
         let login = SharedLogin(model: SwitcherModel { fake }, entrances: entrances.entrances,
                                 standalone: StandaloneSwitcher(apps: .none), showsIcon: true, sessions: { 0 })
@@ -37,13 +37,14 @@ struct PanelSmokeTests {
         login.openPanel()
         #expect(panel.isVisible && login.controller.model.query == "#7")
         #expect(entrances.openings.count == 2)
-        for open in entrances.openings {
+        for (reads, open) in zip(2..., entrances.openings) {
             open()
             #expect(!panel.isVisible)
-            login.openPanel()
+            open()
             #expect(panel.isVisible)
-            try await wait { login.controller.model.canAct }
+            try await wait { await fake.commands.count == reads && login.controller.model.canAct }
         }
+        #expect(await fake.commands == [.list, .list, .list])
         panel.performClose(nil)
         #expect(!panel.isVisible)
     }
@@ -73,6 +74,7 @@ struct PanelSmokeTests {
         #expect(await fake.commands == [.list])
     }
 
+    // spectra-scenario: cswap-switcher / Quitting during an operation / what holds quitting back
     @Test func quittingShowsTheRunningLoginWithoutRunningItTwice() async throws {
         _ = Self.application
         let fake = try FakeCswap(script: #"""
@@ -116,13 +118,15 @@ struct PanelSmokeTests {
                 == "list --json\nlist --json\nlogin 4\nlist --json\n")
     }
 
+    // spectra-scenario: cswap-switcher / Quitting during an operation / what holds quitting back
     // spectra-scenario: cswap-switcher / The operation ends while its question is shown / a command that has ended meanwhile
     @Test func theQuestionGoesAwayWithTheCommandItIsAbout() async throws {
         _ = Self.application
         let fake = try FakeCswap(script: #"""
             case "$*" in
               status) touch "$0.waiting"; while [ ! -e "$0.go" ]; do sleep 0.05; done ;;
-              *) printf '{"schemaVersion":1,"activeAccountNumber":null,"accounts":[]}\n' ;;
+              *) while [ ! -e "$0.read" ]; do sleep 0.05; done
+                 printf '{"schemaVersion":1,"activeAccountNumber":null,"accounts":[]}\n' ;;
             esac
             """#)
         let login = SharedLogin(
@@ -132,21 +136,33 @@ struct PanelSmokeTests {
         try #require(!tools.window.canBecomeKey)
         tools.window.alphaValue = 0
         tools.window.ignoresMouseEvents = true
-        defer { tools.window.orderOut(nil) }
+        func create(_ name: String) {
+            FileManager.default.createFile(atPath: fake.executable.path + name, contents: nil)
+        }
+        defer {
+            // Also when the test fails halfway.
+            create(".go")
+            create(".read")
+            tools.window.orderOut(nil)
+        }
         login.controller.showManagement()
         tools.workspace.select(.status)
         tools.run()
+        tools.window.orderOut(nil)
         try await wait { FileManager.default.fileExists(atPath: fake.executable.path + ".waiting") }
-        #expect(!login.letsLogosQuit())
+        #expect(!login.letsLogosQuit() && tools.window.isVisible)
         try await wait { tools.window.attachedSheet != nil }
         // Until the question is gone, macOS must still pass a request to quit on to Logos.
         #expect(tools.window.attachedSheet?.preventsApplicationTerminationWhenModal == false)
-        FileManager.default.createFile(atPath: fake.executable.path + ".go", contents: nil)
+        create(".go")
         try await wait { login.operation == nil }
+        // Reading the accounts again can take long, and there is nothing to interrupt any more.
         try await wait { tools.window.attachedSheet == nil }
+        #expect(tools.workspace.busy && login.letsLogosQuit() && tools.window.attachedSheet == nil)
+        create(".read")
+        try await wait { !tools.workspace.busy }
         #expect(tools.workspace.result == .completed)
-        #expect(tools.window.isVisible)
-        #expect(login.letsLogosQuit() && tools.window.attachedSheet == nil)
+        #expect(tools.window.isVisible && login.letsLogosQuit())
     }
 
     /// A panel without accounts and the window it opens, both out of sight.
@@ -273,7 +289,7 @@ struct PanelSmokeTests {
             """#)
         let model = SwitcherModel { CswapClient(executable: fake.executable) }
         let ui = ToolWorkspace(switcher: model)
-        try await withPanel(model, workspace: ui) { _ in
+        try await withPanel(model, workspace: ui, shortcut: ui.selectShortcut) { entry in
             let tools = ToolWindowController(workspace: ui)
             let window = tools.window
             try #require(!window.canBecomeKey)
@@ -282,7 +298,7 @@ struct PanelSmokeTests {
             window.orderBack(nil)
             defer { window.orderOut(nil) }
             let view = try #require(window.contentView)
-            ui.select(.threshold)
+            try await press("switcher.limits", in: entry)
             try await wait { control("limits.edit.7", in: view) != nil }
             #expect(control("limits.edit.common", in: view) != nil)
             #expect(control("limits.edit.weekly", in: view) != nil)
@@ -299,7 +315,11 @@ struct PanelSmokeTests {
             cancel.performClick(nil)
             try await wait { !ui.busy }
             #expect(!FileManager.default.fileExists(atPath: fake.executable.path + ".saved"))
-            await ui.runInTerminal(confirm: { _ in true })
+            try await press("limits.save", in: view)
+            try await wait { window.attachedSheet?.defaultButtonCell != nil }
+            let agree = try #require(button("確認執行", in: window.attachedSheet?.contentView))
+            agree.performClick(nil)
+            try await wait { ui.result != nil }
             #expect(ui.result == .completed)
             #expect(model.rows.first?.account.threshold == .custom(82.5))
             #expect(ui.terminal == nil)
@@ -452,12 +472,24 @@ struct PanelSmokeTests {
         }
     }
 
+    /// Counts like the store of Logos, which SwiftUI observes as well.
+    @Observable @MainActor
+    final class Sessions { var count = 2 }
+
     @Test func namesTheSessionsAndTheStandaloneApp() async throws {
         let model = SwitcherModel { ScriptedCswap([.list()]) }
-        let context = PanelContext(sessions: { 2 })
+        let sessions = Sessions()
+        let context = PanelContext(sessions: { sessions.count })
         context.standaloneRuns = true
+        func says(_ count: Int, in view: NSView) -> Bool {
+            let node = control("switcher.sessions", in: view)
+            let texts = [node?.accessibilityLabel?(), node?.accessibilityValue?().map { "\($0)" }]
+            return texts.contains { $0?.contains("有 \(count) 個 session") == true }
+        }
         try await withPanel(model, context: context) { view in
-            try await wait { control("switcher.sessions", in: view) != nil }
+            try await wait { says(2, in: view) }
+            sessions.count = 1
+            try await wait { says(1, in: view) }
             #expect(control("switcher.standalone", in: view) != nil)
             context.standaloneRuns = false
             try await wait { control("switcher.standalone", in: view) == nil }
@@ -481,6 +513,12 @@ struct PanelSmokeTests {
         let node = try #require(control(identifier, in: view))
         let pressed = node.accessibilityPerformPress?()
         try #require(pressed == true)
+    }
+
+    private func button(_ title: String, in view: NSView?) -> NSButton? {
+        guard let view else { return nil }
+        if let button = view as? NSButton, button.title == title { return button }
+        return view.subviews.lazy.compactMap { button(title, in: $0) }.first
     }
 
     // SwiftUI nodes implement the Objective-C accessors without necessarily
@@ -722,6 +760,8 @@ struct PanelSmokeTests {
             let save = try #require(ToolWindowController.filePanel(for: .saveFile))
             #expect(!(save is NSOpenPanel))
             #expect(ToolWindowController.filePanel(for: .toggle) == nil)
+            // Nothing runs while one of them is open, so Logos can quit.
+            #expect([file, folder, save].allSatisfy { !$0.preventsApplicationTerminationWhenModal })
             #expect(await fake.commands == [.list])
             form.select(.purge)
             controller.run()

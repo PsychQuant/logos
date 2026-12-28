@@ -16,7 +16,7 @@ import Foundation
 )
 struct SmokeTests {
 
-    // spectra-scenario: cswap-switcher / Opening without a workspace / nothing runs before the panel opens
+    // spectra-scenario: cswap-switcher / Opening without a workspace / nothing runs at the start
     @Test("critical flow: launch → workspace load → claude spawn → exit are observable")
     func criticalFlowLifecycle() throws {
         let bundle = try Self.requireBundle()

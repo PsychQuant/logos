@@ -22,6 +22,21 @@ import Testing
         #expect(await fake.commands == [.list, .list])
     }
 
+    // spectra-scenario: cswap-switcher / A stale selection cannot target another account / the login has expired meanwhile
+    @Test func anAccountThatNeedsANewLoginMeanwhileIsNotSwitchedTo() async throws {
+        let accounts = String(decoding: CswapFixtures.list(), as: UTF8.self)
+        let last = try #require(accounts.range(of: "unavailable", options: .backwards))
+        let expired = Data(accounts.replacingCharacters(in: last, with: "relogin_required").utf8)
+        let fake = ScriptedCswap([.list(), .reply(expired)])
+        let model = SwitcherModel { fake }
+        await model.refresh()
+        let target = try #require(model.rows.last?.id)
+        await model.switchLogin(to: target)
+        #expect(model.status == .staleSelection)
+        #expect(model.rows.last?.id == target && model.rows.last?.display == .reloginRequired)
+        #expect(await fake.commands == [.list, .list])
+    }
+
     @Test func preflightFailureInvalidatesOldList() async throws {
         let fake = ScriptedCswap([.list(), .failure(.timedOut), .list()])
         let model = SwitcherModel { fake }

@@ -39,10 +39,10 @@ final class FakeApps {
         StandaloneApps(
             running: { [self] in running },
             copies: { [self] in copies },
-            trash: { [self] url in
+            trash: { [self] urls in
                 if cannotTrash { throw CocoaError(.fileWriteNoPermission) }
-                trashed.append(url)
-                copies.removeAll { $0 == url }
+                trashed += urls
+                copies.removeAll(where: urls.contains)
             },
             wait: { [self] in waits += 1; meanwhile() },
             now: { [self] in time })
@@ -118,6 +118,40 @@ struct StandaloneSwitcherTests {
         }
         #expect(await switcher.moveToTrash([FakeApps.home]) == .moved)
         #expect(apps.trashed == [FakeApps.home] && switcher.copies == [other])
+    }
+
+    // spectra-scenario: cswap-switcher / Something changes while the app quits / changes during the wait
+    @Test func aCopyThatStartsAgainStaysWhereItIs() async {
+        let other = URL(filePath: "/Applications/Logos Switch.app")
+        let apps = FakeApps()
+        apps.copies = [other, FakeApps.home]
+        let app = apps.launch(quits: false)
+        let switcher = StandaloneSwitcher(apps: apps.apps)
+        let center = NotificationCenter()
+        switcher.watch(center)
+        apps.meanwhile = {
+            guard !app.isTerminated else { return }
+            app.isTerminated = true
+            for name in [NSWorkspace.didTerminateApplicationNotification, NSWorkspace.willLaunchApplicationNotification] {
+                center.post(name: name, object: nil,
+                            userInfo: [NSWorkspace.applicationUserInfoKey: FakeRunningApplication()])
+            }
+        }
+        #expect(await switcher.moveToTrash([other, FakeApps.home]) == .busy)
+        #expect(apps.trashed.isEmpty)
+    }
+
+    // spectra-scenario: cswap-switcher / Something changes while the app quits / changes during the wait
+    @Test func whatHasTakenThePlaceOfTheAppStaysThere() async {
+        let apps = FakeApps()
+        let app = apps.launch(quits: false)
+        let switcher = StandaloneSwitcher(apps: apps.apps)
+        apps.meanwhile = {
+            app.isTerminated = true
+            apps.copies = []
+        }
+        #expect(await switcher.moveToTrash([FakeApps.home]) == .moved)
+        #expect(apps.trashed.isEmpty && switcher.copies.isEmpty)
     }
 
     @Test func anAppRunningFromAnotherPlaceIsLeftAlone() async {

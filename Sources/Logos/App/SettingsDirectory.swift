@@ -10,9 +10,11 @@ enum SettingsDirectory {
     }
 
     /// The `cswap` a test wants (#166). Without it, a Logos that a test started has none, because
-    /// the one of the user would change the login of every `claude` on this Mac.
+    /// the one of the user would change the login of every `claude` on this Mac. The management
+    /// window runs nothing with another name.
     static func testCswap(for arguments: [String]) -> URL? {
         path(after: "--cswap", in: arguments).map { URL(filePath: $0) }
+            .flatMap { $0.lastPathComponent == "cswap" ? $0 : nil }
     }
 
     /// Which `cswap` a start of Logos uses, and with it whether there is an icon and a shortcut.

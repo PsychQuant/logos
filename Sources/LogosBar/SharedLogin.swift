@@ -26,18 +26,22 @@ public final class SharedLogin {
     }
 
     /// For a Logos that a test started. It never runs the `cswap` of the user, and without
-    /// another one it stays out of the menu bar and away from the keyboard.
+    /// another one it stays out of the menu bar and away from the keyboard. It never looks for the
+    /// standalone app, which it could remove.
     public static func forTest(
         cswap: URL?, showsIcon: Bool, sessions: @escaping @MainActor () -> Int
     ) -> SharedLogin {
+        forTest(cswap: cswap, entrances: .ofThisMac, showsIcon: showsIcon, sessions: sessions)
+    }
+
+    static func forTest(
+        cswap: URL?, entrances: PanelEntrances, showsIcon: Bool, sessions: @escaping @MainActor () -> Int
+    ) -> SharedLogin {
         let executable = cswap ?? URL(filePath: "/nonexistent/cswap")
-        let login = SharedLogin(
+        return SharedLogin(
             model: SwitcherModel { CswapClient(executable: executable) },
-            entrances: cswap == nil ? .none : .ofThisMac,
-            standalone: StandaloneSwitcher(apps: cswap == nil ? .none : .ofThisMac),
-            showsIcon: showsIcon, sessions: sessions)
-        if cswap != nil { login.standalone.watch() }
-        return login
+            entrances: cswap == nil ? .none : entrances,
+            standalone: StandaloneSwitcher(apps: .none), showsIcon: showsIcon, sessions: sessions)
     }
 
     init(model: SwitcherModel, entrances: PanelEntrances, standalone: StandaloneSwitcher,

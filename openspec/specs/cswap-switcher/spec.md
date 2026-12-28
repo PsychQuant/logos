@@ -31,7 +31,6 @@ On panel open and explicit refresh the switcher SHALL request cswap list --json.
 source: add-cswap-switcher
 updated: 2026-12-27
 code:
-  - LogosBar-Info.plist
   - Makefile
   - Package.swift
   - README.md
@@ -39,7 +38,6 @@ code:
   - Sources/LogosBar/CswapClient.swift
   - Sources/LogosBar/CswapList.swift
   - Sources/LogosBar/CswapPreview.swift
-  - Sources/LogosBar/LogosBarApp.swift
   - Sources/LogosBar/MenuBarController.swift
   - Sources/LogosBar/SwitchHotKey.swift
   - Sources/LogosBar/SwitcherModel.swift
@@ -87,7 +85,6 @@ The panel SHALL display consumed percentages and local reset times for available
 source: add-cswap-switcher
 updated: 2026-12-27
 code:
-  - LogosBar-Info.plist
   - Makefile
   - Package.swift
   - README.md
@@ -95,7 +92,6 @@ code:
   - Sources/LogosBar/CswapClient.swift
   - Sources/LogosBar/CswapList.swift
   - Sources/LogosBar/CswapPreview.swift
-  - Sources/LogosBar/LogosBarApp.swift
   - Sources/LogosBar/MenuBarController.swift
   - Sources/LogosBar/SwitchHotKey.swift
   - Sources/LogosBar/SwitcherModel.swift
@@ -138,7 +134,6 @@ The switcher SHALL request a recommendation only on user action using cswap auto
 source: add-cswap-switcher
 updated: 2026-12-27
 code:
-  - LogosBar-Info.plist
   - Makefile
   - Package.swift
   - README.md
@@ -146,7 +141,6 @@ code:
   - Sources/LogosBar/CswapClient.swift
   - Sources/LogosBar/CswapList.swift
   - Sources/LogosBar/CswapPreview.swift
-  - Sources/LogosBar/LogosBarApp.swift
   - Sources/LogosBar/MenuBarController.swift
   - Sources/LogosBar/SwitchHotKey.swift
   - Sources/LogosBar/SwitcherModel.swift
@@ -256,7 +250,6 @@ The panel SHALL omit the entire five-hour column, including its label, meter and
 source: fix-switcher-quota-display
 updated: 2026-12-27
 code:
-  - LogosBar-Info.plist
   - README.md
   - Sources/LogosBar/AccountList.swift
   - Sources/LogosBar/CswapList.swift

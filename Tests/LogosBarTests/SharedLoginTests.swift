@@ -63,7 +63,7 @@ struct SharedLoginTests {
 
     /// What the system tells about an app.
     private func tell(_ center: NotificationCenter, _ name: Notification.Name,
-                      _ app: NSRunningApplication = FakeRunningApplication(StandaloneSwitcher.bundleIdentifier)) {
+                      _ app: NSRunningApplication = FakeRunningApplication()) {
         center.post(name: name, object: nil, userInfo: [NSWorkspace.applicationUserInfoKey: app])
     }
 
@@ -111,6 +111,34 @@ struct SharedLoginTests {
         apps.time += 2
         login.standalone.refresh()
         #expect(fake.icon != nil && fake.shortcut != nil)
+    }
+
+    // spectra-scenario: cswap-switcher / The standalone app starts and ends / another copy ends while it starts
+    @Test func anotherCopyThatEndsDoesNotGiveTheShortcutBack() {
+        let fake = FakeEntrances()
+        let apps = FakeApps()
+        let center = NotificationCenter()
+        let login = login(fake, apps: apps)
+        login.standalone.watch(center)
+        let other = FakeRunningApplication(at: URL(filePath: "/Applications/Logos Switch.app"))
+        tell(center, NSWorkspace.willLaunchApplicationNotification)
+        tell(center, NSWorkspace.didTerminateApplicationNotification, other)
+        #expect(fake.icon == nil && fake.shortcut == nil)
+        tell(center, NSWorkspace.didTerminateApplicationNotification)
+        #expect(fake.icon != nil && fake.shortcut != nil)
+    }
+
+    // spectra-scenario: cswap-switcher / The standalone app starts and ends / Logos starts while it does
+    @Test func makesWayAsSoonAsAnAppThatStartedEarlierIsListed() {
+        let fake = FakeEntrances()
+        let apps = FakeApps()
+        let center = NotificationCenter()
+        let login = login(fake, apps: apps)
+        login.standalone.watch(center)
+        #expect(fake.icon != nil && fake.shortcut != nil)
+        apps.launch()
+        tell(center, NSWorkspace.didLaunchApplicationNotification)
+        #expect(fake.icon == nil && fake.shortcut == nil)
     }
 
     @Test func aTakenShortcutIsTriedAgainAfterTheStandaloneApp() {
@@ -170,6 +198,7 @@ struct SharedLoginTests {
             await question.resume()
         }
         await command.waitForArrival()
+        // `PanelSmokeTests` ask to quit now, which opens the management window.
         #expect(login.operation == .command)
         await command.resume()
         await reading.waitForArrival()
@@ -187,16 +216,26 @@ struct SharedLoginTests {
         #expect(login.letsLogosQuit() && !workspace.busy)
     }
 
-    /// The other half of "what a start uses": without a stand-in nothing of this Mac is used.
-    @Test func aTestWithoutAStandInHasNoWayIn() {
-        let login = SharedLogin.forTest(cswap: nil, showsIcon: true, sessions: { 0 })
-        #expect(!login.controller.context.hasShortcut)
+    // spectra-scenario: cswap-switcher / Trying the panel / what a start uses
+    @Test(arguments: [nil, URL(filePath: "/fixture/cswap")])
+    func aTestHasAWayInOnlyWithAStandIn(cswap: URL?) {
+        let fake = FakeEntrances()
+        let login = SharedLogin.forTest(cswap: cswap, entrances: fake.entrances, showsIcon: true, sessions: { 0 })
+        #expect((fake.icon != nil) == (cswap != nil))
+        #expect((fake.shortcut != nil) == (cswap != nil))
+        // Also on a Mac that has the standalone app.
         #expect(!login.standalone.isRunning && login.standalone.copies.isEmpty)
     }
 }
 
 final class FakeRunningApplication: NSRunningApplication, @unchecked Sendable {
     private let identifier: String
-    init(_ identifier: String) { self.identifier = identifier }
+    private let place: URL
+    init(_ identifier: String = "app.getlogos.logos.switch",
+         at place: URL = URL(filePath: "/Users/test/Applications/Logos Switch.app")) {
+        self.identifier = identifier
+        self.place = place
+    }
     override var bundleIdentifier: String? { identifier }
+    override var bundleURL: URL? { place }
 }

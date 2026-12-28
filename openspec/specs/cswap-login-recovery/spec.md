@@ -26,7 +26,6 @@ source: fix-login-recovery
 updated: 2026-12-27
 code:
   - .github/workflows/ci.yml
-  - LogosBar-Info.plist
   - README.md
   - Sources/LogosBar/AccountList.swift
   - Sources/LogosBar/CswapTerminal.swift
@@ -74,7 +73,6 @@ source: fix-login-recovery
 updated: 2026-12-27
 code:
   - .github/workflows/ci.yml
-  - LogosBar-Info.plist
   - README.md
   - Sources/LogosBar/AccountList.swift
   - Sources/LogosBar/CswapTerminal.swift

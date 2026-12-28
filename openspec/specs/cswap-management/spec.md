@@ -77,7 +77,6 @@ source: manage-cswap-in-app
 updated: 2026-12-27
 code:
   - .github/workflows/ci.yml
-  - LogosBar-Info.plist
   - Makefile
   - Package.swift
   - README.md
@@ -99,5 +98,4 @@ code:
   - Tests/LogosBarTests/PanelSmokeTests.swift
   - Tests/LogosBarTests/ScriptedCswap.swift
   - Tests/LogosBarTests/ToolWorkspaceTests.swift
-  - Tools/build-switcher-installer.sh
 -->
