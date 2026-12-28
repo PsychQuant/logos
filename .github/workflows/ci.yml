@@ -108,7 +108,8 @@ jobs:
           own="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/bin"
           found="$(xcrun --find metal)"
           real="$(dirname "$found")"
-          test -x "$real/metal" && test -x "$real/metallib"
+          test -x "$real/metal"
+          test -x "$real/metallib"
           if [ "$real" != "$own" ]; then
             for tool in metal metallib; do
               printf '#!/bin/sh\nexec "%s" "$@"\n' "$real/$tool" > "$RUNNER_TEMP/$tool"

@@ -25,7 +25,7 @@ for bundle in "$products"/*.bundle; do
     ditto "$bundle" "$contents/Resources/${bundle##*/}"
 done
 # Xcode 26 also puts the list of files that the shaders were made from there, with the folders of this Mac.
-find "$contents/Resources/SwiftTerm_SwiftTerm.bundle" -name Shaders.dat -delete
+find "$contents/Resources" -type f -name Shaders.dat -delete
 
 install -m 644 "$root/LICENSE" "$contents/Resources/Licenses/Logos.txt"
 for package in SwiftTerm Highlightr Yams; do
