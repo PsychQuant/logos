@@ -8,7 +8,6 @@ let package = Package(
     ],
     products: [
         .executable(name: "Logos", targets: ["Logos"]),
-        .executable(name: "LogosBarInstaller", targets: ["LogosBarInstaller"]),
         // #34: first-party-safe claude multi-account switching + auth, as a
         // LAUNCHER. UI-free; links Foundation + os only — NOT Security (so a
         // keychain call is a compile error, enforced by RedLineAuditTests).
@@ -57,8 +56,6 @@ let package = Package(
             .product(name: "SwiftTerm", package: "SwiftTerm")
         ]),
         .testTarget(name: "LogosBarTests", dependencies: ["LogosBar"]),
-        .executableTarget(name: "LogosBarInstaller"),
-        .testTarget(name: "LogosBarInstallerTests", dependencies: ["LogosBarInstaller"]),
 
         // #130 — reads the settings of Orca (an open-source agent manager) for a one-time
         // import. Foundation + the system SQLite only; it handles no credentials, so it

@@ -222,6 +222,18 @@ shows the account used last. Each project of an account has its own file tree an
 **Not built**: `⌘N` new window · worktrees below a project (the saved format has the level for them)
 · other agents and plain shells · SSH. They are steps of #129.
 
+### 7.8.1 The shared login
+
+A plain `claude` and the `system` account of Logos share one login. `cswap`, which is installed
+separately, keeps several accounts for it and changes it. Logos shows them in a panel that opens from
+the menu bar, with ⌃⌥⌘L, from the Window menu and from the account list, also without a window
+([#166](https://github.com/PsychQuant/logos/issues/166)). It was an app of its own, Logos Switch, until then.
+
+- The panel is called 共用登入 and not mixed with the accounts of Logos, because switching it reaches
+  beyond Logos.
+- Sessions are not restarted after a switch: Claude Code takes the new login by itself.
+- Logos never handles the login. `cswap` does, and Logos does not quit while it is at work.
+
 ### 7.9 Settings UI
 
 - Standard Mac Preferences window (`⌘,`)

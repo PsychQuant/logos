@@ -260,6 +260,24 @@ Since #152 a running session belongs to the app and not to a view (design doc §
 - `swift test` cannot make a real terminal. `SessionBench` (`Tests/LogosTests/Support`) has a fake
   one, and a window off screen is enough to test clicks (`SessionTabClickTests`).
 
+## The shared login (`cswap`)
+
+Since #166 the former app Logos Switch is `Sources/LogosBar`, a library with one entry, `SharedLogin`
+(`openspec/specs/cswap-switcher`, `cswap-management`). What to know before changing it:
+
+- **Two kinds of accounts.** Accounts of Logos have a login each. `cswap` changes the one that a plain
+  `claude` and the `system` account share, and the interface calls that 共用登入 everywhere.
+- **It stays a module of its own** so that `RedLineScopeTests` can forbid it every credential and every
+  live reader of `LogosUsage`. Only the external `cswap` touches a login.
+- **The menu bar and the keyboard belong to the whole Mac.** Tests give `PanelEntrances` and
+  `StandaloneApps` of their own. A Logos started with `--settings-directory` has no icon, no shortcut
+  and no `cswap`, unless it is given a stand-in: `--cswap /path/to/fake`.
+- **Never run the real `cswap switch` in a test or to try something.** It logs every `claude` on the
+  Mac over to another account.
+- The tests that need windows run only with `LOGOS_SWITCH_UI=1` (`--filter PanelSmokeTests`) and
+  `LOGOS_SWITCH_TERMINAL_UI=1` (`--filter CswapTerminalTests`). CI runs both. The windows are
+  invisible and never take the keyboard.
+
 ## Per-account inference gateway
 
 `Sources/LogosGateway` gives every **isolated** account its own gateway process —

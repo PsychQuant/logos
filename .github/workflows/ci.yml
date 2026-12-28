@@ -13,13 +13,11 @@ permissions:
   contents: read
 
 jobs:
-  switcher-installer:
-    name: Logos Switch installer (local signing only)
+  shared-login-panel:
+    name: Shared login panel (windows and terminal, with a stand-in for cswap)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build both archives and verify their signatures and payloads
-        run: make switcher-installer-ci
       - name: Exercise cswap forms and the management panel with isolated fixtures
         run: |
           flags=()
@@ -32,7 +30,7 @@ jobs:
           python3 - "$reports" <<'PY'
           import pathlib, sys, xml.etree.ElementTree as ET
           reports = pathlib.Path(sys.argv[1])
-          for prefix, suite, minimum in [("panel", "PanelSmokeTests", 15), ("term", "CswapTerminalTests", 8)]:
+          for prefix, suite, minimum in [("panel", "PanelSmokeTests", 17), ("term", "CswapTerminalTests", 8)]:
               cases = {case.get("name") for path in reports.glob(prefix + "*.xml")
                        for case in ET.parse(path).iter("testcase")
                        if case.get("classname", "").split(".")[-1] == suite
