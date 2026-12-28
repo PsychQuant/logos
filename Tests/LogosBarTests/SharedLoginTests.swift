@@ -94,6 +94,21 @@ struct SharedLoginTests {
         #expect(!login.controller.context.standaloneRuns && login.controller.context.hasShortcut)
     }
 
+    // spectra-scenario: cswap-switcher / The standalone app starts and ends / it does not start after all
+    @Test func takesOverWhenTheStandaloneAppDoesNotStart() async {
+        let fake = FakeEntrances()
+        let apps = FakeApps()
+        let center = NotificationCenter()
+        let login = login(fake, apps: apps)
+        login.standalone.watch(center)
+        tell(center, NSWorkspace.willLaunchApplicationNotification)
+        #expect(fake.icon == nil && fake.shortcut == nil)
+        apps.time += 10
+        apps.isTimeToStartOver = true
+        for _ in 0..<400 where fake.icon == nil { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(fake.icon != nil && fake.shortcut != nil)
+    }
+
     /// `SharedLoginInLogosTests` open Settings.
     @Test func settingsDoNotTakeTheShortcutBackWhileTheStandaloneAppStarts() {
         let fake = FakeEntrances()
@@ -134,10 +149,13 @@ struct SharedLoginTests {
         let fake = FakeEntrances()
         let apps = FakeApps()
         let center = NotificationCenter()
+        // Nobody listens yet.
+        let app = FakeApps.App(at: FakeApps.home, quits: true)
+        tell(center, NSWorkspace.willLaunchApplicationNotification)
         let login = login(fake, apps: apps)
         login.standalone.watch(center)
         #expect(fake.icon != nil && fake.shortcut != nil)
-        apps.launch()
+        apps.list(app)
         tell(center, NSWorkspace.didLaunchApplicationNotification)
         #expect(fake.icon == nil && fake.shortcut == nil)
     }
@@ -234,10 +252,10 @@ struct SharedLoginTests {
 
 final class FakeRunningApplication: NSRunningApplication, @unchecked Sendable {
     private let identifier: String
-    private let place: URL
+    private let place: URL?
     private let process: pid_t
     init(_ identifier: String = "app.getlogos.logos.switch",
-         at place: URL = URL(filePath: "/Users/test/Applications/Logos Switch.app"), process: pid_t = 1) {
+         at place: URL? = URL(filePath: "/Users/test/Applications/Logos Switch.app"), process: pid_t = 1) {
         self.identifier = identifier
         self.place = place
         self.process = process

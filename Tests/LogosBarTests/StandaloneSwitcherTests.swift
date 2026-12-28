@@ -18,7 +18,7 @@ final class FakeApps {
         }
     }
 
-    static let home = URL(filePath: "/Users/test/Applications/Logos Switch.app")
+    nonisolated static let home = URL(filePath: "/Users/test/Applications/Logos Switch.app")
     var copies: [URL] = [home]
     private(set) var running: [App] = []
     private(set) var trashed: [URL] = []
@@ -29,12 +29,17 @@ final class FakeApps {
     var time = Date(timeIntervalSince1970: 0)
     var meanwhile: () -> Void = {}
 
+    /// The time that an app has to start is over.
+    var isTimeToStartOver = false
+
     @discardableResult
     func launch(at url: URL = home, quits: Bool = true) -> App {
         let app = App(at: url, quits: quits)
-        running.append(app)
+        list(app)
         return app
     }
+    /// macOS lists an app only after it has begun to start.
+    func list(_ app: App) { running.append(app) }
     func quitAll() { running.forEach { $0.isTerminated = true } }
 
     var apps: StandaloneApps {
@@ -46,7 +51,10 @@ final class FakeApps {
                 trashed += urls
                 copies.removeAll(where: urls.contains)
             },
-            wait: { [self] in waits += 1; meanwhile() },
+            wait: { [self] duration in
+                guard duration >= .seconds(10) else { waits += 1; meanwhile(); return }
+                for _ in 0..<400 where !isTimeToStartOver { try? await Task.sleep(for: .milliseconds(5)) }
+            },
             now: { [self] in time })
     }
 }
@@ -130,7 +138,8 @@ struct StandaloneSwitcherTests {
     }
 
     // spectra-scenario: cswap-switcher / Something changes while the app quits / changes during the wait
-    @Test func aCopyThatStartsAgainStaysWhereItIs() async {
+    @Test(arguments: [FakeApps.home, nil])
+    func aCopyThatStartsAgainStaysWhereItIs(place: URL?) async {
         let other = URL(filePath: "/Applications/Logos Switch.app")
         let apps = FakeApps()
         apps.copies = [other, FakeApps.home]
@@ -143,7 +152,7 @@ struct StandaloneSwitcherTests {
             app.isTerminated = true
             for name in [NSWorkspace.didTerminateApplicationNotification, NSWorkspace.willLaunchApplicationNotification] {
                 center.post(name: name, object: nil,
-                            userInfo: [NSWorkspace.applicationUserInfoKey: FakeRunningApplication()])
+                            userInfo: [NSWorkspace.applicationUserInfoKey: FakeRunningApplication(at: place)])
             }
         }
         #expect(await switcher.move([other, FakeApps.home]) == .busy)

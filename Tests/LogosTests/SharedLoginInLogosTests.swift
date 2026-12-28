@@ -134,7 +134,7 @@ struct SharedLoginInLogosTests {
         let arguments = ["--settings-directory", folder.path, "--cswap", cswap.path]
         let apps = StandaloneApps(
             running: { Issue.record("looked for it"); return [] },
-            copies: { Issue.record("looked for it"); return [] }, trash: { _ in }, wait: {})
+            copies: { Issue.record("looked for it"); return [] }, trash: { _ in }, wait: { _ in })
         let login = SharedLogin(
             use: SettingsDirectory.cswapUse(for: arguments, isTest: true), entrances: .none, apps: apps,
             showsIcon: true, sessions: { 0 })
@@ -149,18 +149,22 @@ struct SharedLoginInLogosTests {
             override var bundleIdentifier: String? { "app.getlogos.logos.switch" }
             override var processIdentifier: pid_t { 1 }
         }
+        final class Icon: PanelIcon { var window: NSWindow? { nil } }
+        weak var icon: Icon?
         var (time, looks) = (Date(timeIntervalSince1970: 0), 0)
         let center = NotificationCenter()
         let standalone = StandaloneSwitcher(apps: StandaloneApps(
-            running: { [] }, copies: { looks += 1; return [] }, trash: { _ in }, wait: {}, now: { time }))
+            running: { [] }, copies: { looks += 1; return [] }, trash: { _ in },
+            wait: { _ in try? await Task.sleep(for: .seconds(60)) }, now: { time }))
         let login = SharedLogin(
             model: SwitcherModel { CswapUse.none.client },
-            entrances: PanelEntrances(icon: { _ in nil }, shortcut: { _ in NSObject() }),
+            entrances: PanelEntrances(
+                icon: { _ in let made = Icon(); icon = made; return made }, shortcut: { _ in NSObject() }),
             standalone: standalone, showsIcon: true, sessions: { 0 })
         standalone.watch(center)
         center.post(name: NSWorkspace.willLaunchApplicationNotification, object: nil,
                     userInfo: [NSWorkspace.applicationUserInfoKey: Starting()])
-        #expect(!login.controller.context.hasShortcut)
+        #expect(!login.controller.context.hasShortcut && icon == nil)
 
         for (seconds, hasShortcut) in [(9.0, false), (2, true)] {
             time += seconds
@@ -174,7 +178,7 @@ struct SharedLoginInLogosTests {
             window.orderFrontRegardless()
             defer { window.orderOut(nil) }
             while looks == before { try await Task.sleep(for: .milliseconds(5)) }
-            #expect(login.controller.context.hasShortcut == hasShortcut)
+            #expect(login.controller.context.hasShortcut == hasShortcut && (icon != nil) == hasShortcut)
         }
     }
 

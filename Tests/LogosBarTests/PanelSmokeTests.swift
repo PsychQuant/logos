@@ -124,8 +124,8 @@ struct PanelSmokeTests {
         _ = Self.application
         let fake = try FakeCswap(script: #"""
             case "$*" in
-              status) touch "$0.waiting"; while [ ! -e "$0.go" ]; do sleep 0.05; done ;;
-              *) while [ ! -e "$0.read" ]; do sleep 0.05; done
+              status) touch "$0.waiting"; n=0; while [ ! -e "$0.go" ] && [ $n -lt 200 ]; do sleep 0.05; n=$((n+1)); done ;;
+              *) n=0; while [ ! -e "$0.read" ] && [ $n -lt 200 ]; do sleep 0.05; n=$((n+1)); done
                  printf '{"schemaVersion":1,"activeAccountNumber":null,"accounts":[]}\n' ;;
             esac
             """#)
@@ -222,6 +222,28 @@ struct PanelSmokeTests {
             #expect(tools.workspace.tool == .status && tools.workspace.terminal === terminal && terminal.isRunning)
             terminal.interrupt()
             try await wait { !tools.workspace.busy }
+        }
+    }
+
+    // spectra-scenario: cswap-management / The first login / the accounts are read again after a command
+    @Test func aNewLoginOpensItsFormWhenTheAccountsHaveBeenRead() async throws {
+        try await withEmptyPanel(#"""
+            case "$*" in
+              status) touch "$0.ran" ;;
+              *) [ ! -e "$0.ran" ] || sleep 1
+                 printf '{"schemaVersion":1,"activeAccountNumber":null,"accounts":[]}\n' ;;
+            esac
+            """#) { login, view in
+            let tools = login.controller.tools
+            await login.controller.model.refresh()
+            try await wait { control("switcher.newLogin", in: view) != nil }
+            tools.workspace.select(.status)
+            tools.run()
+            try await wait { tools.workspace.busy && !tools.workspace.isCommitted }
+            login.controller.showShortcut(.login, account: nil)
+            #expect(tools.workspace.tool == .status)
+            try await wait { tools.workspace.tool == .login }
+            #expect(!tools.workspace.busy && tools.workspace.terminal == nil)
         }
     }
 
@@ -374,6 +396,7 @@ struct PanelSmokeTests {
 
     // spectra-scenario: cswap-switcher / Weekly-only account
     // spectra-scenario: cswap-switcher / Login is required
+    // spectra-scenario: cswap-switcher / The usage could not be read / what stays unknown
     @Test func metersOnlyAppearForApplicableWindows() async throws {
         let data = Data("""
         {"schemaVersion":1,"activeAccountNumber":1,"accounts":[
@@ -382,7 +405,9 @@ struct PanelSmokeTests {
           {"number":2,"email":"team@example.org","organizationUuid":"","active":false,"usageStatus":"ok",
            "usage":{"fiveHour":{"pct":0},"sevenDay":{"pct":44}}},
           {"number":4,"email":"art@example.org","organizationUuid":"","active":false,
-           "usageStatus":"relogin_required","lastGoodUsage":{"sevenDay":{"pct":44}}}
+           "usageStatus":"relogin_required","lastGoodUsage":{"sevenDay":{"pct":44}}},
+          {"number":5,"email":"ops@example.org","organizationUuid":"","active":false,"usageStatus":"ok",
+           "usage":{"sevenDay":{"pct":44},"rejected":{"retryAfterS":60}}}
         ]}
         """.utf8)
         let fake = ScriptedCswap([.reply(data)])
@@ -394,13 +419,17 @@ struct PanelSmokeTests {
             #expect(text(of: "quota.1.sevenDay", in: view).contains("44% 已用"))
             #expect(text(of: "quota.1.model.Fable", in: view).contains("20% 已用"))
             #expect(text(of: "quota.2.fiveHour", in: view).contains("0% 已用"))
+            try await wait { control("quota.5.fiveHour", in: view) != nil }
+            let unknown = text(of: "quota.5.fiveHour", in: view)
+            #expect(unknown.contains("未知") && !unknown.contains("%"))
+            #expect(text(of: "quota.5.sevenDay", in: view).contains("44% 已用"))
             #expect(control("quota.4.relogin", in: view) != nil)
             #expect(control("quota.4.fiveHour", in: view) == nil)
             #expect(control("quota.4.sevenDay", in: view) == nil)
             #expect(control("switcher.switch.4", in: view) == nil)
             try await press("switcher.relogin.4", in: view)
             try await wait { routes.count == 1 }
-            #expect(routes.first.flatMap { $0 } == model.rows.last?.id)
+            #expect(routes.first.flatMap { $0 }?.number == 4)
             try await press("switcher.manage", in: view)
             try await wait { routes.count == 2 }
             #expect(routes[1] == nil)
@@ -771,11 +800,14 @@ struct PanelSmokeTests {
             #expect([file, folder, save].allSatisfy { !$0.preventsApplicationTerminationWhenModal })
             // The panel can show another form while the user picks a file.
             let field = try #require(CswapTool.importAccounts.fields([:]).first { $0.id == "path" })
-            form.select(.export)
-            controller.fill(field, of: .importAccounts, with: URL(filePath: "/fixture/import.cswap"))
-            #expect(form.values["path"] == nil)
             form.select(.importAccounts)
-            controller.fill(field, of: .importAccounts, with: URL(filePath: "/fixture/import.cswap"))
+            let asked = form.form
+            for tool in [CswapTool.export, .importAccounts] {
+                form.select(tool)
+                controller.fill(field, of: asked, with: URL(filePath: "/fixture/import.cswap"))
+                #expect(form.values["path"] == nil)
+            }
+            controller.fill(field, of: form.form, with: URL(filePath: "/fixture/import.cswap"))
             #expect(form.values["path"] == "/fixture/import.cswap")
             #expect(await fake.commands == [.list])
             form.select(.purge)

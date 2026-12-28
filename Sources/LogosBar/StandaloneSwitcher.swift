@@ -32,7 +32,7 @@ struct StandaloneApps {
     var running: () -> [any StandaloneApp]
     var copies: () -> [StandaloneCopy]
     var trash: ([URL]) async throws -> Void
-    var wait: () async -> Void
+    var wait: (Duration) async -> Void
     var now: () -> Date = Date.init
 
     static let ofThisMac = StandaloneApps(
@@ -45,8 +45,8 @@ struct StandaloneApps {
                 home: FileManager.default.homeDirectoryForCurrentUser).map(StandaloneCopy.init(at:))
         },
         trash: { _ = try await NSWorkspace.shared.recycle($0) },
-        wait: { try? await Task.sleep(for: .milliseconds(100)) })
-    static let none = StandaloneApps(running: { [] }, copies: { [] }, trash: { _ in }, wait: {})
+        wait: { try? await Task.sleep(for: $0) })
+    static let none = StandaloneApps(running: { [] }, copies: { [] }, trash: { _ in }, wait: { _ in })
 
     /// The system also finds copies in builds, backups and the Trash. Those are not an installation.
     static func removable(_ copies: [URL], home: URL) -> [URL] {
@@ -71,6 +71,7 @@ public final class StandaloneSwitcher {
     @ObservationIgnored private let apps: StandaloneApps
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
     @ObservationIgnored private var center: NotificationCenter?
+    private static let timeToStart = Duration.seconds(10)
     /// An app is not among the running ones while it starts. When nothing more is heard of it
     /// until this time, it has not started.
     @ObservationIgnored private var starting: [pid_t: (copy: URL?, until: Date)] = [:]
@@ -100,10 +101,19 @@ public final class StandaloneSwitcher {
                 let isStarting = name == NSWorkspace.willLaunchApplicationNotification
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    self.starting[id] = isStarting ? (copy, self.apps.now() + 10) : nil
+                    self.starting[id] = isStarting ? (copy, self.apps.now() + Self.timeToStart / .seconds(1)) : nil
                     self.refresh()
+                    if isStarting { self.refreshWhenItHasNotStarted() }
                 }
             }
+        }
+    }
+
+    private func refreshWhenItHasNotStarted() {
+        let wait = apps.wait
+        Task { [weak self] in
+            await wait(Self.timeToStart)
+            self?.refresh()
         }
     }
 
@@ -121,11 +131,13 @@ public final class StandaloneSwitcher {
         refresh()
         let agreed = agreed.filter(copies.contains)
         for app in running(from: agreed) { _ = app.terminate() }
-        for _ in 0..<50 where !running(from: agreed).isEmpty { await apps.wait() }
+        for _ in 0..<50 where !running(from: agreed).isEmpty { await apps.wait(.milliseconds(100)) }
         defer { refresh() }
         // Meanwhile it can have been started again, or something else can have taken its place.
         refresh()
-        guard running(from: agreed).isEmpty, startingCopies.isDisjoint(with: agreed.map(\.url.standardizedFileURL))
+        // macOS does not always say which copy starts.
+        guard running(from: agreed).isEmpty,
+              startingCopies.isDisjoint(with: [nil] + agreed.map(\.url.standardizedFileURL))
         else { return .busy }
         let places = agreed.filter(copies.contains)
         guard !places.isEmpty else { return .moved }

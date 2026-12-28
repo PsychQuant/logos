@@ -23,6 +23,12 @@ final class ToolWorkspace {
     private(set) var isCommitted = false
     /// Called when the command has ended, before the list is read again.
     @ObservationIgnored var commandEnded: @MainActor () -> Void = {}
+    /// Another number for every form that the user is shown.
+    @ObservationIgnored private(set) var form = 0
+    /// The command has ended and the accounts are read again. A form that the user asks for
+    /// meanwhile opens afterwards.
+    @ObservationIgnored private var isReading = false
+    @ObservationIgnored private var next: (tool: CswapTool, account: CswapIdentity?)?
     private(set) var result: ManagementResult?
     private(set) var terminal: CswapTerminal?
     private(set) var interruptRequested = false
@@ -61,6 +67,7 @@ final class ToolWorkspace {
 
     /// Context menus only prepare the appropriate form. They never run it.
     func selectShortcut(_ tool: CswapTool, account: CswapIdentity?) {
+        if isReading { next = (tool, account) }
         guard !busy, !switcher.status.isBusy, !switcher.refreshing else { return }
         query = ""
         select(tool, account: account)
@@ -120,6 +127,7 @@ final class ToolWorkspace {
 
     func edit() {
         guard !busy else { return }
+        form += 1
         initialLimitAccount = nil
         limitTarget = nil
         if tool == .threshold { values.removeAll() }
@@ -228,7 +236,16 @@ final class ToolWorkspace {
         busy = true
         isCommitted = action.confirmation == nil
         if action.tool.isLogin { loginPhase = .checking }
-        defer { loginPhase = nil; busy = false; isCommitted = false }
+        defer {
+            loginPhase = nil
+            busy = false
+            isCommitted = false
+            isReading = false
+            if let next {
+                self.next = nil
+                selectShortcut(next.tool, account: next.account)
+            }
+        }
         let expectedThreshold = accounts.first { $0.id.number == action.requiredSlots.first }?.threshold
         let outcome = await switcher.manage(action, expecting: accounts.map(\.id),
                                             expectedThreshold: expectedThreshold, confirm: { question in
@@ -237,6 +254,7 @@ final class ToolWorkspace {
         }) { command in
             defer {
                 self.isCommitted = false
+                self.isReading = true
                 self.commandEnded()
             }
             // The user can cancel while the identity check is awaiting cswap.
