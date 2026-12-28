@@ -37,13 +37,10 @@ private enum SwitchReceipt {
             self = .unknown
             return
         }
-        let reason = receipt["reason"] as? String
-        if changed && (receipt["reason"] == nil || reason == "switched") {
-            self = .changed
-        } else if !changed && reason == "already-active" {
-            self = .unchanged
-        } else {
-            self = .unknown
+        switch (changed, receipt["reason"] as? String == "already-active") {
+        case (true, false): self = .changed
+        case (false, true): self = .unchanged
+        default: self = .unknown
         }
     }
 }
@@ -100,7 +97,8 @@ final class SwitcherModel {
     enum Status: Equatable, Sendable {
         case idle, checking, switching, pending, managing, alreadyActive, staleSelection, confirmed, failed, unconfirmed
 
-        var isBusy: Bool { self == .checking || self == .switching || self == .pending || self == .managing }
+        var isBusy: Bool { changesLogin || self == .managing }
+        var changesLogin: Bool { self == .checking || self == .switching || self == .pending }
     }
 
     enum Suggestion: Equatable {

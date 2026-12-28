@@ -307,7 +307,7 @@ extension CswapTool {
                     option("model", "--model")
                 }
                 let target = mode == "next" ? "下一個帳號" : mode == "best" ? "剩餘額度最多的帳號" : "下一個可用帳號"
-                prompt = "將共用登入切換至\(target)，所有使用預設登入的工具都會受影響。"
+                prompt = "將共用登入切換至\(target)，由 cswap 挑選。所有使用預設登入的工具都會受影響。"
             }
         case .auto:
             if mode == "preview" || mode == "once" { args.append("--once") }

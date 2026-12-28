@@ -15,6 +15,14 @@ enum SettingsDirectory {
         path(after: "--cswap", in: arguments).map { URL(filePath: $0) }
     }
 
+    /// Which `cswap` a start of Logos uses, and with it whether there is an icon and a shortcut.
+    enum SharedLoginUse: Equatable { case ofTheUser, none, standIn(URL) }
+
+    static func sharedLogin(for arguments: [String], isTest: Bool) -> SharedLoginUse {
+        guard isTest else { return .ofTheUser }
+        return testCswap(for: arguments).map(SharedLoginUse.standIn) ?? .none
+    }
+
     private static func path(after name: String, in arguments: [String]) -> String? {
         guard let index = arguments.firstIndex(of: name),
               arguments.indices.contains(index + 1), arguments[index + 1].hasPrefix("/")

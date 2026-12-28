@@ -31,10 +31,7 @@ final class LogosAppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(
         _ sender: NSApplication
     ) -> NSApplication.TerminateReply {
-        if let login = Self.sharedLogin, login.operation != nil {
-            login.showOperation()
-            return .terminateCancel
-        }
+        guard Self.sharedLogin?.letsLogosQuit() != false else { return .terminateCancel }
         let hasRunning = Self.sessions?.hasRunning ?? false
         Task { @MainActor in
             let watchdog = Task { @MainActor in

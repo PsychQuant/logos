@@ -17,6 +17,7 @@ struct StandaloneApps {
     var copies: () -> [URL]
     var trash: (URL) async throws -> Void
     var wait: () async -> Void
+    var now: () -> Date = Date.init
 
     static let ofThisMac = StandaloneApps(
         running: {
@@ -53,6 +54,10 @@ public final class StandaloneSwitcher {
     @ObservationIgnored var changed: @MainActor () -> Void = {}
     @ObservationIgnored private let apps: StandaloneApps
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
+    @ObservationIgnored private var center: NotificationCenter?
+    /// It is not among the running apps while it starts. When nothing more is heard of it, it
+    /// has not started.
+    @ObservationIgnored private var startsUntil = Date.distantPast
 
     init(apps: StandaloneApps) {
         self.apps = apps
@@ -64,46 +69,57 @@ public final class StandaloneSwitcher {
         // Before it has started, so that the shortcut is free when it asks for it.
         let names = [NSWorkspace.willLaunchApplicationNotification, NSWorkspace.didLaunchApplicationNotification,
                      NSWorkspace.didTerminateApplicationNotification]
+        self.center = center
         observers = names.map { name in
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
                 guard app?.bundleIdentifier == Self.bundleIdentifier else { return }
                 let isStarting = name == NSWorkspace.willLaunchApplicationNotification
-                MainActor.assumeIsolated { self?.refresh(isStarting: isStarting) }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.startsUntil = isStarting ? self.apps.now() + 10 : .distantPast
+                    self.refresh()
+                }
             }
         }
     }
 
-    public func refresh() { refresh(isStarting: false) }
-
-    private func refresh(isStarting: Bool) {
+    public func refresh() {
         let wasRunning = isRunning
-        isRunning = isStarting || apps.running().contains { !$0.isTerminated }
+        isRunning = apps.now() < startsUntil || apps.running().contains { !$0.isTerminated }
         copies = apps.copies()
         if isRunning != wasRunning { changed() }
     }
 
     /// Asks it to quit and moves it to the Trash. It refuses to quit during a login, and then
     /// nothing is moved.
-    public func moveToTrash() async -> Removal {
+    /// - Parameter agreed: The copies that the user was asked about.
+    public func moveToTrash(_ agreed: [URL]) async -> Removal {
         refresh()
-        let places = Set(copies.map(\.standardizedFileURL.path))
-        let own = apps.running().filter { app in
-            app.bundleURL.map { places.contains($0.standardizedFileURL.path) } == true
-        }
-        for app in own where !app.isTerminated { _ = app.terminate() }
-        for _ in 0..<50 where own.contains(where: { !$0.isTerminated }) { await apps.wait() }
+        let agreed = agreed.filter(copies.contains)
+        for app in running(from: agreed) { _ = app.terminate() }
+        for _ in 0..<50 where !running(from: agreed).isEmpty { await apps.wait() }
         defer { refresh() }
-        guard own.allSatisfy(\.isTerminated) else { return .busy }
         do {
-            for copy in copies { try await apps.trash(copy) }
+            for copy in agreed {
+                // It can have been started again in the meantime.
+                guard running(from: agreed).isEmpty else { return .busy }
+                try await apps.trash(copy)
+            }
         } catch {
             return .failed
         }
         return .moved
     }
 
+    private func running(from places: [URL]) -> [any StandaloneApp] {
+        let places = Set(places.map(\.standardizedFileURL.path))
+        return apps.running().filter { app in
+            !app.isTerminated && app.bundleURL.map { places.contains($0.standardizedFileURL.path) } == true
+        }
+    }
+
     isolated deinit {
-        observers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+        observers.forEach { center?.removeObserver($0) }
     }
 }

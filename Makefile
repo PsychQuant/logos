@@ -49,7 +49,7 @@ hosted-tests: ## Generate xcodeproj + run hosted (renderer+snapshot) + UI tests 
 		-destination 'platform=macOS' -allowProvisioningUpdates
 
 build: ## Release build
-	swift build -c release --product $(BINARY_NAME)
+	swift build -c release
 
 bundle: build ## Build + assemble .app bundle (ad-hoc signed)
 	@rm -rf $(APP_BUNDLE)

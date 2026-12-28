@@ -105,8 +105,7 @@ struct PanelSmokeTests {
         try await wait { FileManager.default.fileExists(atPath: fake.executable.path + ".waiting") }
         let terminal = try #require(ui.terminal)
         #expect(login.operation == .command)
-        login.showOperation()
-        login.showOperation()
+        #expect(!login.letsLogosQuit() && !login.letsLogosQuit())
         try await wait { tools.window.isVisible && tools.window.attachedSheet != nil }
         #expect(ui.terminal === terminal && terminal.isRunning)
         #expect(!controller.panel.isVisible)
@@ -117,8 +116,7 @@ struct PanelSmokeTests {
                 == "list --json\nlist --json\nlogin 4\nlist --json\n")
     }
 
-    /// An open sheet keeps the whole app from quitting.
-    // spectra-scenario: cswap-switcher / Quitting during an operation / a command that has ended meanwhile
+    // spectra-scenario: cswap-switcher / The operation ends while its question is shown / a command that has ended meanwhile
     @Test func theQuestionGoesAwayWithTheCommandItIsAbout() async throws {
         _ = Self.application
         let fake = try FakeCswap(script: #"""
@@ -139,13 +137,83 @@ struct PanelSmokeTests {
         tools.workspace.select(.status)
         tools.run()
         try await wait { FileManager.default.fileExists(atPath: fake.executable.path + ".waiting") }
-        login.showOperation()
+        #expect(!login.letsLogosQuit())
         try await wait { tools.window.attachedSheet != nil }
+        // Until the question is gone, macOS must still pass a request to quit on to Logos.
+        #expect(tools.window.attachedSheet?.preventsApplicationTerminationWhenModal == false)
         FileManager.default.createFile(atPath: fake.executable.path + ".go", contents: nil)
         try await wait { login.operation == nil }
         try await wait { tools.window.attachedSheet == nil }
         #expect(tools.workspace.result == .completed)
         #expect(tools.window.isVisible)
+        #expect(login.letsLogosQuit() && tools.window.attachedSheet == nil)
+    }
+
+    /// A panel without accounts and the window it opens, both out of sight.
+    private func withEmptyPanel(
+        _ script: String, check: (SharedLogin, NSView) async throws -> Void
+    ) async throws {
+        try await wait { Self.application.isRunning }
+        let fake = try FakeCswap(script: script)
+        defer { withExtendedLifetime(fake) {} }
+        let login = SharedLogin(
+            model: SwitcherModel { CswapClient(executable: fake.executable) }, entrances: .none,
+            standalone: StandaloneSwitcher(apps: .none), showsIcon: true, sessions: { 0 })
+        let (panel, tools) = (login.controller.panel, login.controller.tools)
+        for window in [panel, tools.window] {
+            try #require(!window.canBecomeKey)
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
+        }
+        defer { tools.workspace.interrupt(); tools.window.orderOut(nil); panel.orderOut(nil) }
+        login.openPanel()
+        makeAccessible()
+        let view = try #require(panel.contentView)
+        try await check(login, view)
+    }
+
+    // spectra-scenario: cswap-management / The first login / another form was open
+    @Test func aNewLoginOpensTheLoginFormAlsoWhenAnotherOneWasOpen() async throws {
+        try await withEmptyPanel(#"printf '{"schemaVersion":1,"activeAccountNumber":null,"accounts":[]}\n'"#) { login, view in
+            let tools = login.controller.tools
+            tools.show(nil)
+            tools.workspace.select(.version)
+            try await press("switcher.newLogin", in: view)
+            try await wait { tools.workspace.tool == .login }
+            #expect(tools.window.isVisible && !login.controller.panel.isVisible)
+            #expect(!tools.workspace.busy && tools.workspace.terminal == nil)
+        }
+    }
+
+    // spectra-scenario: cswap-management / The first login / a command is running
+    @Test func aNewLoginShowsTheCommandThatStillRuns() async throws {
+        try await withEmptyPanel(#"""
+            case "$*" in
+              status) read -r input ;;
+              *) printf '{"schemaVersion":1,"activeAccountNumber":null,"accounts":[]}\n' ;;
+            esac
+            """#) { login, view in
+            let tools = login.controller.tools
+            await login.controller.model.refresh()
+            tools.workspace.select(.status)
+            tools.run()
+            try await wait { tools.workspace.terminal?.isRunning == true }
+            let terminal = try #require(tools.workspace.terminal)
+            tools.window.orderOut(nil)
+            try await press("switcher.newLogin", in: view)
+            try await wait { tools.window.isVisible }
+            #expect(tools.workspace.tool == .status && tools.workspace.terminal === terminal && terminal.isRunning)
+            terminal.interrupt()
+            try await wait { !tools.workspace.busy }
+        }
+    }
+
+    /// SwiftUI creates its accessibility tree lazily. This asks only our own test process for
+    /// its windows, without activating any of them.
+    private func makeAccessible() {
+        var windows: CFTypeRef?
+        _ = AXUIElementCopyAttributeValue(
+            AXUIElementCreateApplication(getpid()), kAXWindowsAttribute as CFString, &windows)
     }
 
     private func withPanel(_ model: SwitcherModel, workspace: ToolWorkspace? = nil,
@@ -165,18 +233,13 @@ struct PanelSmokeTests {
         panel.orderBack(nil)
         defer { panel.orderOut(nil) }
         try #require(!panel.canBecomeKey && !panel.isKeyWindow)
-        // SwiftUI creates its accessibility tree lazily. Ask only our own
-        // test process for its windows, without activating any of them.
-        var windows: CFTypeRef?
-        let ownApp = AXUIElementCreateApplication(getpid())
-        _ = AXUIElementCopyAttributeValue(ownApp, kAXWindowsAttribute as CFString, &windows)
+        makeAccessible()
         await model.refresh()
         try await wait { control("switcher.shortcutUnavailable", in: view) != nil }
         try await check(view)
         #expect(!panel.isKeyWindow)
     }
 
-    // spectra-scenario: switcher-usage-limits / Discover and use the limit editor
     @Test func panelHasLimitControlsAndAccountActions() async throws {
         let fake = ScriptedCswap([.list()])
         let model = SwitcherModel { fake }
@@ -192,6 +255,7 @@ struct PanelSmokeTests {
         }
     }
 
+    // spectra-scenario: switcher-usage-limits / Discover and use the limit editor
     @Test func nativeLimitEditorLoadsAndChangesOnlyTheChosenAccount() async throws {
         let fake = try FakeCswap(script: #"""
             set -eu
@@ -322,19 +386,29 @@ struct PanelSmokeTests {
         }
     }
 
-    @Test func emptyListHasAddLoginAction() async throws {
-        let fake = ScriptedCswap([.reply(Data(#"{"schemaVersion":1,"activeAccountNumber":null,"accounts":[]}"#.utf8))])
-        let model = SwitcherModel { fake }
-        var requestedNewLogin = false
-        try await withPanel(model, manage: { requestedNewLogin = $0 == nil }) { view in
-            try await press("switcher.newLogin", in: view)
-            try await wait { requestedNewLogin }
-            #expect(await fake.commands == [.list])
-        }
+    // spectra-scenario: cswap-switcher / Unavailable shortcut / another app has the shortcut
+    @Test func theIconOpensThePanelWhenAnotherAppHasTheShortcut() async throws {
+        try await wait { Self.application.isRunning }
+        let fake = ScriptedCswap([.list()])
+        let entrances = FakeEntrances()
+        entrances.isShortcutTaken = true
+        let login = SharedLogin(model: SwitcherModel { fake }, entrances: entrances.entrances,
+                                standalone: StandaloneSwitcher(apps: .none), showsIcon: true, sessions: { 0 })
+        let panel = login.controller.panel
+        panel.alphaValue = 0
+        panel.ignoresMouseEvents = true
+        defer { panel.orderOut(nil) }
+        #expect(entrances.icon != nil && entrances.openings.count == 1)
+        let press = try #require(entrances.openings.first)
+        press()
+        #expect(panel.isVisible)
+        makeAccessible()
+        let view = try #require(panel.contentView)
+        try await wait { control("switcher.switch.7", in: view) != nil }
+        #expect(control("switcher.shortcutUnavailable", in: view) != nil)
     }
 
-    // spectra-scenario: cswap-switcher / Unavailable shortcut / another app has the shortcut
-    @Test func panelWorksWhenShortcutRegistrationFails() async throws {
+    @Test func everyControlWorksWithoutTheShortcut() async throws {
         let fake = ScriptedCswap([.list(), .list(), .suggestion, .list(), .success, .list(7)])
         let model = SwitcherModel { fake }
         try await withPanel(model) { view in

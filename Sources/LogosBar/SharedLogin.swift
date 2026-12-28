@@ -52,12 +52,18 @@ public final class SharedLogin {
     public func openPanel() { controller.showPanel() }
 
     public var operation: Operation? {
-        if controller.workspace.busy { return .command }
-        return controller.model.status.isBusy ? .switching : nil
+        if controller.workspace.isCommitted { return .command }
+        return controller.model.status.changesLogin ? .switching : nil
     }
 
-    /// Shows what Logos waits for.
-    public func showOperation() {
+    /// Whether Logos may quit now. If not, this shows what it waits for.
+    public func letsLogosQuit() -> Bool {
+        guard operation != nil else { return true }
+        showOperation()
+        return false
+    }
+
+    private func showOperation() {
         switch operation {
         case .command: controller.showRunningCommand()
         case .switching: controller.showPanel()

@@ -61,23 +61,56 @@ struct SharedLoginTests {
         #expect(fake.icon != nil)
     }
 
+    /// What the system tells about an app.
+    private func tell(_ center: NotificationCenter, _ name: Notification.Name,
+                      _ app: NSRunningApplication = FakeRunningApplication(StandaloneSwitcher.bundleIdentifier)) {
+        center.post(name: name, object: nil, userInfo: [NSWorkspace.applicationUserInfoKey: app])
+    }
+
     // spectra-scenario: cswap-switcher / The standalone app starts and ends / one after the other
     @Test func makesWayForTheStandaloneAppAndTakesOver() {
         let fake = FakeEntrances()
         let apps = FakeApps()
+        let center = NotificationCenter()
         let login = login(fake, apps: apps)
+        login.standalone.watch(center)
         #expect(fake.icon != nil && fake.shortcut != nil)
         #expect(!login.controller.context.standaloneRuns)
 
+        tell(center, NSWorkspace.willLaunchApplicationNotification, FakeRunningApplication("org.example.other"))
+        #expect(fake.icon != nil && fake.shortcut != nil)
+
+        // The shortcut has to be free before the app asks for it.
+        tell(center, NSWorkspace.willLaunchApplicationNotification)
+        #expect(fake.icon == nil && fake.shortcut == nil)
         apps.launch()
-        login.standalone.refresh()
+        tell(center, NSWorkspace.didLaunchApplicationNotification)
         #expect(fake.icon == nil && fake.shortcut == nil)
         #expect(login.controller.context.standaloneRuns && !login.controller.context.hasShortcut)
 
         apps.quitAll()
-        login.standalone.refresh()
+        tell(center, NSWorkspace.didTerminateApplicationNotification)
         #expect(fake.icon != nil && fake.shortcut != nil)
         #expect(!login.controller.context.standaloneRuns && login.controller.context.hasShortcut)
+    }
+
+    // spectra-scenario: cswap-switcher / The standalone app starts and ends / Settings opened while it starts
+    @Test func settingsDoNotTakeTheShortcutBackWhileTheStandaloneAppStarts() {
+        let fake = FakeEntrances()
+        let apps = FakeApps()
+        let center = NotificationCenter()
+        let login = login(fake, apps: apps)
+        login.standalone.watch(center)
+        tell(center, NSWorkspace.willLaunchApplicationNotification)
+        login.standalone.refresh()
+        #expect(fake.icon == nil && fake.shortcut == nil)
+        apps.time += 9
+        login.standalone.refresh()
+        #expect(fake.icon == nil && fake.shortcut == nil)
+        // It never started.
+        apps.time += 2
+        login.standalone.refresh()
+        #expect(fake.icon != nil && fake.shortcut != nil)
     }
 
     @Test func aTakenShortcutIsTriedAgainAfterTheStandaloneApp() {
@@ -95,34 +128,75 @@ struct SharedLoginTests {
     }
 
     // spectra-scenario: cswap-switcher / Quitting during an operation / what holds quitting back
-    @Test func onlyAnOperationHoldsQuittingBack() async throws {
+    @Test func onlyAChangeOfTheLoginHoldsQuittingBack() async throws {
+        NSApplication.shared.setActivationPolicy(.prohibited)
         let gate = CswapGate()
         let cswap = ScriptedCswap([.list(), .list(gate: gate), .success, .list(7)])
         let login = login(FakeEntrances(), cswap: cswap)
-        let model = login.controller.model
-        #expect(login.operation == nil)
+        let (model, panel) = (login.controller.model, login.controller.panel)
+        panel.alphaValue = 0
+        panel.ignoresMouseEvents = true
+        defer { panel.orderOut(nil) }
+        #expect(login.letsLogosQuit())
         await model.refresh()
-        #expect(login.operation == nil)
+        #expect(login.letsLogosQuit() && !panel.isVisible)
 
         let target = try #require(model.rows.last?.id)
         let change = Task { await model.switchLogin(to: target) }
         await gate.waitForArrival()
         #expect(login.operation == .switching)
+        #expect(!login.letsLogosQuit() && panel.isVisible)
         await gate.resume()
         await change.value
-        #expect(login.operation == nil)
+        #expect(login.letsLogosQuit())
     }
 
-    @Test func aCommandOfTheManagementWindowHoldsQuittingBack() async {
-        let login = login(FakeEntrances(), cswap: ScriptedCswap([.list()]))
+    // spectra-scenario: cswap-switcher / Quitting during an operation / what holds quitting back
+    @Test(arguments: [CswapTool.version, .purge])
+    func aCommandHoldsQuittingBackFromTheAgreementToItsEnd(tool: CswapTool) async {
+        let (question, command, reading) = (CswapGate(), CswapGate(), CswapGate())
+        let login = login(FakeEntrances(), cswap: ScriptedCswap([.list(gate: reading)]))
         let workspace = login.controller.workspace
-        workspace.select(.version)
-        let gate = CswapGate()
-        let run = Task { await workspace.run(confirm: { _ in true }) { _ in await gate.pause(); return 0 } }
-        await gate.waitForArrival()
+        workspace.select(tool)
+        let run = Task {
+            await workspace.run(confirm: { _ in await question.pause(); return true }) { _ in
+                await command.pause()
+                return 0
+            }
+        }
+        if tool == .purge {
+            await question.waitForArrival()
+            #expect(workspace.busy && login.operation == nil && login.letsLogosQuit())
+            await question.resume()
+        }
+        await command.waitForArrival()
         #expect(login.operation == .command)
-        await gate.resume()
+        await command.resume()
+        await reading.waitForArrival()
+        #expect(workspace.busy && login.operation == nil && login.letsLogosQuit())
+        await reading.resume()
         await run.value
-        #expect(login.operation == nil)
+        #expect(login.letsLogosQuit())
     }
+
+    @Test func refusingACommandLetsLogosQuit() async {
+        let login = login(FakeEntrances())
+        let workspace = login.controller.workspace
+        workspace.select(.purge)
+        await workspace.run(confirm: { _ in false }) { _ in Issue.record("ran"); return 0 }
+        #expect(login.letsLogosQuit() && !workspace.busy)
+    }
+
+    /// The other half of "what a start uses": without a stand-in nothing of this Mac is used.
+    @Test func aTestWithoutAStandInHasNoWayIn() {
+        let login = SharedLogin.forTest(cswap: nil, showsIcon: true, sessions: { 0 })
+        #expect(!login.controller.context.hasShortcut)
+        #expect(!login.standalone.isRunning && login.standalone.copies.isEmpty)
+    }
+}
+
+final class FakeRunningApplication: NSRunningApplication, @unchecked Sendable {
+    private let identifier: String
+    init(_ identifier: String) { self.identifier = identifier }
+    override var bundleIdentifier: String? { identifier }
 }

@@ -31,6 +31,8 @@ struct SharedLoginSection: View {
 private struct StandaloneSwitcherRow: View {
     let standalone: StandaloneSwitcher
     @State private var isAsking = false
+    /// The copies that the question names.
+    @State private var asked: [URL] = []
     @State private var isRemoving = false
     @State private var problem: String?
 
@@ -42,7 +44,10 @@ private struct StandaloneSwitcherRow: View {
                         ? "獨立版 Logos Switch 正在執行，圖示與快速鍵由它使用。"
                         : "獨立版 Logos Switch 已經不需要了。")
                     Spacer()
-                    Button("移到垃圾桶…") { isAsking = true }
+                    Button("移到垃圾桶…") {
+                        asked = standalone.copies
+                        isAsking = true
+                    }
                         .disabled(isRemoving || standalone.copies.isEmpty)
                         .accessibilityIdentifier("logos.settings.removeStandaloneSwitcher")
                 }
@@ -61,7 +66,8 @@ private struct StandaloneSwitcherRow: View {
                 Button("移到垃圾桶", role: .destructive, action: remove)
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("它會先結束。cswap 的帳號與設定不受影響。")
+                Text(asked.map { $0.path(percentEncoded: false) }.joined(separator: "\n")
+                    + "\n\n它會先結束。cswap 的帳號與設定不受影響。")
             }
         }
     }
@@ -70,7 +76,7 @@ private struct StandaloneSwitcherRow: View {
         isRemoving = true
         problem = nil
         Task {
-            switch await standalone.moveToTrash() {
+            switch await standalone.moveToTrash(asked) {
             case .moved: break
             case .busy: problem = "它還有操作在進行，沒有結束。請先在它的視窗完成或取消，再試一次。"
             case .failed: problem = "無法移到垃圾桶。請在 Finder 手動移除。"

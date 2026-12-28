@@ -61,10 +61,11 @@ final class ToolWindowController: NSObject, NSWindowDelegate {
                 alert.alertStyle = .warning
                 alert.addButton(withTitle: "取消")
                 alert.addButton(withTitle: "確認執行")
+                alert.window.preventsApplicationTerminationWhenModal = false
                 return await alert.beginSheetModal(for: self.window) == .alertSecondButtonReturn
             }
             // The command can finish, or the panel can cancel it, while the window is asking
-            // whether to interrupt it. An open sheet would keep all of Logos from quitting.
+            // whether to interrupt it. Then there is nothing left to ask.
             if let sheet = closeSheet, window.attachedSheet === sheet {
                 closeSheet = nil
                 window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
@@ -106,8 +107,7 @@ final class ToolWindowController: NSObject, NSWindowDelegate {
             alert.informativeText = "取消後可以重新選擇登入方式。請關閉先前的瀏覽器授權分頁。"
             alert.addButton(withTitle: "繼續登入")
             alert.addButton(withTitle: phase.cancelTitle)
-            let sheet = alert.window
-            closeSheet = sheet
+            let sheet = question(alert)
             alert.beginSheetModal(for: sender) { [weak self, weak sheet] response in
                 guard let self, let sheet, self.closeSheet === sheet else { return }
                 self.closeSheet = nil
@@ -119,14 +119,20 @@ final class ToolWindowController: NSObject, NSWindowDelegate {
         alert.informativeText = "請先完成操作，或傳送 Ctrl-C 要求中斷。程序結束前會保留這個視窗。"
         alert.addButton(withTitle: "繼續操作")
         if workspace.terminal?.isRunning == true { alert.addButton(withTitle: "傳送中斷") }
-        let sheet = alert.window
-        closeSheet = sheet
+        let sheet = question(alert)
         alert.beginSheetModal(for: sender) { [weak self, weak sheet] response in
             guard let self, let sheet, self.closeSheet === sheet else { return }
             self.closeSheet = nil
             if response == .alertSecondButtonReturn { self.workspace.interrupt() }
         }
         return false
+    }
+
+    /// macOS keeps the whole app from quitting while it has a sheet. `SharedLogin` decides that.
+    private func question(_ alert: NSAlert) -> NSWindow {
+        closeSheet = alert.window
+        alert.window.preventsApplicationTerminationWhenModal = false
+        return alert.window
     }
 
     func windowWillClose(_ notification: Notification) {

@@ -142,8 +142,6 @@ import Testing
         #expect(usageImportsSecurity, "expected \(Self.auditedUsageTarget) to be the live Security importer")
     }
 
-    // spectra-scenario: account-credential-isolation / Plain-terminal claude is unaffected
-    // spectra-scenario: account-credential-isolation / Usage refresh leaves the bare entry untouched
     @Test func keychainWritesAreForbiddenPackageWide() throws {
         let sourcesRoot = Self.repoRoot().appendingPathComponent("Sources", isDirectory: true)
         for file in try Self.swiftFiles(in: sourcesRoot) {

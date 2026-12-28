@@ -18,6 +18,9 @@ final class ToolWorkspace {
     private(set) var values: [String: String] = [:]
     private(set) var validation: String?
     private(set) var busy = false
+    /// From the agreement of the user until the command has ended. Logos does not quit then.
+    /// The question before it and the list that is read after it can be interrupted.
+    private(set) var isCommitted = false
     private(set) var result: ManagementResult?
     private(set) var terminal: CswapTerminal?
     private(set) var interruptRequested = false
@@ -221,11 +224,16 @@ final class ToolWorkspace {
         }
         validation = nil
         busy = true
+        isCommitted = action.confirmation == nil
         if action.tool.isLogin { loginPhase = .checking }
-        defer { loginPhase = nil; busy = false }
+        defer { loginPhase = nil; busy = false; isCommitted = false }
         let expectedThreshold = accounts.first { $0.id.number == action.requiredSlots.first }?.threshold
         let outcome = await switcher.manage(action, expecting: accounts.map(\.id),
-                                            expectedThreshold: expectedThreshold, confirm: confirm) { command in
+                                            expectedThreshold: expectedThreshold, confirm: { question in
+            self.isCommitted = await confirm(question)
+            return self.isCommitted
+        }) { command in
+            defer { self.isCommitted = false }
             // The user can cancel while the identity check is awaiting cswap.
             guard !self.interruptRequested else { throw CancellationError() }
             if action.tool.isLogin { self.loginPhase = .waiting }

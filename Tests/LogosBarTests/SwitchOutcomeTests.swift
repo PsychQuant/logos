@@ -37,6 +37,18 @@ import Testing
         }
     }
 
+    // spectra-scenario: cswap-switcher / Confirmed change / reasons of a completed change
+    @Test(arguments: [("", SwitcherModel.Status.confirmed), (#""reason":"switched","#, .confirmed),
+                      (#""reason":"activated","#, .confirmed), (#""reason":"already-active","#, .unconfirmed)])
+    func aCompletedChangeCanGiveAnyReasonButOne(reason: String, expected: SwitcherModel.Status) async throws {
+        let json = #"{"schemaVersion":1,"switched":true,\#(reason)"to":{"number":7,"email":"test@example.org"}}"#
+        let fake = ScriptedCswap([.list(), .list(), .reply(Data(json.utf8)), .list(7)])
+        let model = SwitcherModel { fake }
+        await model.refresh()
+        await model.switchLogin(to: try #require(model.rows.last?.id))
+        #expect(model.status == expected)
+    }
+
     @Test(arguments: [
         "invalid",
         #"{"schemaVersion":true,"switched":true,"to":{"number":7,"email":"test@example.org"}}"#,

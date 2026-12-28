@@ -21,7 +21,7 @@ struct AccountList: View {
             } description: {
                 Text("登入 Claude Code 帳號後，即可查看用量。")
             } actions: {
-                Button("新增登入") { manage(nil) }
+                Button("新增登入") { shortcut(.login, nil) }
                     .accessibilityIdentifier("switcher.newLogin")
             }
         } else if rows.isEmpty {

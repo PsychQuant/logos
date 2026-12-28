@@ -16,19 +16,20 @@ import Foundation
 )
 struct SmokeTests {
 
+    // spectra-scenario: cswap-switcher / Opening without a workspace / nothing runs before the panel opens
     @Test("critical flow: launch → workspace load → claude spawn → exit are observable")
     func criticalFlowLifecycle() throws {
         let bundle = try Self.requireBundle()
         let workspace = try Self.makeTempWorkspace()
         // Settings of its own, so that the sessions of the user are neither restored nor changed.
         let settings = NSTemporaryDirectory() + "logos-smoke-settings-\(UUID().uuidString)"
+        let cswap = try Self.makeStandInForCswap()
         defer {
-            try? FileManager.default.removeItem(atPath: workspace)
-            try? FileManager.default.removeItem(atPath: settings)
+            for path in [workspace, settings, cswap] { try? FileManager.default.removeItem(atPath: path) }
         }
 
         let start = Date()
-        try Self.launch(bundle: bundle, workspace: workspace, settings: settings)
+        try Self.launch(bundle: bundle, workspace: workspace, settings: settings, cswap: cswap + "/cswap")
         defer { Self.quit() }
 
         // Phase 1: launch + workspace + spawn should all appear within the window.
@@ -92,6 +93,9 @@ struct SmokeTests {
         #expect(
             FileManager.default.fileExists(atPath: settings + "/sessions.json"),
             "the sessions were not saved in the settings folder of this test")
+        #expect(
+            !FileManager.default.fileExists(atPath: cswap + "/ran"),
+            "cswap ran although nobody has opened the panel")
     }
 
     // MARK: - Harness
@@ -118,11 +122,21 @@ struct SmokeTests {
         return dir
     }
 
-    private static func launch(bundle: String, workspace: String, settings: String) throws {
+    /// A folder with a `cswap` that leaves the file `ran` when something runs it.
+    private static func makeStandInForCswap() throws -> String {
+        let folder = NSTemporaryDirectory() + "logos-smoke-cswap-\(UUID().uuidString)"
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        FileManager.default.createFile(
+            atPath: folder + "/cswap", contents: Data("#!/bin/sh\ntouch \"$(dirname \"$0\")/ran\"\nexit 1\n".utf8),
+            attributes: [.posixPermissions: 0o755])
+        return folder
+    }
+
+    private static func launch(bundle: String, workspace: String, settings: String, cswap: String) throws {
         // `open` gives the app proper LaunchServices activation + a window-server
         // context (the terminal view only spawns claude once it is window-attached).
         try run("/usr/bin/open", [
-            bundle, "--args", "--workspace", workspace, "--settings-directory", settings
+            bundle, "--args", "--workspace", workspace, "--settings-directory", settings, "--cswap", cswap
         ])
     }
 

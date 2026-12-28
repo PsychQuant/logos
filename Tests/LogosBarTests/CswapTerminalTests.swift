@@ -32,6 +32,25 @@ struct CswapTerminalTests {
     }
 
     // spectra-scenario: cswap-management / Complete an interactive task
+    @Test func anAnswerReachesTheCommandAndTheListIsReadOnce() async throws {
+        let fake = try FakeCswap(script: #"""
+            printf '%s\n' "$*" >> "$0.events"
+            case "$*" in
+              status) read -r value; [ "$value" = sample ] || exit 26 ;;
+              *) printf '{"schemaVersion":1,"activeAccountNumber":null,"accounts":[]}\n' ;;
+            esac
+            """#)
+        let workspace = ToolWorkspace(switcher: SwitcherModel { CswapClient(executable: fake.executable) })
+        workspace.select(.status)
+        let run = Task { await workspace.runInTerminal { _ in true } }
+        try await wait { workspace.terminal?.isRunning == true }
+        (workspace.terminal?.subviews.first as? TerminalView)?.send(txt: "sample\r")
+        await run.value
+        #expect(workspace.result == .completed)
+        #expect(try String(contentsOf: fake.executable.appendingPathExtension("events"), encoding: .utf8)
+                == "status\nlist --json\n")
+    }
+
     @Test func promptInputResizeAndExit() async throws {
         let fake = try FakeCswap(script: #"""
             [ -t 0 ] && [ -t 1 ] && [ -t 2 ] || exit 21

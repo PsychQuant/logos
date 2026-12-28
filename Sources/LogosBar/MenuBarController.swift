@@ -56,7 +56,6 @@ final class MenuBarController: NSObject, NSWindowDelegate {
     }
 
     func showShortcut(_ tool: CswapTool, account: CswapIdentity?) {
-        guard !model.status.isBusy, !model.refreshing, !workspace.busy else { return }
         showManagement()
         workspace.selectShortcut(tool, account: account)
     }

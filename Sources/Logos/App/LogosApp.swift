@@ -65,11 +65,12 @@ struct LogosApp: App {
     private static func makeSharedLogin(
         showsIcon: Bool, sessions: @escaping @MainActor () -> Int
     ) -> SharedLogin {
-        guard SettingsDirectory.ofThisRun == nil else {
-            return .forTest(cswap: SettingsDirectory.testCswap(for: CommandLine.arguments),
-                            showsIcon: showsIcon, sessions: sessions)
+        switch SettingsDirectory.sharedLogin(
+            for: CommandLine.arguments, isTest: SettingsDirectory.ofThisRun != nil) {
+        case .ofTheUser: SharedLogin(showsIcon: showsIcon, sessions: sessions)
+        case .none: .forTest(cswap: nil, showsIcon: showsIcon, sessions: sessions)
+        case .standIn(let cswap): .forTest(cswap: cswap, showsIcon: showsIcon, sessions: sessions)
         }
-        return SharedLogin(showsIcon: showsIcon, sessions: sessions)
     }
 
     /// #104: ONE launch-time registry decision for both `sharedRegistry` and

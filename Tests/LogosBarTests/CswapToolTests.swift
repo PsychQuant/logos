@@ -172,7 +172,29 @@ import Testing
             ["import-usage", path, "--hold", "0"])
     }
 
-    // spectra-scenario: cswap-management / Explicitly confirm risky operations
+    // spectra-scenario: cswap-switcher / Leaving the choice to cswap / choices without an account
+    @Test(arguments: [("next", ["switch"], "下一個帳號"),
+                      ("best", ["switch", "--strategy", "best"], "剩餘額度最多的帳號"),
+                      ("next-available", ["switch", "--strategy", "next-available"], "下一個可用帳號")])
+    func aChoiceWithoutAnAccountSaysThatCswapPicksIt(mode: String, arguments: [String], choice: String) throws {
+        let request = try CswapTool.switchAccount.request(["mode": mode])
+        #expect(request.arguments == arguments && request.requiredSlots.isEmpty)
+        let question = try #require(request.confirmation)
+        #expect(question.contains("由 cswap 挑選") && question.contains(choice))
+        #expect(question.contains("所有使用預設登入的工具都會受影響"))
+    }
+
+    // spectra-scenario: cswap-management / A key among the arguments for claude / what looks like a key
+    @Test(arguments: [("--model", true), ("--api-key", false), ("sk-ant-example", false),
+                      ("password=example", false), ("Authorization: Bearer example", false)])
+    func textForClaudeThatLooksLikeAKeyIsRefused(text: String, isAccepted: Bool) {
+        for tool in [CswapTool.run, .rc] {
+            let request = try? tool.request(["account": "7", "arguments": text])
+            #expect((request != nil) == isAccepted)
+            #expect(request.map { $0.arguments.contains(text) } ?? true)
+        }
+    }
+
     @Test(arguments: [
         (CswapTool.purge, [:]), (.importAccounts, ["path": "/tmp/demo", "force": "1"]),
         (.export, ["mode": "all", "path": "/tmp/demo"]), (.remove, ["account": "4"]),

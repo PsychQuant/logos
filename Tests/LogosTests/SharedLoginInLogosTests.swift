@@ -35,7 +35,7 @@ private actor WaitingCswap: CswapRunning {
 @MainActor
 struct SharedLoginInLogosTests {
 
-    @Test("Logos stays open with its sessions while the login changes")
+    @Test("Logos stays open with its sessions while the login changes", .timeLimit(.minutes(1)))
     func quittingDuringASwitch() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let bench = SessionBench()
@@ -59,7 +59,7 @@ struct SharedLoginInLogosTests {
         await model.refresh()
         let target = try #require(model.rows.last?.id)
         let change = Task { await model.switchLogin(to: target) }
-        while await !cswap.isWaiting { await Task.yield() }
+        while await !cswap.isWaiting { try await Task.sleep(for: .milliseconds(5)) }
 
         #expect(LogosAppDelegate().applicationShouldTerminate(.shared) == .terminateCancel)
         #expect(panel.isVisible)
@@ -70,6 +70,20 @@ struct SharedLoginInLogosTests {
         await change.value
         #expect(model.status == .confirmed)
         #expect(login.operation == nil)
+    }
+
+    // spectra-scenario: cswap-switcher / Trying the panel / what a start uses
+    @Test("which cswap a start of Logos uses", arguments: [
+        ([], .ofTheUser),
+        (["--cswap", "/fixture/cswap"], .ofTheUser),
+        (["--settings-directory", "/tmp/try"], .none),
+        (["--settings-directory", "/tmp/try", "--cswap", "/fixture/cswap"],
+         .standIn(URL(filePath: "/fixture/cswap"))),
+        (["--settings-directory", "/tmp/try", "--cswap", "cswap"], .none)
+    ] as [([String], SettingsDirectory.SharedLoginUse)])
+    func whatAStartUses(arguments: [String], use: SettingsDirectory.SharedLoginUse) {
+        let isTest = SettingsDirectory.directory(for: arguments, isHostingTests: false) != nil
+        #expect(SettingsDirectory.sharedLogin(for: arguments, isTest: isTest) == use)
     }
 
     @Test("a Logos that a test started never runs the cswap of the user", arguments: [
