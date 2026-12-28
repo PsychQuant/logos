@@ -151,7 +151,7 @@ struct SharedLoginInLogosTests {
         }
         final class Icon: PanelIcon { var window: NSWindow? { nil } }
         weak var icon: Icon?
-        var (time, looks) = (Date(timeIntervalSince1970: 0), 0)
+        var (time, looks) = (ContinuousClock.now, 0)
         let center = NotificationCenter()
         let standalone = StandaloneSwitcher(apps: StandaloneApps(
             running: { [] }, copies: { looks += 1; return [] }, trash: { _ in },
@@ -166,8 +166,8 @@ struct SharedLoginInLogosTests {
                     userInfo: [NSWorkspace.applicationUserInfoKey: Starting()])
         #expect(!login.controller.context.hasShortcut && icon == nil)
 
-        for (seconds, hasShortcut) in [(9.0, false), (2, true)] {
-            time += seconds
+        for (seconds, hasShortcut) in [(9, false), (2, true)] {
+            time += .seconds(seconds)
             let before = looks
             let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 500, height: 300),
                                   styleMask: [.titled], backing: .buffered, defer: false)

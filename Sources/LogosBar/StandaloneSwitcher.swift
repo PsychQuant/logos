@@ -33,7 +33,8 @@ struct StandaloneApps {
     var copies: () -> [StandaloneCopy]
     var trash: ([URL]) async throws -> Void
     var wait: (Duration) async -> Void
-    var now: () -> Date = Date.init
+    /// Not the date, which the user or a time server can set back.
+    var now: () -> ContinuousClock.Instant = { .now }
 
     static let ofThisMac = StandaloneApps(
         running: {
@@ -74,7 +75,7 @@ public final class StandaloneSwitcher {
     private static let timeToStart = Duration.seconds(10)
     /// An app is not among the running ones while it starts. When nothing more is heard of it
     /// until this time, it has not started.
-    @ObservationIgnored private var starting: [pid_t: (copy: URL?, until: Date)] = [:]
+    @ObservationIgnored private var starting: [pid_t: (copy: URL?, until: ContinuousClock.Instant)] = [:]
 
     init(apps: StandaloneApps) {
         self.apps = apps
@@ -101,7 +102,7 @@ public final class StandaloneSwitcher {
                 let isStarting = name == NSWorkspace.willLaunchApplicationNotification
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    self.starting[id] = isStarting ? (copy, self.apps.now() + Self.timeToStart / .seconds(1)) : nil
+                    self.starting[id] = isStarting ? (copy, self.apps.now() + Self.timeToStart) : nil
                     self.refresh()
                     if isStarting { self.refreshWhenItHasNotStarted() }
                 }

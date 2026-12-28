@@ -37,6 +37,7 @@ struct ManagementView: View {
         }
         .frame(minWidth: 850, minHeight: 525)
         .background(Color(nsColor: .windowBackgroundColor))
+        .onChange(of: workspace.switcher.rows.isEmpty) { workspace.showFirstAccounts() }
     }
 }
 

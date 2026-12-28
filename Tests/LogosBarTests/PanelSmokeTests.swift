@@ -1,3 +1,4 @@
+import Carbon.HIToolbox
 import SwiftUI
 import Testing
 @testable import LogosBar
@@ -240,8 +241,9 @@ struct PanelSmokeTests {
             tools.workspace.select(.status)
             tools.run()
             try await wait { tools.workspace.busy && !tools.workspace.isCommitted }
-            login.controller.showShortcut(.login, account: nil)
-            #expect(tools.workspace.tool == .status)
+            tools.window.orderOut(nil)
+            try await press("switcher.newLogin", in: view)
+            #expect(tools.window.isVisible && tools.workspace.tool == .status)
             try await wait { tools.workspace.tool == .login }
             #expect(!tools.workspace.busy && tools.workspace.terminal == nil)
         }
@@ -394,9 +396,85 @@ struct PanelSmokeTests {
         }
     }
 
+    // spectra-scenario: cswap-switcher / The usage could not be read / what stays unknown
+    @Test(arguments: [
+        ("ok", "{}", nil), ("ok", #"{"sevenDay":{"pct":null}}"#, nil),
+        ("ok", #"{"sevenDay":{"pct":44},"rejected":{"retryAfterS":60}}"#, "44% 已用"),
+        ("unavailable", #"{"sevenDay":{"pct":44}}"#, nil)
+    ] as [(String, String, String?)])
+    func anUnknownReadingSaysSo(status: String, usage: String, week: String?) async throws {
+        let list = #"{"schemaVersion":1,"activeAccountNumber":null,"accounts":[{"number":5,"email":"ops@example.org","organizationUuid":"","active":false,"usageStatus":"\#(status)","usage":\#(usage)}]}"#
+        let fake = ScriptedCswap([.reply(Data(list.utf8))])
+        try await withPanel(SwitcherModel { fake }) { view in
+            try await wait { control("quota.5.fiveHour", in: view) != nil }
+            for (name, reading) in [("fiveHour", nil), ("sevenDay", week)] {
+                let meter = text(of: "quota.5.\(name)", in: view)
+                #expect(meter.contains(reading ?? "未知") && meter.contains("%") == (reading != nil))
+            }
+        }
+    }
+
+    // spectra-scenario: cswap-switcher / Opening without a workspace / keys in the panel
+    @Test func theKeyboardMovesBetweenAccountsAndClosesThePanel() async throws {
+        let fake = ScriptedCswap([.list()])
+        let model = SwitcherModel { fake }
+        try await withPanel(model) { view in
+            let panel = try #require(view.window as? SwitcherPanel)
+            @MainActor func press(_ key: Int) throws {
+                panel.sendEvent(try #require(NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber,
+                    context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(key))))
+            }
+            try press(kVK_DownArrow)
+            #expect(model.focusedAccount?.number == 7)
+            try press(kVK_UpArrow)
+            #expect(model.focusedAccount?.number == 7 && panel.isVisible)
+            try press(kVK_Escape)
+            #expect(!panel.isVisible)
+            panel.orderBack(nil)
+            panel.performClose(nil)
+            #expect(!panel.isVisible)
+            #expect(await fake.commands == [.list])
+        }
+    }
+
+    // spectra-scenario: cswap-management / Complete the form / the accounts arrive while a form is open
+    @Test func aFormThatWasOpenBeforeTheFirstListGetsItsAccounts() async throws {
+        let gate = CswapGate()
+        let fake = ScriptedCswap([.list(gate: gate)])
+        let model = SwitcherModel { fake }
+        let tools = ToolWindowController(workspace: ToolWorkspace(switcher: model))
+        try #require(!tools.window.canBecomeKey)
+        tools.window.alphaValue = 0
+        tools.window.ignoresMouseEvents = true
+        defer { tools.window.orderOut(nil) }
+        let reading = Task { await model.refresh() }
+        await gate.waitForArrival()
+        tools.show(nil)
+        tools.workspace.select(.remove)
+        #expect(tools.workspace.accounts.isEmpty)
+        await gate.resume()
+        await reading.value
+        try await wait { tools.workspace.accounts.map(\.id.number) == [2, 7] }
+        #expect(tools.workspace.tool == .remove)
+    }
+
+    // spectra-scenario: cswap-switcher / A stale selection cannot target another account / the login has expired meanwhile
+    @Test func anAccountThatHasExpiredMeanwhileOffersANewLogin() async throws {
+        let list = String(decoding: CswapFixtures.list(), as: UTF8.self)
+        let last = try #require(list.range(of: "unavailable", options: .backwards))
+        let expired = Data(list.replacingCharacters(in: last, with: "relogin_required").utf8)
+        let fake = ScriptedCswap([.list(), .reply(expired)])
+        try await withPanel(SwitcherModel { fake }) { view in
+            try await press("switcher.switch.7", in: view)
+            try await wait { control("switcher.relogin.7", in: view) != nil }
+            #expect(control("switcher.switch.7", in: view) == nil)
+            #expect(await fake.commands == [.list, .list])
+        }
+    }
+
     // spectra-scenario: cswap-switcher / Weekly-only account
     // spectra-scenario: cswap-switcher / Login is required
-    // spectra-scenario: cswap-switcher / The usage could not be read / what stays unknown
     @Test func metersOnlyAppearForApplicableWindows() async throws {
         let data = Data("""
         {"schemaVersion":1,"activeAccountNumber":1,"accounts":[
@@ -405,9 +483,7 @@ struct PanelSmokeTests {
           {"number":2,"email":"team@example.org","organizationUuid":"","active":false,"usageStatus":"ok",
            "usage":{"fiveHour":{"pct":0},"sevenDay":{"pct":44}}},
           {"number":4,"email":"art@example.org","organizationUuid":"","active":false,
-           "usageStatus":"relogin_required","lastGoodUsage":{"sevenDay":{"pct":44}}},
-          {"number":5,"email":"ops@example.org","organizationUuid":"","active":false,"usageStatus":"ok",
-           "usage":{"sevenDay":{"pct":44},"rejected":{"retryAfterS":60}}}
+           "usageStatus":"relogin_required","lastGoodUsage":{"sevenDay":{"pct":44}}}
         ]}
         """.utf8)
         let fake = ScriptedCswap([.reply(data)])
@@ -419,10 +495,6 @@ struct PanelSmokeTests {
             #expect(text(of: "quota.1.sevenDay", in: view).contains("44% 已用"))
             #expect(text(of: "quota.1.model.Fable", in: view).contains("20% 已用"))
             #expect(text(of: "quota.2.fiveHour", in: view).contains("0% 已用"))
-            try await wait { control("quota.5.fiveHour", in: view) != nil }
-            let unknown = text(of: "quota.5.fiveHour", in: view)
-            #expect(unknown.contains("未知") && !unknown.contains("%"))
-            #expect(text(of: "quota.5.sevenDay", in: view).contains("44% 已用"))
             #expect(control("quota.4.relogin", in: view) != nil)
             #expect(control("quota.4.fiveHour", in: view) == nil)
             #expect(control("quota.4.sevenDay", in: view) == nil)
@@ -758,7 +830,8 @@ struct PanelSmokeTests {
             try await press("tools.cancelLogin", in: tools)
             try await wait { FileManager.default.fileExists(atPath: fake.executable.path + ".first") }
             #expect(ui.busy && ui.interruptRequested && model.status.isBusy)
-            try await wait { control("switcher.cancelLogin", in: panel) == nil }
+            // The button is gone for two seconds, which a busy Mac can miss.
+            try await wait { ui.loginPhase == .retryCancellation }
             try await press("switcher.cancelLogin", in: panel)
             try await wait { ui.result == .cancelled }
             #expect(!ui.busy && !model.status.isBusy && ui.terminal == nil)

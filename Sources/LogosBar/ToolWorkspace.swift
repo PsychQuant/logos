@@ -143,6 +143,13 @@ final class ToolWorkspace {
         accounts = updated
     }
 
+    /// The first list can arrive while a form is open that has no accounts to pick from yet. A
+    /// form that has shown some keeps those.
+    func showFirstAccounts() {
+        guard !busy, accounts.isEmpty else { return }
+        accounts = switcher.rows.map(\.account)
+    }
+
     func loadLimits(reloadAccounts: Bool = false) async {
         guard tool == .threshold, !busy else { return }
         let page = limitPage

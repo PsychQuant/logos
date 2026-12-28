@@ -26,7 +26,7 @@ final class FakeApps {
     var cannotTrash = false
     /// Goes up when something takes the place of the copies.
     var file: UInt64 = 1
-    var time = Date(timeIntervalSince1970: 0)
+    var time = ContinuousClock.now
     var meanwhile: () -> Void = {}
 
     /// The time that an app has to start is over.

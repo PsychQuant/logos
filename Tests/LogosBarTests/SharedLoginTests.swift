@@ -103,7 +103,7 @@ struct SharedLoginTests {
         login.standalone.watch(center)
         tell(center, NSWorkspace.willLaunchApplicationNotification)
         #expect(fake.icon == nil && fake.shortcut == nil)
-        apps.time += 10
+        apps.time += .seconds(10)
         apps.isTimeToStartOver = true
         for _ in 0..<400 where fake.icon == nil { try? await Task.sleep(for: .milliseconds(5)) }
         #expect(fake.icon != nil && fake.shortcut != nil)
@@ -119,11 +119,11 @@ struct SharedLoginTests {
         tell(center, NSWorkspace.willLaunchApplicationNotification)
         login.standalone.refresh()
         #expect(fake.icon == nil && fake.shortcut == nil)
-        apps.time += 9
+        apps.time += .seconds(9)
         login.standalone.refresh()
         #expect(fake.icon == nil && fake.shortcut == nil)
         // It never started.
-        apps.time += 2
+        apps.time += .seconds(2)
         login.standalone.refresh()
         #expect(fake.icon != nil && fake.shortcut != nil)
     }
@@ -213,6 +213,7 @@ struct SharedLoginTests {
         #expect(login.letsLogosQuit())
     }
 
+    // spectra-scenario: cswap-switcher / Quitting during an operation / what holds quitting back
     @Test(arguments: [CswapTool.version, .purge])
     func aCommandHoldsQuittingBackFromTheAgreementToItsEnd(tool: CswapTool) async {
         let (question, command, reading) = (CswapGate(), CswapGate(), CswapGate())
@@ -231,7 +232,7 @@ struct SharedLoginTests {
             await question.resume()
         }
         await command.waitForArrival()
-        // `SharedLoginInLogosTests` and `PanelSmokeTests` ask to quit now.
+        // `SharedLoginInLogosTests` and `PanelSmokeTests` ask to quit now, which opens a window.
         #expect(login.operation == .command)
         await command.resume()
         await reading.waitForArrival()
