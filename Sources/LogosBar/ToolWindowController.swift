@@ -7,7 +7,8 @@ private final class ManagementWindow: NSWindow {
 @MainActor
 final class ToolWindowController: NSObject, NSWindowDelegate {
     let workspace: ToolWorkspace
-    private weak var loginCloseSheet: NSWindow?
+    /// The question about the command that runs. It goes away with the command.
+    private weak var closeSheet: NSWindow?
     // A hidden app may have no visible windows while its form is still open.
     private var presented = false
     var shouldResume: Bool { presented || window.isVisible || window.isMiniaturized || workspace.busy }
@@ -62,10 +63,10 @@ final class ToolWindowController: NSObject, NSWindowDelegate {
                 alert.addButton(withTitle: "確認執行")
                 return await alert.beginSheetModal(for: self.window) == .alertSecondButtonReturn
             }
-            // The browser can finish, or the panel can cancel, while the
-            // window is asking whether to interrupt this specific login.
-            if let sheet = loginCloseSheet, window.attachedSheet === sheet {
-                loginCloseSheet = nil
+            // The command can finish, or the panel can cancel it, while the window is asking
+            // whether to interrupt it. An open sheet would keep all of Logos from quitting.
+            if let sheet = closeSheet, window.attachedSheet === sheet {
+                closeSheet = nil
                 window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
             }
         }
@@ -106,10 +107,10 @@ final class ToolWindowController: NSObject, NSWindowDelegate {
             alert.addButton(withTitle: "繼續登入")
             alert.addButton(withTitle: phase.cancelTitle)
             let sheet = alert.window
-            loginCloseSheet = sheet
+            closeSheet = sheet
             alert.beginSheetModal(for: sender) { [weak self, weak sheet] response in
-                guard let self, let sheet, self.loginCloseSheet === sheet else { return }
-                self.loginCloseSheet = nil
+                guard let self, let sheet, self.closeSheet === sheet else { return }
+                self.closeSheet = nil
                 if response == .alertSecondButtonReturn { self.workspace.interrupt() }
             }
             return false
@@ -118,8 +119,12 @@ final class ToolWindowController: NSObject, NSWindowDelegate {
         alert.informativeText = "請先完成操作，或傳送 Ctrl-C 要求中斷。程序結束前會保留這個視窗。"
         alert.addButton(withTitle: "繼續操作")
         if workspace.terminal?.isRunning == true { alert.addButton(withTitle: "傳送中斷") }
-        alert.beginSheetModal(for: sender) { [weak self] response in
-            if response == .alertSecondButtonReturn { self?.workspace.interrupt() }
+        let sheet = alert.window
+        closeSheet = sheet
+        alert.beginSheetModal(for: sender) { [weak self, weak sheet] response in
+            guard let self, let sheet, self.closeSheet === sheet else { return }
+            self.closeSheet = nil
+            if response == .alertSecondButtonReturn { self.workspace.interrupt() }
         }
         return false
     }

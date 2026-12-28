@@ -112,6 +112,17 @@ While the shared login is being changed, or a command of the management window r
 | checking or switching the login | no | the panel |
 | a command of the management window runs | no | the management window |
 
+#### Scenario: The operation ends while its question is shown
+
+- **WHEN** the operation ends before the user has answered the question in the management window
+- **THEN** the question goes away, because it would keep Logos from quitting
+
+##### Example: a command that has ended meanwhile
+
+- **GIVEN** a running command and the question that appeared on quitting
+- **WHEN** the command ends
+- **THEN** the question is gone, the result is shown, and quitting is possible
+
 ### Requirement: Logos makes way for the standalone app
 
 While the standalone app Logos Switch runs, Logos SHALL show no menu bar icon and SHALL NOT hold the shortcut, whichever of the two started first. The panel SHALL say so. When the standalone app has ended, Logos SHALL take over both without a relaunch.

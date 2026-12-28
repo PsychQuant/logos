@@ -117,6 +117,37 @@ struct PanelSmokeTests {
                 == "list --json\nlist --json\nlogin 4\nlist --json\n")
     }
 
+    /// An open sheet keeps the whole app from quitting.
+    // spectra-scenario: cswap-switcher / Quitting during an operation / a command that has ended meanwhile
+    @Test func theQuestionGoesAwayWithTheCommandItIsAbout() async throws {
+        _ = Self.application
+        let fake = try FakeCswap(script: #"""
+            case "$*" in
+              status) touch "$0.waiting"; while [ ! -e "$0.go" ]; do sleep 0.05; done ;;
+              *) printf '{"schemaVersion":1,"activeAccountNumber":null,"accounts":[]}\n' ;;
+            esac
+            """#)
+        let login = SharedLogin(
+            model: SwitcherModel { CswapClient(executable: fake.executable) }, entrances: .none,
+            standalone: StandaloneSwitcher(apps: .none), showsIcon: true, sessions: { 0 })
+        let tools = login.controller.tools
+        try #require(!tools.window.canBecomeKey)
+        tools.window.alphaValue = 0
+        tools.window.ignoresMouseEvents = true
+        defer { tools.window.orderOut(nil) }
+        login.controller.showManagement()
+        tools.workspace.select(.status)
+        tools.run()
+        try await wait { FileManager.default.fileExists(atPath: fake.executable.path + ".waiting") }
+        login.showOperation()
+        try await wait { tools.window.attachedSheet != nil }
+        FileManager.default.createFile(atPath: fake.executable.path + ".go", contents: nil)
+        try await wait { login.operation == nil }
+        try await wait { tools.window.attachedSheet == nil }
+        #expect(tools.workspace.result == .completed)
+        #expect(tools.window.isVisible)
+    }
+
     private func withPanel(_ model: SwitcherModel, workspace: ToolWorkspace? = nil,
                            context: PanelContext = PanelContext(),
                            shortcut: @escaping (CswapTool, CswapIdentity?) -> Void = { _,_ in },
