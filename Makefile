@@ -94,8 +94,8 @@ release-signed: ## Make the signed and notarized download in .build/packages (pu
 	@Tools/package-release.sh "$(DEVELOPER_ID)" "$(NOTARY_PROFILE)"
 
 package-check: ## Make and check the download with a stand-in signature (CI; not for release)
-	@Tools/package-release.sh -
+	@Tools/package-release.sh --check
 
-sign-check: ## Verify signature on current bundle
+sign-check: ## Verify the signature of the app that "make bundle" made (a download is checked as it is made)
 	@codesign --verify --verbose $(APP_BUNDLE) 2>&1
 	@spctl --assess --type execute --verbose $(APP_BUNDLE) 2>&1 || true

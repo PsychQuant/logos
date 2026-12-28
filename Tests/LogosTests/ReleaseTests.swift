@@ -13,29 +13,38 @@ struct ReleaseTests {
         let project = try Self.text("project.yml")
         #expect(app.version == newest)
         #expect(host == app)
-        #expect(try #require(project.firstMatch(of: /MARKETING_VERSION: "(.+)"/)).output.1 == newest)
-        #expect(try #require(project.firstMatch(of: /CURRENT_PROJECT_VERSION: "(.+)"/)).output.1 == app.build)
+        #expect(try #require(project.firstMatch(of: /(?m)^ +MARKETING_VERSION: "(.+)"$/)).output.1 == newest)
+        #expect(try #require(project.firstMatch(of: /(?m)^ +CURRENT_PROJECT_VERSION: "(.+)"$/)).output.1 == app.build)
     }
 
     // spectra-scenario: app-release / An app that is not complete / one thing wrong at a time
     @Test("an app that lacks something is refused, with the reason", arguments: [
-        ("rm -R $R/SwiftTerm_SwiftTerm.bundle", "SwiftTerm_SwiftTerm.bundle"),
-        ("rm -R $R/Highlightr_Highlightr.bundle", "Highlightr_Highlightr.bundle"),
-        ("rm -R $R/Licenses", "licence"),
-        ("rm $R/Licenses/Yams.txt", "Yams"),
-        ("rm $R/AppIcon.icns", "icon"),
-        ("lipo -thin arm64 $APP/Contents/MacOS/Logos -output $APP/x && mv $APP/x $APP/Contents/MacOS/Logos", "x86_64"),
-        ("lipo -thin x86_64 $APP/Contents/MacOS/Logos -output $APP/x && mv $APP/x $APP/Contents/MacOS/Logos", "arm64"),
-        ("echo /Users/someone/logos > $R/note.txt", "note.txt"),
-        ("install_name_tool -add_rpath /Applications/Xcode.app/lib $APP/Contents/MacOS/Logos", "/Applications/Xcode.app/lib"),
-        ("""
+        (#"rm "$R/SwiftTerm_SwiftTerm.bundle/default.metallib""#, "default.metallib"),
+        (#"rm "$R/Highlightr_Highlightr.bundle/highlight.min.js""#, "highlight.min.js"),
+        (#"mkdir "$R/New_New.bundle"; echo new > "$R/New_New.bundle/new""#, "New_New.bundle"),
+        (#"rm -R "$R/Licenses""#, "licence"),
+        (#"rm "$R/Licenses/highlight.js.txt""#, "highlight.js"),
+        (#"rm "$R/AppIcon.icns""#, "icon"),
+        (#"lipo -thin arm64 "$PROGRAM" -output one && mv one "$PROGRAM""#, "x86_64"),
+        (#"lipo -thin x86_64 "$PROGRAM" -output one && mv one "$PROGRAM""#, "arm64"),
+        (#"""
+        xcrun clang -arch x86_64 -mmacosx-version-min=26.0 -o newer main.c
+        lipo "$PROGRAM" -replace x86_64 newer -output both && mv both "$PROGRAM"
+        """#, "x86_64 needs macOS 26.0"),
+        (#"install_name_tool -add_rpath /Applications/Xcode.app/lib "$PROGRAM""#, "/Applications/Xcode.app/lib"),
+        (#"install_name_tool -add_rpath @loader_path/../../../lib "$PROGRAM""#, "@loader_path/../../../lib"),
+        (#"""
         echo 'int extra(void) { return 0; }' > extra.c; echo 'int extra(void); int main(void) { return extra(); }' > main.c
         both='-arch arm64 -arch x86_64 -mmacosx-version-min=15.0'
         xcrun clang $both -dynamiclib -install_name @rpath/libextra.dylib -o libextra.dylib extra.c
-        xcrun clang $both -o $APP/Contents/MacOS/Logos main.c libextra.dylib
-        """, "@rpath/libextra.dylib"),
-        ("plutil -replace LSMinimumSystemVersion -string 26.0 $APP/Contents/Info.plist", "macOS 15"),
-        ("plutil -remove NSMicrophoneUsageDescription $APP/Contents/Info.plist", "NSMicrophoneUsageDescription")
+        xcrun clang $both -o "$PROGRAM" main.c libextra.dylib
+        """#, "@rpath/libextra.dylib"),
+        (#"echo not a program > "$PROGRAM""#, "cannot be read"),
+        (#"echo /Users/someone/logos > "$R/note.txt""#, "note.txt"),
+        (#"plutil -replace LSMinimumSystemVersion -string 26.0 "$APP/Contents/Info.plist""#, "macOS 15"),
+        (#"plutil -remove NSMicrophoneUsageDescription "$APP/Contents/Info.plist""#, "NSMicrophoneUsageDescription"),
+        (#"plutil -replace NSMicrophoneUsageDescription -string 'Logos wants it.' "$APP/Contents/Info.plist""#,
+         "NSMicrophoneUsageDescription")
     ])
     func incomplete(change: String, reason: String) throws {
         let app = try SampleApp()
@@ -50,13 +59,20 @@ struct ReleaseTests {
 
     // spectra-scenario: app-release / A signature that is not right / changed, soft and curious
     @Test("a signature that is not right is refused", arguments: [
-        "echo more >> $R/Licenses/Yams.txt",
-        "codesign --force --sign - --entitlements $ENTITLEMENTS $APP",
-        "codesign --force --options runtime --sign - $APP",
-        """
-        plutil -convert xml1 -o more.plist $ENTITLEMENTS && plutil -insert 'com\\.apple\\.security\\.get-task-allow' -bool YES more.plist \
-        && codesign --force --options runtime --sign - --entitlements more.plist $APP
-        """
+        #"echo more >> "$R/Licenses/Yams.txt""#,
+        #"codesign --force --sign - --entitlements "$ENTITLEMENTS" "$APP""#,
+        #"codesign --force --options runtime --sign - "$APP""#,
+        #"""
+        plutil -convert xml1 -o more.plist "$ENTITLEMENTS"
+        plutil -insert 'com\.apple\.security\.get-task-allow' -bool YES more.plist
+        codesign --force --options runtime --sign - --entitlements more.plist "$APP"
+        """#,
+        // Right for Apple silicon only.
+        #"""
+        lipo "$PROGRAM" -thin arm64 -output right
+        codesign --force --sign - --entitlements "$ENTITLEMENTS" "$APP"
+        lipo "$PROGRAM" -replace arm64 right -output both && mv both "$PROGRAM"
+        """#
     ])
     func signature(change: String) throws {
         let app = try SampleApp()
@@ -98,12 +114,14 @@ struct ReleaseTests {
         private var app: URL { folder.appending(path: "Logos.app") }
 
         init() throws {
-            folder = FileManager.default.temporaryDirectory.appending(path: "logos-release-\(UUID().uuidString)")
+            folder = FileManager.default.temporaryDirectory.appending(path: "logos release \(UUID().uuidString)")
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try run("""
                 mkdir -p built/SwiftTerm_SwiftTerm.bundle built/Highlightr_Highlightr.bundle
-                echo a > built/SwiftTerm_SwiftTerm.bundle/a; echo b > built/Highlightr_Highlightr.bundle/b
+                echo a > built/SwiftTerm_SwiftTerm.bundle/default.metallib
+                echo b > built/Highlightr_Highlightr.bundle/highlight.min.js
                 for package in SwiftTerm Highlightr Yams; do mkdir -p packages/$package; echo MIT > packages/$package/LICENSE; done
+                mkdir -p packages/Highlightr/src/assets/highlighter; echo BSD > packages/Highlightr/src/assets/highlighter/LICENSE
                 echo 'int main(void) { return 0; }' > main.c
                 xcrun clang -arch arm64 -arch x86_64 -mmacosx-version-min=15.0 -Wl,-headerpad_max_install_names -o built/Logos main.c
                 "$ROOT/Tools/assemble-app.sh" built "$APP" packages
@@ -114,7 +132,7 @@ struct ReleaseTests {
         deinit { try? FileManager.default.removeItem(at: folder) }
 
         func sign() throws {
-            try run("codesign --force --options runtime --sign - --entitlements $ENTITLEMENTS $APP")
+            try run("codesign --force --options runtime --sign - --entitlements \"$ENTITLEMENTS\" \"$APP\"")
         }
 
         func run(_ script: String) throws {
@@ -133,6 +151,7 @@ struct ReleaseTests {
             process.currentDirectoryURL = folder
             process.environment = ProcessInfo.processInfo.environment.merging([
                 "ROOT": root.path, "APP": app.path, "R": app.appending(path: "Contents/Resources").path,
+                "PROGRAM": app.appending(path: "Contents/MacOS/Logos").path,
                 "ENTITLEMENTS": root.appending(path: "Resources/Logos.entitlements").path
             ]) { $1 }
             process.standardOutput = pipe

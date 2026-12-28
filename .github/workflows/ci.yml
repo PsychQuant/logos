@@ -103,7 +103,14 @@ jobs:
       - name: Get the Metal toolchain
         run: xcodebuild -downloadComponent MetalToolchain
       - name: Make and check the download
-        run: make package-check
+        # spectra-scenario: app-release / Packing for a check / a check in CI
+        run: |
+          set -o pipefail
+          make package-check | tee package.log
+          grep -q "NOT for release" package.log
+          cd .build/packages/check-not-for-release
+          grep -qE " Logos-[0-9.]+\.zip$" SHA256SUMS
+          shasum -a 256 -c SHA256SUMS
 
   # Best-effort E2E. Track A (headless smoke) needs the claude CLI; Track B
   # (XCUITest + the app-hosted renderer/snapshot tests) needs an Apple Development

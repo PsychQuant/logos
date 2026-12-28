@@ -20,7 +20,9 @@ for bundle in SwiftTerm_SwiftTerm Highlightr_Highlightr; do
         echo "✗ $bundle.bundle is not among the build products" >&2
         exit 1
     fi
-    ditto "$products/$bundle.bundle" "$contents/Resources/$bundle.bundle"
+done
+for bundle in "$products"/*.bundle; do
+    ditto "$bundle" "$contents/Resources/${bundle##*/}"
 done
 
 install -m 644 "$root/LICENSE" "$contents/Resources/Licenses/Logos.txt"
@@ -28,6 +30,4 @@ for package in SwiftTerm Highlightr Yams; do
     install -m 644 "$packages/$package/LICENSE" "$contents/Resources/Licenses/$package.txt"
 done
 # highlight.js, which Highlightr brings along, has a licence of its own.
-if [[ -f "$packages/Highlightr/src/assets/highlighter/LICENSE" ]]; then
-    install -m 644 "$packages/Highlightr/src/assets/highlighter/LICENSE" "$contents/Resources/Licenses/highlight.js.txt"
-fi
+install -m 644 "$packages/Highlightr/src/assets/highlighter/LICENSE" "$contents/Resources/Licenses/highlight.js.txt"
