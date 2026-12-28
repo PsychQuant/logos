@@ -82,37 +82,25 @@ The app SHALL expose all 32 public cswap 1.7.0 verbs plus version information us
 ---
 ### Requirement: In-app interaction
 
-The app SHALL run the selected executable directly in a dedicated interactive view, with user input, output, cancellation and completion handling. It SHALL NOT start a shell, save console contents or send automatic confirmations. Concurrent actions SHALL NOT replace an active interaction.
+The app SHALL run the selected executable directly in a dedicated interactive view, with user input, output, cancellation and completion handling. It SHALL NOT start a shell, save console contents or send automatic confirmations. Concurrent actions SHALL NOT replace an active interaction. A click on a link in the view SHALL open it in the browser of the user when it is an HTTPS address without a user name or password, and SHALL do nothing otherwise. No link SHALL open without a click.
 
 #### Scenario: Complete an interactive task
 
 - **WHEN** the fake CLI issues a prompt and then exits
 - **THEN** the view allows the user to respond and the app refreshes the list once without exposing the response in logs
 
-<!-- @trace
-source: manage-cswap-in-app
-updated: 2026-12-27
-code:
-  - .github/workflows/ci.yml
-  - Makefile
-  - Package.swift
-  - README.md
-  - Sources/LogosBar/AccountList.swift
-  - Sources/LogosBar/CswapClient.swift
-  - Sources/LogosBar/CswapTerminal.swift
-  - Sources/LogosBar/CswapTool.swift
-  - Sources/LogosBar/CswapToolFields.swift
-  - Sources/LogosBar/ManagementView.swift
-  - Sources/LogosBar/MenuBarController.swift
-  - Sources/LogosBar/SwitcherModel.swift
-  - Sources/LogosBar/SwitcherView.swift
-  - Sources/LogosBar/ToolWindowController.swift
-  - Sources/LogosBar/ToolWorkspace.swift
-  - Sources/LogosBar/UsageComparison.swift
-  - Tests/LogosBarTests/CswapTerminalTests.swift
-  - Tests/LogosBarTests/CswapToolTests.swift
-  - Tests/LogosBarTests/ManagementTests.swift
-  - Tests/LogosBarTests/PanelSmokeTests.swift
-  - Tests/LogosBarTests/ScriptedCswap.swift
-  - Tests/LogosBarTests/ToolWorkspaceTests.swift
--->
+#### Scenario: Click a link in the interaction
+
+- **WHEN** the user clicks a link that a command has printed
+- **THEN** only a plain HTTPS address opens in the browser
+
+##### Example: what a click opens
+
+| Link | Opens |
+| ---- | ----- |
+| `https://example.org/` | yes |
+| `http://example.org/` | no |
+| `https://` | no |
+| `https://user:secret@example.org` | no |
+| `javascript:void(0)` | no |
+| `file:///tmp/example` | no |
