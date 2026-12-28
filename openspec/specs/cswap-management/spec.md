@@ -37,6 +37,12 @@ The panel SHALL offer login in place of switching for a relogin_required row, re
 - **WHEN** the user asks for a new login in the panel
 - **THEN** the window comes to the front with that command, which goes on
 
+##### Example: the accounts are read again after a command
+
+- **GIVEN** a management window whose command has ended, while the accounts are read again
+- **WHEN** the user asks for a new login in the panel
+- **THEN** the window comes to the front, and shows the login form when the accounts have been read
+
 ---
 ### Requirement: Complete cswap management
 
