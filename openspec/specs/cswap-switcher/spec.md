@@ -235,7 +235,7 @@ A switch request SHALL be followed by a fresh list after the child exits. The pa
 ---
 ### Requirement: Distinguish absent five-hour quotas from unavailable readings
 
-The panel SHALL omit the entire five-hour column, including its label, meter and reset text, when an accepted cswap usage object has a valid weekly reading and omits the fiveHour key. The remaining meters SHALL share the available width. It SHALL preserve valid zero readings and display unknown when a reported window lacks a valid utilization. A relogin_required account SHALL show a single sign-in notice in place of its meters.
+The panel SHALL omit the entire five-hour column, including its label, meter and reset text, when an accepted cswap usage object has a valid weekly reading and omits the fiveHour key. A usage object that says that its request was rejected is not accepted. The remaining meters SHALL share the available width. It SHALL preserve valid zero readings and display unknown when a reported window lacks a valid utilization. A relogin_required account SHALL show a single sign-in notice in place of its meters.
 
 #### Scenario: Weekly-only account
 
@@ -252,22 +252,24 @@ The panel SHALL omit the entire five-hour column, including its label, meter and
 - **WHEN** account 4 has status relogin_required even if a last-known usage of 44% is available
 - **THEN** the row displays 需重新登入 without stale usage bars
 
-<!-- @trace
-source: fix-switcher-quota-display
-updated: 2026-12-27
-code:
-  - README.md
-  - Sources/LogosBar/AccountList.swift
-  - Sources/LogosBar/CswapList.swift
-  - Sources/LogosBar/UsageComparison.swift
-  - Tests/LogosBarTests/PanelSmokeTests.swift
-  - Tests/LogosBarTests/UsageComparisonTests.swift
--->
+#### Scenario: The usage could not be read
+
+- **WHEN** an account has no five-hour reading, and its weekly one is missing or the usage says that the request was rejected
+- **THEN** the five-hour column stays and says that the reading is unknown
+
+##### Example: what stays unknown
+
+| Status | Usage |
+| ------ | ----- |
+| `ok` | `{}` |
+| `ok` | `{"sevenDay":{"pct":null}}` |
+| `ok` | `{"sevenDay":{"pct":44},"rejected":{"retryAfterS":60}}` |
+| `unavailable` | `{"sevenDay":{"pct":44}}` |
 
 ---
 ### Requirement: The shared login can be changed from anywhere
 
-Logos SHALL offer one panel for the login that every `claude` without an account of its own shares. The menu bar icon, the shortcut Control-Option-Command-L, the Window menu, the `system` account in the account list and a button in Settings SHALL open it, also when Logos has no window open. The icon and the shortcut SHALL close it again. A setting SHALL hide the icon and leave the other ways. When the shortcut belongs to another app, the panel SHALL say so and the other ways SHALL work. The panel SHALL be called 共用登入 and SHALL say that it changes the login of the `system` account and of tools outside Logos, and not of the other accounts of Logos. Logos SHALL run nothing of `cswap` before the panel is opened.
+Logos SHALL offer one panel for the login that every `claude` without an account of its own shares. The menu bar icon, the shortcut Control-Option-Command-L, the Window menu, the `system` account in the account list and a button in Settings SHALL open it, also when Logos has no window open. The icon and the shortcut SHALL close it again. A setting SHALL hide the icon and leave the other ways. When the shortcut belongs to another app, the panel SHALL say so and the other ways SHALL work, and Logos SHALL take the shortcut when an app has ended and it is free. The panel SHALL be called 共用登入 and SHALL say that it changes the login of the `system` account and of tools outside Logos, and not of the other accounts of Logos. Logos SHALL run nothing of `cswap` before the panel is opened.
 
 #### Scenario: Opening without a workspace
 
@@ -317,6 +319,12 @@ Logos SHALL offer one panel for the login that every `claude` without an account
 - **GIVEN** a shortcut that cannot be registered
 - **WHEN** the panel is opened from the icon
 - **THEN** it shows the accounts and the notice about the shortcut
+
+##### Example: the other app ends
+
+- **GIVEN** a Logos without the shortcut, because another app has it
+- **WHEN** that app ends
+- **THEN** Logos has the shortcut
 
 #### Scenario: Settings of an earlier version
 
@@ -429,7 +437,7 @@ While the standalone app Logos Switch starts or runs, Logos SHALL show no menu b
 ---
 ### Requirement: The standalone app can be removed
 
-When the standalone app is in one of the two Applications folders, Settings SHALL offer to move it to the Trash, name where it is, and ask first. Logos SHALL ask the running app to quit and SHALL NOT force it. When it does not quit, or one of the copies starts or runs again before they are moved, nothing SHALL be moved and Settings SHALL say why. Only the copies that the user agreed to and that are still there SHALL be moved, all at once. Apps with another identifier and copies in other places SHALL NOT be touched.
+When the standalone app is in one of the two Applications folders, Settings SHALL offer to move it to the Trash, name where it is, and ask first. Logos SHALL ask the running app to quit and SHALL NOT force it. When it does not quit, or one of the copies starts or runs again at the moment they would be moved, nothing SHALL be moved and Settings SHALL say why. Only the copies that the user agreed to and that are still there SHALL be moved, all at once. Whatever has been put in the place of one of them, a newer version included, is not such a copy. Apps with another identifier and copies in other places SHALL NOT be touched.
 
 #### Scenario: Removing the standalone app
 
