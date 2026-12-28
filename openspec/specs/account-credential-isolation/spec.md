@@ -88,7 +88,7 @@ code:
 ---
 ### Requirement: The shared bare Keychain entry is never mutated
 
-Each package target, including LogosBar and LogosUsage, SHALL NOT directly write, delete or replace the bare `Claude Code-credentials` entry through Keychain APIs, security(1) or custom credential handling. All existing Logos account operations, usage refreshes and migrations SHALL leave the entry untouched. Only the distinct, explicitly activated shared-login action in LogosBar SHALL be allowed to request a login change from the external cswap program, which owns all credential handling. The bare entry belongs to the user's plain-terminal `claude login` and mutating it risks a login-keychain cascade. Within the Logos app, any read of the bare entry SHALL be limited to an explicit user-initiated migration check or a read-only plan usage lookup for the system-default account that reuses `~/.claude`. The Logos usage window SHALL NOT read the bare entry for isolated accounts. These reads are read-only and SHALL NOT relax the mutation ban above. Outside the Logos app, direct read-only access to the bare entry SHALL be limited to the standalone viewer executable reading it through the read-only credentials reader during a user-initiated usage refresh.
+Each package target, including LogosBar and LogosUsage, SHALL NOT directly write, delete or replace the bare `Claude Code-credentials` entry through Keychain APIs, security(1) or custom credential handling. All existing Logos account operations, usage refreshes and migrations SHALL leave the entry untouched. Only the distinct, explicitly activated shared-login action in LogosBar SHALL be allowed to request a login change from the external cswap program, which owns all credential handling. The bare entry belongs to the user's plain-terminal `claude login` and mutating it risks a login-keychain cascade. Within the Logos app, any read of the bare entry SHALL be limited to an explicit user-initiated migration check or a read-only plan usage lookup for the system-default account that reuses `~/.claude`. The Logos usage window SHALL NOT read the bare entry for isolated accounts. These reads are read-only and SHALL NOT relax the mutation ban above. No other part of the package SHALL read the bare entry directly.
 
 #### Scenario: Plain-terminal claude is unaffected
 
@@ -98,7 +98,7 @@ Each package target, including LogosBar and LogosUsage, SHALL NOT directly write
 
 #### Scenario: Usage refresh leaves the bare entry untouched
 
-- **WHEN** a usage refresh completes in the Logos usage window or the standalone viewer
+- **WHEN** a usage refresh completes in the Logos usage window
 - **THEN** the bare `Claude Code-credentials` entry is byte-identical to its pre-refresh value
 
 #### Scenario: Usage window reads bare only for the system-default account
@@ -117,44 +117,9 @@ Each package target, including LogosBar and LogosUsage, SHALL NOT directly write
 
 #### Scenario: Shared login delegates credential handling to cswap
 
-- **WHEN** the user explicitly switches the shared login in Logos Switch
+- **WHEN** the user explicitly switches the shared login in the panel
 - **THEN** only the external cswap process is asked to change the default login
 - **AND** the switcher does not read credential material, change the Logos registry, or update window selections
-
-
-<!-- @trace
-source: add-cswap-switcher
-updated: 2026-12-27
-code:
-  - LogosBar-Info.plist
-  - Makefile
-  - Package.swift
-  - README.md
-  - Sources/LogosBar/AccountList.swift
-  - Sources/LogosBar/CswapClient.swift
-  - Sources/LogosBar/CswapList.swift
-  - Sources/LogosBar/CswapPreview.swift
-  - Sources/LogosBar/LogosBarApp.swift
-  - Sources/LogosBar/MenuBarController.swift
-  - Sources/LogosBar/SwitchHotKey.swift
-  - Sources/LogosBar/SwitcherModel.swift
-  - Sources/LogosBar/SwitcherView.swift
-  - Sources/LogosBar/UsageComparison.swift
-  - Tests/LogoSwitchTests/RedLineScopeTests.swift
-  - Tests/LogosBarTests/CswapFixtures.swift
-  - Tests/LogosBarTests/CswapListTests.swift
-  - Tests/LogosBarTests/CswapPreviewTests.swift
-  - Tests/LogosBarTests/CswapProcessTests.swift
-  - Tests/LogosBarTests/FakeCswap.swift
-  - Tests/LogosBarTests/PanelInteractionTests.swift
-  - Tests/LogosBarTests/PanelSmokeTests.swift
-  - Tests/LogosBarTests/ScriptedCswap.swift
-  - Tests/LogosBarTests/SwitchOutcomeTests.swift
-  - Tests/LogosBarTests/SwitcherIntegrationTests.swift
-  - Tests/LogosBarTests/SwitcherModelTests.swift
-  - Tests/LogosBarTests/UsageComparisonTests.swift
-  - Tests/LogosUsageTests/RegistryUsageModelTests.swift
--->
 
 ---
 ### Requirement: A missing per-account credential is surfaced as needs-reauth
@@ -253,7 +218,7 @@ No source file in any target of the package — including LogosUsage — SHALL c
 ---
 ### Requirement: The switcher restricts external commands to cswap
 
-LogosBar SHALL invoke a resolved local cswap executable directly with discrete arguments. It SHALL use only list --json, auto --once --dry-run --json, and switch N --json with a verified positive integer N. It SHALL use the real user's home and exclude inherited Claude profile, credential and routing overrides. It SHALL NOT import Security, invoke a shell, access Keychain APIs, read credential files, use a live LogosUsage credential or network client, or store raw command output or account identities in logs. The credential-free source audit SHALL include LogosBar. These restrictions SHALL preserve the original LogoSwitch launcher and read-only LogosUsage audit rules.
+LogosBar SHALL invoke a resolved local cswap executable directly with discrete arguments. By itself, for the panel and for checks before and after an operation, it SHALL use only list --json, config list --json, auto --once --dry-run --json, and switch N --json with a verified positive integer N. Every other command SHALL be one the user chose and started in the management window, where it runs visibly (`cswap-management`). It SHALL use the real user's home and exclude inherited Claude profile, credential and routing overrides. It SHALL NOT import Security, invoke a shell, access Keychain APIs, read credential files, use a live LogosUsage credential or network client, or store raw command output or account identities in logs. The credential-free source audit SHALL include LogosBar. These restrictions SHALL preserve the original LogoSwitch launcher and read-only LogosUsage audit rules.
 
 #### Scenario: A custom profile is inherited
 
@@ -270,37 +235,3 @@ LogosBar SHALL invoke a resolved local cswap executable directly with discrete a
 
 - **WHEN** the package red-line tests check a synthetic direct credential access under LogosBar
 - **THEN** the check fails for that fixture and passes for the real credential-free switcher sources
-
-<!-- @trace
-source: add-cswap-switcher
-updated: 2026-12-27
-code:
-  - LogosBar-Info.plist
-  - Makefile
-  - Package.swift
-  - README.md
-  - Sources/LogosBar/AccountList.swift
-  - Sources/LogosBar/CswapClient.swift
-  - Sources/LogosBar/CswapList.swift
-  - Sources/LogosBar/CswapPreview.swift
-  - Sources/LogosBar/LogosBarApp.swift
-  - Sources/LogosBar/MenuBarController.swift
-  - Sources/LogosBar/SwitchHotKey.swift
-  - Sources/LogosBar/SwitcherModel.swift
-  - Sources/LogosBar/SwitcherView.swift
-  - Sources/LogosBar/UsageComparison.swift
-  - Tests/LogoSwitchTests/RedLineScopeTests.swift
-  - Tests/LogosBarTests/CswapFixtures.swift
-  - Tests/LogosBarTests/CswapListTests.swift
-  - Tests/LogosBarTests/CswapPreviewTests.swift
-  - Tests/LogosBarTests/CswapProcessTests.swift
-  - Tests/LogosBarTests/FakeCswap.swift
-  - Tests/LogosBarTests/PanelInteractionTests.swift
-  - Tests/LogosBarTests/PanelSmokeTests.swift
-  - Tests/LogosBarTests/ScriptedCswap.swift
-  - Tests/LogosBarTests/SwitchOutcomeTests.swift
-  - Tests/LogosBarTests/SwitcherIntegrationTests.swift
-  - Tests/LogosBarTests/SwitcherModelTests.swift
-  - Tests/LogosBarTests/UsageComparisonTests.swift
-  - Tests/LogosUsageTests/RegistryUsageModelTests.swift
--->

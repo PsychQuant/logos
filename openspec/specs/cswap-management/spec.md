@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Provide native discovery and interactive execution of cswap operations in Logos Switch without delegating credential entry to the application.
+Provide native discovery and interactive execution of cswap operations in Logos without delegating credential entry to the application.
 
 ## Requirements
 
