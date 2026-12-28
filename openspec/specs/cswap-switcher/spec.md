@@ -269,7 +269,7 @@ The panel SHALL omit the entire five-hour column, including its label, meter and
 ---
 ### Requirement: The shared login can be changed from anywhere
 
-Logos SHALL offer one panel for the login that every `claude` without an account of its own shares. The menu bar icon, the shortcut Control-Option-Command-L, the Window menu, the `system` account in the account list and a button in Settings SHALL open it, also when Logos has no window open. The icon and the shortcut SHALL close it again. A setting SHALL hide the icon and leave the other ways. When the shortcut belongs to another app, the panel SHALL say so and the other ways SHALL work, and Logos SHALL take the shortcut when an app has ended and it is free. The panel SHALL be called 共用登入 and SHALL say that it changes the login of the `system` account and of tools outside Logos, and not of the other accounts of Logos. Logos SHALL run nothing of `cswap` before the panel is opened.
+Logos SHALL offer one panel for the login that every `claude` without an account of its own shares. The menu bar icon, the shortcut Control-Option-Command-L, the Window menu, the `system` account in the account list and a button in Settings SHALL open it, also when Logos has no window open. The icon and the shortcut SHALL close it again. A setting SHALL hide the icon and leave the other ways. When the shortcut belongs to another app, the panel SHALL say so and the other ways SHALL work, and Logos SHALL take the shortcut when an app has ended and it is free. The panel SHALL be called 共用登入 and SHALL say that it changes the login of the `system` account and of tools outside Logos, and not of the other accounts of Logos. In the panel the arrow keys SHALL move between the accounts, and Escape and Command-W SHALL close it without ending an operation. Logos SHALL run nothing of `cswap` before the panel is opened. Each opening SHALL read the accounts, except that one while they are being read waits for that reading.
 
 #### Scenario: Opening without a workspace
 
@@ -294,6 +294,12 @@ Logos SHALL offer one panel for the login that every `claude` without an account
 | ---- | ----- |
 | in the menu bar | below it, inside the screen |
 | none, or no room for it in the menu bar | in the middle, at the top |
+
+##### Example: keys in the panel
+
+- **GIVEN** an open panel with an account to switch to
+- **WHEN** the user presses the down arrow, then Escape
+- **THEN** the account is selected and nothing is switched, and the panel is closed
 
 #### Scenario: Hiding the icon
 

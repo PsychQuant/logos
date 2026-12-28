@@ -68,6 +68,17 @@ The app SHALL expose all 32 public cswap 1.7.0 verbs plus version information us
 | `password=example` | no |
 | `Authorization: Bearer example` | no |
 
+#### Scenario: Complete the form
+
+- **WHEN** a form for a named account is open before the accounts have been read for the first time
+- **THEN** the accounts can be picked as soon as they are there
+
+##### Example: the accounts arrive while a form is open
+
+- **GIVEN** the form that removes an account, without an account to pick
+- **WHEN** the list arrives with accounts 2 and 7
+- **THEN** the same form offers both
+
 ---
 ### Requirement: In-app interaction
 
