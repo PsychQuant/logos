@@ -18,6 +18,8 @@ unpack it and move `Logos.app` to Applications ([#175](https://github.com/PsychQ
 - It runs on Apple silicon and Intel, with macOS 15 or later. It is signed and notarized.
 - It needs the [`claude` CLI](https://code.claude.com/docs/en/setup). `cswap` is only for
   [共用登入](#共用登入用-cswap-切換帳號).
+- At the first start, add an account from the status bar (👤): a new one that signs in with `claude`, or
+  the login that a plain `claude` uses already.
 - When a program in Logos, such as `claude`, wants to control another app or use the microphone, macOS
   asks in the name of Logos.
 - It does not update itself. For a new version, quit Logos and replace the app. Accounts, settings and

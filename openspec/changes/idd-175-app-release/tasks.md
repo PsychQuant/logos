@@ -11,4 +11,4 @@
 
 ## 3. The release
 
-- [ ] 3.1 [after: 2.1] Make the package with the Developer ID and the notary; verification: a copy marked as downloaded is accepted by macOS and starts on a Mac without the source, with settings of its own and without `cswap`
+- [x] 3.1 [after: 2.1] Make the package with the Developer ID and the notary; verification: a copy marked as downloaded is accepted by macOS and starts on a Mac without the source, with settings of its own and without `cswap`

@@ -346,7 +346,10 @@ Expect two distinct ports and two distinct state directories.
 - **`Tools/assemble-app.sh` is the only place that puts `Logos.app` together**, also for `make bundle`.
 - A new version is a new number in `Info.plist`, `TrackB-Info.plist`, `project.yml` and `CHANGELOG.md`;
   `ReleaseTests` compares them. New contents need a new build number too.
-- Try a package with `--settings-directory`, so that it leaves accounts, sessions and `cswap` alone.
+- Try a package with `--settings-directory <folder>`, which leaves settings, sessions and `cswap` alone, and
+  with a stand-in for `claude` in `<folder>/advanced.json`:
+  `{"claudePathOverride": "/path/to/a/script", "logLevel": "info"}`. The accounts of Logos are the real ones
+  even then. What a new user sees takes a Mac, or a user of it, that never had Logos.
 
 ## Brand
 
